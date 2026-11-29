@@ -1,6 +1,6 @@
 # 08-voice-playback-speed — Голосовые: прослушивание на скорости
 
-**Статус:** draft
+**Статус:** in progress (2026-11-29)
 
 ## Цель
 
@@ -103,19 +103,24 @@ Telegram.
   Telegram всегда точка: «1.5X»). Шрифт `AppFontSizes.badge`, вес w600, цвет `colors.link`.
   Семантика — кнопка с подписью `screenChat.voiceSpeed` и значением-скоростью. При переборе —
   `HapticFeedback.selectionClick()`, как в `ReactionPicker`.
-- **Меню — общий файл `lib/screens/chats/voice_rate.dart`** по образцу `chat_ttl.dart`:
+- **Меню — общий файл `lib/components/chats/voice_rate.dart`** по образцу `chat_ttl.dart`:
   `voiceRateMenuCupertino` (пункты `CupertinoMenuItem`, у текущей `trailing`-галочка, как в
-  `chatTTLMenuCupertino`) и `pickVoiceRateMaterial` (нижний лист `showActionsMaterial`, `ListTile`
-  с платформенной галочкой). `message_bubble.dart` не импортирует библиотеки интерфейса, поэтому
-  платформенное вынесено оттуда. `_VoiceRow`: iOS — `CupertinoMenuAnchor` (`consumeOutsideTaps:
-  true`) поверх тапа; Android — `onLongPress`; десктоп — `onLongPress` и правая кнопка.
+  `chatTTLMenuCupertino`), `pickVoiceRateMaterial` (нижний лист `showActionsMaterial`, `ListTile`
+  с платформенной галочкой), `voiceRateLabel` (подпись) и сам бейдж `VoiceRateBadge` с
+  платформенной развилкой внутри. Слой компонентов, а не экранов: файл используется пузырём
+  (`message_bubble.dart` — компонент), импортировать экраны из компонентов — инверсия слоёв.
+  `message_bubble.dart` не импортирует библиотеки интерфейса, поэтому платформенное вынесено
+  туда. Бейдж: iOS — `CupertinoMenuAnchor` (`consumeOutsideTaps: true`) поверх тапа; Android —
+  `onLongPress`; десктоп — `onLongPress` и правая кнопка.
 - **i18n — один ключ `screenChat.voiceSpeed`** («Скорость воспроизведения» / «Playback speed»):
   заголовок листа и семантическая подпись бейджа. Подписи значений не переводятся — число и «×».
   После правки — `dart run slang`.
 - **`VoicePlayer` становится тестируемым.** Сейчас плеер создаётся внутри (`AudioPlayer()`),
-  тестов на него нет. Добавляется видимый для тестов конструктор с инъекцией фабрики плеера и
-  сохранения скорости; `instance` — производственное значение по умолчанию. В тестах — фейковый
-  `AudioPlayer` (`implements`) и `fake_async` для таймера демо.
+  тестов на него нет. Добавляется видимый для тестов конструктор с инъекцией фабрики плеера,
+  сохранения скорости и отчёта об ошибке (по умолчанию — производственные: `AudioPlayer.new`,
+  `settingsDevice`, `Logger.handle`); `instance` — производственное значение по умолчанию,
+  в тестах подменяют. В тестах — фейковый `AudioPlayer` (`implements`) и таймер демо через
+  `tester.pump` (`fake_async` не реэкспортируется `flutter_test`, новая зависимость не нужна).
 - **Не делаем в этом плане:**
   - мини-плеер при уходе из чата (сейчас выход из чата останавливает голосовое —
     `VoicePlayer.instance.stop()` в `dispose` экрана) — отдельная фича, скорость к ней не привязана;
@@ -125,40 +130,45 @@ Telegram.
 
 ## Шаги
 
-- [ ] 1. `VoicePlayer`: `voicePlaybackRates`, `rate`, `nextRate()`, `setRate()` (движок,
+- [x] 1. `VoicePlayer`: `voicePlaybackRates`, `rate`, `nextRate()`, `setRate()` (движок,
   уведомление, сохранение), применение перед `play`, демо-таймер × `rate`, откат при отказе
-  движка, конструктор с инъекцией для тестов (`lib/chats/voice_player.dart`).
-- [ ] 2. Хранение: миграция 12 `DeviceDatabase` (колонка `voicePlaybackRate REAL NOT NULL
+  движка, конструктор с инъекцией для тестов (`lib/chats/voice_player.dart`). (commit 5b17b7c)
+- [x] 2. Хранение: миграция 12 `DeviceDatabase` (колонка `voicePlaybackRate REAL NOT NULL
   DEFAULT 1.0`), `SettingsDeviceModel.voicePlaybackRate` и build_runner,
   `SettingsDevice.setVoicePlaybackRate`, чтение с прижатием к списку; сеяние скорости в
   `CommonCubit.initialization` (`lib/repositories/device.dart`,
   `lib/models/settings_device.dart`, `lib/repositories/settings_device.dart`,
-  `lib/cubit/common_cubit.dart`).
-- [ ] 3. Меню и подписи: `lib/screens/chats/voice_rate.dart` (`voiceRateMenuCupertino`,
-  `pickVoiceRateMaterial`, `voiceRateLabel`), ключ `screenChat.voiceSpeed`, `dart run slang`.
-- [ ] 4. Бейдж в `_VoiceRow`: видимость по правилу, тап-перебор с тактикой, долгий тап и правая
-  кнопка — меню (`lib/components/chats/message_bubble.dart`).
-- [ ] 5. Тесты: `test/chats/voice_player_test.dart` (порядок перебора, скорость уходит движку до
+  `lib/cubit/common_cubit.dart`). (commit 5b17b7c)
+- [x] 3. Меню и подписи: `lib/components/chats/voice_rate.dart` (`voiceRateMenuCupertino`,
+  `pickVoiceRateMaterial`, `voiceRateLabel`, бейдж `VoiceRateBadge`), ключ `screenChat.voiceSpeed`,
+  `dart run slang`. (commit 476b2e8)
+- [x] 4. Бейдж в `_VoiceRow`: видимость по правилу, тап-перебор с тактикой, долгий тап и правая
+  кнопка — меню (`lib/components/chats/message_bubble.dart`). (commit 476b2e8)
+- [x] 5. Тесты: `test/chats/voice_player_test.dart` (порядок перебора, скорость уходит движку до
   `play`, смена на ходу, демо-таймер, откат при отказе движка, `seek`/`stop` не задеты);
   `test/device_database_test.dart` (миграция 12, запись и чтение, отсутствие колонки → 1,0,
   неизвестное значение прижимается); `test/components/voice_bubble_test.dart` (бейдж на текущем
   всегда, на остальных при ≠ 1×, тап — следующий шаг, подпись с разделителем локали).
+  (commit d540253)
 - [ ] 6. Проверка 2,5× и 3× на платформах: Android (эмулятор и телефон) — движок принимает
   скорость без `PlatformException`, звук реально быстрее, позиция и волна соответствуют;
   iOS-симулятор; macOS. Если на Android движок скорость отвергает — убедиться, что откат из шага 1
   срабатывает и бейдж показывает принятую скорость.
-- [ ] 7. Прекоммиты (`dart format lib`, `flutter analyze`, `flutter test`), регенерация `INDEX.md`
+- [x] 7. Прекоммиты (`dart format lib`, `flutter analyze`, `flutter test`), регенерация `INDEX.md`
   перед docs-коммитами.
+  Сделано 29.11: `dart format lib` — без изменений, `flutter analyze` — чисто,
+  `flutter test` — 1544 пройдены, 5 skipped; `INDEX.md` перегенерирован (docs-коммит — этот).
 
 ## Тестирование
 
-- [ ] `dart format lib` (без изменений), `flutter analyze` — чисто,
-  `flutter test` — зелёные.
-- [ ] Юнит-тесты: `test/chats/voice_player_test.dart` (перебор 1 → … → 3 → 1; скорость
-  применяется к движку до `play` и на ходу; демо-таймер × `rate`; откат при отказе движка),
-  `test/device_database_test.dart` (миграция 12, `setVoicePlaybackRate`, чтение отсутствующего и
-  неизвестного значения), `test/components/voice_bubble_test.dart` (видимость бейджа, подпись,
-  тап). Тесты с переводами — `await AppLocale.ru.build()` в `setUpAll`.
+- [🤖] `dart format lib` (без изменений), `flutter analyze` — чисто,
+  `flutter test` — зелёные (1544 пройдено, 5 skipped, 2026-11-29).
+- [🤖] Юнит- и виджет-тесты (2026-11-29): `test/chats/voice_player_test.dart` (перебор
+  1 → … → 3 → 1; скорость применяется к движку до `play` и на ходу; демо-таймер × `rate`;
+  откат при отказе движка), `test/device_database_test.dart` (миграция 12, `setVoicePlaybackRate`,
+  чтение отсутствующего и неизвестного значения), `test/components/voice_bubble_test.dart`
+  (видимость бейджа, подпись, тап). Тесты с переводами — `await AppLocale.en.build()` в
+  `setUpAll` (подписи скоростей не переводятся, локаль тестов — en).
 - [ ] Ревью качества кода через Kimi (`task review` — `kimi -p`): найденные
   проблемы исправлены или отклонены с обоснованием.
 - [ ] e2e (устройства/эмуляторы; `cmd/testpeer` сервера как «второй телефон»): войти → открыть чат
