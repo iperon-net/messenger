@@ -41,6 +41,32 @@ class UploadCancelledException implements Exception {
   String toString() => 'UploadCancelledException';
 }
 
+/// Сигнал вызывающего кода «прервать текущую попытку стрима `Upload`» —
+/// например, при смене сетевого пути (LTE↔Wi-Fi): старый сокет мог остаться
+/// «полумёртвым». В отличие от [UploadCancelledException] (отмена
+/// пользователем: без ретраев и с удалением локального состояния загрузки)
+/// аборт — обычная сетевая неудача попытки: [CDNManager.uploadFile] ретраит её
+/// как обычно и докачивает с offset уже на новом сетевом пути.
+class UploadAbort {
+  Completer<void> _completer = Completer<void>();
+
+  /// Прервать текущую попытку (повторные вызовы без эффекта до [reset]).
+  void abort() {
+    if (!_completer.isCompleted) _completer.complete();
+  }
+
+  /// Прервана ли текущая попытка.
+  bool get isAborted => _completer.isCompleted;
+
+  /// Сбросить сигнал: ретрай стартует «на новом сетевом пути» чистым, новая
+  /// смена сети прервёт его заново. Вызывает [CDNManager] между попытками.
+  void reset() {
+    if (_completer.isCompleted) _completer = Completer<void>();
+  }
+
+  Future<void> get _future => _completer.future;
+}
+
 /// Сервер больше не знает `uploadID` (рестарт сервера — реестр загрузок в
 /// памяти — или истёк TTL недокачанной): начинать заново.
 class _UploadExpiredException implements Exception {
@@ -99,7 +125,19 @@ class CDNManager {
   /// дойдёт до конца перезапусками стрима (см. [uploadFile]). У скачивания
   /// [download] тот же лимит применяется как обычное число сетевых ретраев.
   static const int _maxStreamAttempts = 3;
-  static const Duration _retryDelay = Duration(seconds: 2);
+
+  /// Сколько ждать очередного ответа сервера (`InitAck`/`ChunkAck`/
+  /// `CompleteAck`), прежде чем считать попытку зависшей. «Полумёртвый» сокет
+  /// (типично — iOS сменил сетевой путь, LTE↔Wi-Fi) может бесконечно не
+  /// отвечать и не бросать исключений: без таймаута стрим висит, а UI стоит на
+  /// «0 из N КБ» (план `09-photo-upload-speed`). С запасом под медленный
+  /// аплинк: 256 КБ чанк на EDGE едет секунд двадцать. Переопределяется в
+  /// тестах.
+  Duration ackTimeout = const Duration(seconds: 60);
+
+  /// Пауза между попытками стрима и повторами confirm. Переопределяется в
+  /// тестах.
+  Duration retryDelay = const Duration(seconds: 2);
 
   /// Число автоматических повторов `UPLOAD_CONFIRM` при транзиентном обрыве
   /// соединения — сервер temp-файл не трогает до успешного confirm (см.
@@ -167,6 +205,7 @@ class CDNManager {
     void Function(int sentBytes, int totalBytes)? onProgress,
     bool Function()? isCancelled,
     String chatID = '',
+    UploadAbort? abort,
   }) async {
     try {
       return await _uploadFile(
@@ -177,6 +216,7 @@ class CDNManager {
         onProgress: onProgress,
         isCancelled: isCancelled,
         chatID: chatID,
+        abort: abort,
       );
     } on _UploadExpiredException {
       // Сервер потерял недокачанную/неподтверждённую загрузку — один раз
@@ -192,6 +232,7 @@ class CDNManager {
           onProgress: onProgress,
           isCancelled: isCancelled,
           chatID: chatID,
+          abort: abort,
         );
       } on _UploadExpiredException {
         throw const UploadException('upload: server lost the upload twice');
@@ -211,7 +252,9 @@ class CDNManager {
     void Function(int sentBytes, int totalBytes)? onProgress,
     bool Function()? isCancelled,
     String chatID = '',
+    UploadAbort? abort,
   }) async {
+    final watch = Stopwatch()..start();
     var state = await _resolveUploadState(file: file, folder: folder, contentType: contentType);
 
     // Считаем не общее число попыток, а число подряд идущих попыток БЕЗ
@@ -224,11 +267,17 @@ class CDNManager {
     var stalledAttempts = 0;
 
     for (;;) {
+      // Аборт одноразовый: каждая попытка стартует чистой, новая смена сети
+      // прервёт её заново (см. [UploadAbort.reset]) — в том числе первая
+      // попытка следующего файла, если смена сети случилась во время confirm
+      // предыдущего.
+      abort?.reset();
       final receivedBefore = maxReceived;
       try {
         state = await _runUploadStream(
           state,
           isCancelled: isCancelled,
+          abort: abort,
           onProgress: (sentBytes, totalBytes) {
             if (sentBytes > maxReceived) maxReceived = sentBytes;
             onProgress?.call(sentBytes, totalBytes);
@@ -254,7 +303,7 @@ class CDNManager {
           }
         }
 
-        await Future.delayed(_retryDelay * (stalledAttempts + 1));
+        await Future.delayed(retryDelay * (stalledAttempts + 1));
 
         // Между попытками мог сохраниться uploadID (первая попытка успела
         // получить InitAck перед обрывом) — перечитываем состояние, чтобы
@@ -268,6 +317,10 @@ class CDNManager {
     }
 
     final cdn = await _confirm(state, kind);
+
+    logger.info(
+      'upload: file ${p.basename(file.path)} ${state.fileSize ~/ 1024}KB in ${(watch.elapsedMilliseconds / 1000).toStringAsFixed(1)}s',
+    );
 
     // Plaintext уже лежит на устройстве — засеиваем им media-кэш, чтобы
     // последующий download(cdn) для только что залитого файла (аватарка и т.п.)
@@ -344,19 +397,40 @@ class CDNManager {
     return state;
   }
 
+  /// Дождаться очередного ответа стрима `Upload`: с таймаутом [timeout]
+  /// («полумёртвый» сокет больше не держит заливку вечно — попытка
+  /// перезапускается с offset) и с сигналом [abort] (смена сетевого пути —
+  /// прервать ожидание сразу, не дожидаясь смерти TCP). Вынесен из
+  /// [_runUploadStream] в статический метод без зависимости от gRPC-типов —
+  /// чтобы гонять в юнит-тестах.
+  static Future<bool> awaitAck(Future<bool> Function() next, {required Duration timeout, required String stage, UploadAbort? abort}) async {
+    final move = next().timeout(timeout, onTimeout: () => throw UploadException('upload: stalled waiting $stage ack'));
+    if (abort == null) return move;
+    await Future.any<void>([move, abort._future]);
+    if (abort.isAborted) throw const UploadException('upload: aborted: connectivity changed');
+    return move;
+  }
+
   /// Один проход по сырому bidi-стриму `Upload`: `Init` (новая загрузка или
   /// докачка по `state.uploadID`) → чанки → `Done`. Кидает исключение при
-  /// любом обрыве до `CompleteAck` — вызывающий код (см. [uploadFile]) решает,
+  /// любом обрыве до `CompleteAck` (в том числе по таймауту [ackTimeout] или
+  /// сигналу [UploadAbort]) — вызывающий код (см. [uploadFile]) решает,
   /// переоткрывать стрим или нет; сама функция стрим не переоткрывает.
   Future<models.UploadState> _runUploadStream(
     models.UploadState state, {
     void Function(int sentBytes, int totalBytes)? onProgress,
     bool Function()? isCancelled,
+    UploadAbort? abort,
   }) async {
     final outgoing = StreamController<Upload_Request>();
     final responses = StreamIterator(api.uploadClient.upload(outgoing.stream));
     var completedCleanly = false;
 
+    // Очередной ответ сервера — под watchdog и abort: зависший сокет больше
+    // не держит заливку вечно.
+    Future<bool> next(String stage) => awaitAck(responses.moveNext, timeout: ackTimeout, stage: stage, abort: abort);
+
+    final watch = Stopwatch()..start();
     try {
       final sessionIDHex = utils.bytesToHex(Uint8List.fromList(auth.session.session));
 
@@ -374,11 +448,12 @@ class CDNManager {
         ),
       );
 
-      if (!await responses.moveNext()) {
+      if (!await next('init')) {
         throw const UploadException('upload: stream closed before InitAck');
       }
 
       final initAck = responses.current.initAck;
+      final initMs = watch.elapsedMilliseconds;
 
       var uploadState = state;
       if (uploadState.uploadID == null) {
@@ -388,6 +463,7 @@ class CDNManager {
 
       var sentBytes = initAck.receivedBytes.toInt();
       onProgress?.call(sentBytes, uploadState.fileSize);
+      final resumedKB = sentBytes ~/ 1024;
 
       // Трафик: вложения чатов — по типу файла, аватары и прочее — «Прочее».
       final traffic = trafficCategoryFor(
@@ -405,6 +481,7 @@ class CDNManager {
         startChunkIndex: startChunkIndex,
       );
 
+      var chunksSent = 0;
       // Строго последовательно: следующий чанк уходит только после ack на
       // предыдущий (сервер пайплайнинг не поддерживает, см. серверный план).
       await for (final cipherChunk in chunks) {
@@ -412,17 +489,18 @@ class CDNManager {
         outgoing.add(Upload_Request(chunk: Upload_Chunk(data: cipherChunk)));
         usage.add(traffic, sent: cipherChunk.length);
 
-        if (!await responses.moveNext()) {
+        if (!await next('chunk')) {
           throw const UploadException('upload: stream closed mid-chunk');
         }
 
         sentBytes = responses.current.chunkAck.receivedBytes.toInt();
+        chunksSent++;
         onProgress?.call(sentBytes, uploadState.fileSize);
       }
 
       outgoing.add(Upload_Request(done: Upload_Done()));
 
-      if (!await responses.moveNext()) {
+      if (!await next('complete')) {
         throw const UploadException('upload: stream closed before CompleteAck');
       }
       // completeAck.receivedBytes == fileSize уже проверен сервером
@@ -430,6 +508,16 @@ class CDNManager {
       // проверку на клиенте незачем.
 
       completedCleanly = true;
+      final cipherKB = crypto.fileEncryptor.totalCipherSize(uploadState.fileSize) ~/ 1024;
+      final seconds = watch.elapsedMilliseconds / 1000;
+      // Скорость — по байтам этой попытки: докачанные resume-ом байты в сеть
+      // текущего прохода не идут и скорость бы завышали.
+      final sentKB = cipherKB - resumedKB;
+      logger.info(
+        'upload: stream ok cipher=${cipherKB}KB resumed=${resumedKB}KB chunks=$chunksSent '
+        'init=${initMs}ms total=${watch.elapsedMilliseconds}ms '
+        'speed=${seconds > 0 ? (sentKB / seconds).round() : sentKB}KB/s',
+      );
       return uploadState;
     } finally {
       await outgoing.close();
@@ -468,9 +556,13 @@ class CDNManager {
     final payload = request.writeToBuffer();
 
     for (var attempt = 1; ; attempt++) {
+      // Confirm — это ещё и синхронная заливка готового файла на S3 на
+      // сервере, так что длительность здесь характеризует обе стороны.
+      final confirmWatch = Stopwatch()..start();
       final (status, response) = await api.unaryEncodedWithResponse(MessageType.UPLOAD_CONFIRM, payload);
 
       if (status.status == APIStatus.success && response != null) {
+        logger.info('upload: confirm in ${confirmWatch.elapsedMilliseconds}ms');
         var cdn = models.CDN.fromProto(UploadConfirm_Response.fromBuffer(response).cdn);
         if (opaque) cdn = cdn.copyWith(encryptionKey: state.fileKey, hkdfSalt: state.hkdfSalt);
         await repositories.uploads.delete(state.localID);
@@ -488,7 +580,7 @@ class CDNManager {
       }
 
       logger.debug('upload: confirm attempt $attempt failed ($status), retrying');
-      await Future.delayed(_retryDelay * attempt);
+      await Future.delayed(retryDelay * attempt);
     }
   }
 
@@ -645,7 +737,7 @@ class CDNManager {
           throw DownloadException('download: network failure after $attempt attempts: $error');
         }
 
-        await Future.delayed(_retryDelay * attempt);
+        await Future.delayed(retryDelay * attempt);
 
         final reloaded = await _downloadState(cdn.cdnID);
         if (reloaded == null) {

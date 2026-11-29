@@ -473,6 +473,102 @@ void main() {
     expect(cdn.encryptionKey, isNotEmpty);
     expect(cdn.hkdfSalt, isNotEmpty);
   });
+
+  test('watchdog: потерянный ChunkAck рвётся по таймауту, докачка идёт с серверного offset', () async {
+    manager.ackTimeout = const Duration(milliseconds: 80);
+    manager.retryDelay = const Duration(milliseconds: 1);
+    // Файл в 2 чанка: первая попытка получила ack на первый чанк, ack на
+    // второй потерялся («полумёртвый» сокет из видео) — сервер при этом чанк
+    // уже принял.
+    final plain = Uint8List.fromList(List.generate(300 * 1024, (index) => index % 251));
+    uploadClient.skipChunkAckAtIndex = 1;
+    final watch = Stopwatch()..start();
+
+    final cdn = await manager.uploadBytes(bytes: plain, folder: 'chats', contentType: 'image/jpeg');
+
+    // Без watchdog'а заливка висела бы вечно («0 из N КБ»); здесь она
+    // завершилась перезапуском стрима за время, сильно меньшее таймаут-окну
+    // на все попытки.
+    expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+    // Вторая попытка стартовала с серверного offset (первый чанк принят) и
+    // отправила только остаток — дубликатов чанков нет.
+    expect(uploadClient.initAckOffsets, [0, 256 * 1024 + 16]);
+    expect(uploadClient.chunksByAttempt, [
+      [256 * 1024 + 16],
+      [300 * 1024 - 256 * 1024 + 16],
+    ]);
+    expect(cdn.encryptionKey, isNotEmpty);
+    expect(await uploads.getAllPending(), isEmpty);
+    final cached = await manager.cachedFile(cdn.cdnID);
+    expect(cached, isNotNull);
+    expect(await cached!.readAsBytes(), plain);
+  });
+
+  test('watchdog: стрим так и не ответил — попытки исчерпаны, локальное состояние сохранено', () async {
+    manager.ackTimeout = const Duration(milliseconds: 20);
+    manager.retryDelay = const Duration(milliseconds: 1);
+    uploadClient.holdChunkAcks = true;
+    final file = File('${dir.path}/stall.bin');
+    await file.writeAsBytes(List.filled(1024, 1));
+
+    await expectLater(
+      manager.uploadFile(file: file, folder: 'chats', contentType: 'application/octet-stream'),
+      throwsA(isA<UploadException>().having((error) => error.message, 'message', contains('stalled'))),
+    );
+
+    // Строку не удаляем — вызывающий код повторит именно заливку (с offset).
+    expect(await uploads.getAllPending(), isNotEmpty);
+    expect(api.unaryCalls.where((call) => call.type == MessageType.UPLOAD_CONFIRM), isEmpty);
+  });
+
+  test('abort (смена сети) прерывает попытку до таймаута, заливка доходит на новой', () async {
+    manager.ackTimeout = const Duration(seconds: 30); // watchdog не должен успеть
+    manager.retryDelay = const Duration(milliseconds: 1);
+    uploadClient.ackGates['chunk0'] = Completer<void>();
+    final file = File('${dir.path}/abort.bin');
+    await file.writeAsBytes(List.filled(1024, 1));
+
+    final abort = UploadAbort();
+    final future = manager.uploadFile(file: file, folder: 'chats', contentType: 'application/octet-stream', abort: abort);
+
+    // Попытка висит на chunkAck — смена сетевого пути прерывает её сразу,
+    // не дожидаясь таймаута; повторная попытка доходит после «включения сети».
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    abort.abort();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    uploadClient.ackGates['chunk0']!.complete();
+
+    final cdn = await future;
+    expect(cdn.cdnID, isNotEmpty);
+    expect(await uploads.getAllPending(), isEmpty);
+  });
+
+  group('CDNManager.awaitAck', () {
+    test('ответ приходит — возвращается как есть (включая закрытие стрима)', () async {
+      expect(await CDNManager.awaitAck(() async => true, timeout: const Duration(milliseconds: 100), stage: 'chunk'), isTrue);
+      expect(await CDNManager.awaitAck(() async => false, timeout: const Duration(milliseconds: 100), stage: 'chunk'), isFalse);
+    });
+
+    test('ответ не приходит — таймаут рвёт ожидание', () async {
+      await expectLater(
+        CDNManager.awaitAck(() => Completer<bool>().future, timeout: const Duration(milliseconds: 20), stage: 'chunk'),
+        throwsA(isA<UploadException>().having((error) => error.message, 'message', contains('stalled waiting chunk'))),
+      );
+    });
+
+    test('abort прерывает ожидание ответа до таймаута', () async {
+      final abort = UploadAbort();
+      final future = CDNManager.awaitAck(
+        () => Completer<bool>().future,
+        timeout: const Duration(seconds: 30),
+        stage: 'chunk',
+        abort: abort,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      abort.abort();
+      await expectLater(future, throwsA(isA<UploadException>().having((error) => error.message, 'message', contains('aborted'))));
+    });
+  });
 }
 
 final class CdnFakeApi extends FakeApi {
@@ -506,27 +602,76 @@ final class FakeUploadClient implements IperonClient {
   final chunks = <int>[];
   int initSize = 0;
 
+  /// Гейты ответов по стадиям (`init`, `chunk0`, `chunk1`, …, `complete`):
+  /// ответ ждёт завершения completer — тесты watchdog'а и abort'а.
+  final ackGates = <String, Completer<void>>{};
+
+  /// Не ответить на chunkAck с таким индексом (первый раз): ack «потерялся»
+  /// в сети, сервер при этом чанк уже принял.
+  int? skipChunkAckAtIndex;
+
+  /// Никогда не отвечать chunkAck — тест исчерпания попыток watchdog'а.
+  var holdChunkAcks = false;
+
+  /// Оффсеты, отвеченные в InitAck, по попыткам стрима (0 — новая загрузка,
+  /// дальше — серверный offset докачки).
+  final initAckOffsets = <int>[];
+
+  /// Подтверждённые ack-ом чанки по попыткам стрима: докачка должна
+  /// отправлять только остаток, без дубликатов.
+  final chunksByAttempt = <List<int>>[];
+
+  /// Серверные байты текущей загрузки (`upload-1`): инкремент на ack-нутых
+  /// чанках, отдаётся в InitAck как offset и в CompleteAck как итог.
+  int _received = 0;
+
   @override
   ResponseStream<pb.Upload_Response> upload(Stream<pb.Upload_Request> request, {CallOptions? options}) {
     final responses = StreamController<pb.Upload_Response>();
-    var received = 0;
-    request.listen((item) {
-      if (item.hasInit()) {
-        initSize = item.init.fileSize.toInt();
-        responses.add(
-          pb.Upload_Response(
-            initAck: pb.Upload_InitAck(uploadId: 'upload-1', receivedBytes: Int64(0)),
-          ),
-        );
-      } else if (item.hasChunk()) {
-        received += item.chunk.data.length;
-        chunks.add(item.chunk.data.length);
-        responses.add(pb.Upload_Response(chunkAck: pb.Upload_ChunkAck(receivedBytes: Int64(received))));
-      } else if (item.hasDone()) {
-        responses.add(pb.Upload_Response(completeAck: pb.Upload_CompleteAck(receivedBytes: Int64(received))));
+    var chunkIndex = 0;
+    final attemptChunks = <int>[];
+
+    Future<void> gate(String stage) async {
+      final waiter = ackGates[stage];
+      if (waiter != null) await waiter.future;
+    }
+
+    request.listen(
+      (item) {
+        if (item.hasInit()) {
+          initSize = item.init.fileSize.toInt();
+          final offset = item.init.resumeUploadId.isEmpty ? 0 : _received;
+          initAckOffsets.add(offset);
+          responses.add(
+            pb.Upload_Response(
+              initAck: pb.Upload_InitAck(uploadId: 'upload-1', receivedBytes: Int64(offset)),
+            ),
+          );
+        } else if (item.hasChunk()) {
+          final index = chunkIndex++;
+          final size = item.chunk.data.length;
+          if (holdChunkAcks) return;
+          if (skipChunkAckAtIndex == index) {
+            skipChunkAckAtIndex = null;
+            return;
+          }
+          () async {
+            await gate('chunk$index');
+            _received += size;
+            chunks.add(size);
+            attemptChunks.add(size);
+            if (!responses.isClosed) responses.add(pb.Upload_Response(chunkAck: pb.Upload_ChunkAck(receivedBytes: Int64(_received))));
+          }();
+        } else if (item.hasDone()) {
+          responses.add(pb.Upload_Response(completeAck: pb.Upload_CompleteAck(receivedBytes: Int64(_received))));
+          responses.close();
+        }
+      },
+      onDone: () {
+        chunksByAttempt.add(attemptChunks);
         responses.close();
-      }
-    }, onDone: responses.close);
+      },
+    );
     return FakeUploadResponseStream(responses.stream);
   }
 

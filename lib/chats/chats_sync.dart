@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter/foundation.dart';
 import 'package:grpc/grpc.dart';
@@ -186,6 +187,21 @@ class ChatsSync implements AccountService {
   ChatsSync._() {
     // Удалённые сообщения / чаты — их файлы с устройства, если больше не нужны.
     ChatsRepository.onMediaReleased = ChatsMediaCleanup.release;
+    // Смена сетевого пути (LTE↔Wi-Fi и т.п.): активная заливка могла остаться
+    // на «полумёртвом» сокете старого пути и висеть до смерти TCP — прерываем
+    // попытку сразу, CDNManager переоткроет стрим и докачает с offset уже на
+    // новом пути (план 09-photo-upload-speed). Плагин недоступен без
+    // платформенных каналов (юнит-тесты) — тогда abort по смене сети просто
+    // не работает, спасает watchdog по таймауту; отказ вылетает из самого
+    // listen, поэтому зона-гард.
+    _connectivitySub = runZonedGuarded(
+      () => Connectivity().onConnectivityChanged.listen((_) {
+        if (!_flushing) return;
+        _logger.info('chats: connectivity changed, aborting in-flight upload');
+        _uploadAbort?.abort();
+      }),
+      (error, stackTrace) => _logger.handle(error, stackTrace),
+    );
   }
 
   static ChatsSync get instance => AccountScope.current.resolve(ChatsSync._);
@@ -2211,6 +2227,13 @@ class ChatsSync implements AccountService {
   /// между чанками.
   final _cancelledUploads = <int>{};
 
+  /// Аборт текущей заливки вложения: по смене сетевого пути активная попытка
+  /// стрима прерывается сразу (см. конструктор) — иначе «полумёртвый» старый
+  /// сокет держит заливку, а с ней и всю очередь outbox, до смерти TCP.
+  UploadAbort? _uploadAbort;
+
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
+
   final _uploadChanged = StreamController<void>.broadcast();
 
   /// Изменился прогресс загрузки вложений (экран чата перечитывает ленту).
@@ -2280,6 +2303,9 @@ class ChatsSync implements AccountService {
     final chatID = row.chatID;
     final activity = _uploadActivity(content);
     final typing = chatID == null || activity == null ? null : ChatsTyping.instance.begin(idHex(chatID), activity);
+    // Один abort на все файлы сообщения: смена сети прерывает текущую попытку
+    // (докачка с offset продолжится в ретрае CDNManager, см. конструктор).
+    final uploadAbort = _uploadAbort = UploadAbort();
     try {
       for (final (j, job) in jobs.indexed) {
         final file = await cdn.uploadFile(
@@ -2289,6 +2315,7 @@ class ChatsSync implements AccountService {
           kind: job.thumb ? CdnKind.CDN_KIND_THUMB : CdnKind.CDN_KIND_MEDIA,
           chatID: chatID == null ? '' : idHex(chatID),
           isCancelled: () => _cancelledUploads.contains(randomID),
+          abort: uploadAbort,
           onProgress: (sent, cipherTotal) => progress(uploadedBytes(done: done, current: sizes[j], sent: sent, total: cipherTotal)),
         );
         done += sizes[j];
@@ -2319,6 +2346,7 @@ class ChatsSync implements AccountService {
       });
       return _Upload.stop;
     } finally {
+      if (identical(_uploadAbort, uploadAbort)) _uploadAbort = null;
       if (typing != null) ChatsTyping.instance.end(typing);
       _uploads.remove(randomID);
       _cancelledUploads.remove(randomID);
@@ -2353,6 +2381,8 @@ class ChatsSync implements AccountService {
   /// Переключение аккаунта: остановить таймеры и подписки этого аккаунта.
   @override
   Future<void> dispose() async {
+    await _connectivitySub?.cancel();
+    _connectivitySub = null;
     await _unreadSub?.cancel();
     _unreadSub = null;
     for (final timer in [_sweepTimer, _floodTimer, _reactionsFloodTimer, _retryTimer]) {
