@@ -111,7 +111,7 @@ class ContactsCubit extends Cubit<ContactsState> with WidgetsBindingObserver {
     // discover() крутится лишь при старте shell, первом показе вкладки и
     // pull-to-refresh, и новый контакт не появляется до перезапуска вкладки.
     WidgetsBinding.instance.addObserver(this);
-    _watchBook();
+    unawaited(_watchBook());
     // Дельты облачных контактов с сервера (add/update/remove/резолв) на все
     // устройства владельца — держим локальную книгу облачных в синхроне.
     _updatedSub = api.on(MessageType.CONTACTS_UPDATED).listen(_onCloudUpdated);
@@ -261,6 +261,10 @@ class ContactsCubit extends Cubit<ContactsState> with WidgetsBindingObserver {
   StreamSubscription<void>? _bookChangeSub;
   Timer? _bookChangeDebounce;
   static const Duration _bookChangeDebounceDelay = Duration(milliseconds: 700);
+
+  /// Идёт проверка разрешения перед подпиской на книгу (она асинхронная —
+  /// параллельный вызов не должен завести вторую подписку).
+  bool _watchingBook = false;
 
   // Подписка на push-дельты облачных контактов.
   StreamSubscription<Uint8List>? _updatedSub;
@@ -482,12 +486,27 @@ class ContactsCubit extends Cubit<ContactsState> with WidgetsBindingObserver {
     if (status.isGranted || status.isLimited) await discover();
   }
 
-  /// Слушатель изменений книги устройства. Без доступа к контактам
-  /// Android-плагин сразу отдаёт в стрим ошибку `permission_denied` и больше
-  /// ничего не шлёт — подписку сбрасываем и заводим заново, когда доступ
-  /// появится ([discover]).
-  void _watchBook() {
-    if (!AppPlatform.hasAddressBook || _bookChangeSub != null || isClosed) return;
+  /// Слушатель изменений книги устройства — только при выданном доступе.
+  ///
+  /// Без разрешения Android-плагин на `listen` сразу отдаёт в стрим ошибку
+  /// `permission_denied` и больше ничего не шлёт. Причём срывается внутренняя
+  /// подписка плагина (в ней нет `onError`) — наша не получает ничего, а
+  /// ошибка уходит в `PlatformDispatcher.onError`: в Crashlytics это non-fatal
+  /// на каждом запуске без доступа к контактам. Поэтому подписку заводит
+  /// [discover] после выдачи разрешения; если доступ отозвали уже при живой
+  /// подписке — сбрасываем и заведём заново, когда он появится.
+  Future<void> _watchBook() async {
+    if (!AppPlatform.hasAddressBook || _bookChangeSub != null || _watchingBook || isClosed) return;
+    _watchingBook = true;
+    final ph.PermissionStatus status;
+    try {
+      status = await ph.Permission.contacts.status;
+    } finally {
+      _watchingBook = false;
+    }
+    if (isClosed || _bookChangeSub != null) return;
+    // limited (iOS 18+ частичный доступ) — как и в discover, этого достаточно.
+    if (!status.isGranted && !status.isLimited) return;
     _bookChangeSub = FlutterContacts.onDatabaseChange.listen(
       (_) => _onBookChanged(),
       onError: (Object error) => _bookChangeSub = null,
@@ -562,7 +581,7 @@ class ContactsCubit extends Cubit<ContactsState> with WidgetsBindingObserver {
         return;
       }
       emit(state.copyWith(permissionGranted: true));
-      _watchBook();
+      unawaited(_watchBook());
 
       // Собственный номер (из сессии) — его не показываем среди контактов.
       final ownUser = await repositories.users.getBySession(session: auth.session);
