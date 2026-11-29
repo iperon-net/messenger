@@ -81,7 +81,7 @@ jobs:
           # Xcode клонирует пакеты туда же, куда их кладёт flutter build ipa.
           flutter build ios --config-only --release --no-codesign
           xcodebuild -resolvePackageDependencies \
-            -workspace ios/Runner.xcworkspace \
+            -project ios/Runner.xcodeproj \
             -scheme Runner \
             -clonedSourcePackagesDirPath build/ios/SourcePackages
 

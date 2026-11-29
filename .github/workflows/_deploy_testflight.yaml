@@ -165,8 +165,8 @@ jobs:
           EOF
 
           # Notification Service Extension has its own base xcconfig (it must not
-          # include Flutter/Release.xcconfig — that pulls in the Runner pods), so
-          # its signing keys go there, with its own profile.
+          # include Flutter/Release.xcconfig — that would inherit the app target's
+          # signing keys), so its signing keys go there, with its own profile.
           cat >> ios/NotificationService/Release.xcconfig <<EOF
 
           CODE_SIGN_STYLE = Manual
@@ -326,16 +326,15 @@ jobs:
           GSP="ios/Runner/GoogleService-Info.plist"
           DD="$HOME/Library/Developer/Xcode/DerivedData"
 
-          # upload-symbols живёт в FirebaseCrashlytics, но его расположение
-          # зависит от менеджера зависимостей: ios/Pods/... при CocoaPods либо
-          # */SourcePackages/checkouts/firebase-ios-sdk/... при SPM. На CI Flutter
-          # кладёт SPM-checkout в build/ios/SourcePackages (а не в DerivedData),
-          # поэтому ищем и там; путь не совпадает с локальным, ищем по факту.
+          # upload-symbols живёт в FirebaseCrashlytics; при SPM-интеграции плагинов
+          # чекаут лежит в */SourcePackages/checkouts/firebase-ios-sdk/.... На CI
+          # Flutter кладёт SPM-checkout в build/ios/SourcePackages (а не в
+          # DerivedData), поэтому ищем и там; путь не совпадает с локальным, ищем
+          # по факту.
           echo "Searching for upload-symbols…"
-          UPLOAD_SYMBOLS=$(find ios/Pods build "$DD" -type f -name upload-symbols 2>/dev/null | head -1 || true)
+          UPLOAD_SYMBOLS=$(find build "$DD" -type f -name upload-symbols 2>/dev/null | head -1 || true)
           if [ -z "$UPLOAD_SYMBOLS" ]; then
             echo "::warning::upload-symbols not found — skipping dSYM upload"
-            echo "--- ios/Pods (top level) ---"; ls ios/Pods 2>/dev/null | head -60 || true
             echo "--- run/upload-symbols anywhere under workspace ---"
             find . "$DD" -type f \( -name upload-symbols -o -name run \) 2>/dev/null | grep -i crashlytics | head || true
             exit 0
