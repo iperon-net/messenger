@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -6,7 +7,10 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart' show showModalBottomSheet, Colors, BoxConstraints;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:photo_manager/photo_manager.dart';
 
+import '../../di.dart';
+import '../../logger.dart';
 import '../../platform.dart';
 import 'toolbar_attachments_cupertino.dart';
 import 'toolbar_attachments_material.dart';
@@ -72,6 +76,28 @@ Future<List<XFile>> pickAttachmentDocuments() async {
 
 /// Таб «Файл» → «Фото или видео без сжатия»: системная галерея, файлы как есть.
 Future<List<XFile>> pickAttachmentMediaAsFiles() => ImagePicker().pickMultipleMedia(requestFullMetadata: false);
+
+/// Сколько ждать `asset.file`: iCloud-оригинал может качаться минуты, но
+/// ждать вечно нельзя — спиннер плитки заблокирует повторный тап. Дольше —
+/// таймаут: пользователь увидит «проверьте сеть и попробуйте ещё раз».
+const _assetExportTimeout = Duration(minutes: 2);
+
+/// Разворачивает ассет галереи в файл для отправки. `asset.file` может уйти в
+/// неявную докачку оригинала из iCloud («Оптимизация хранилища») — долго или
+/// с отказом PhotoKit (`PHPhotosErrorDomain` 3303 и родственные, см.
+/// Crashlytics `501d8733`): ошибка не должна ронять лист вложений. `null` —
+/// файла нет (ассет удалён, PhotoKit отказал либо докачка не уложилась в
+/// [_assetExportTimeout]): вызывающий код показывает «проверьте сеть и
+/// попробуйте ещё раз», лист остаётся открытым с сохранённым выбором.
+Future<XFile?> exportGalleryAsset(AssetEntity asset) async {
+  try {
+    final file = await asset.file.timeout(_assetExportTimeout);
+    return file == null ? null : XFile(file.path);
+  } catch (error, stackTrace) {
+    getIt.get<Logger>().handle(error, stackTrace);
+    return null;
+  }
+}
 
 /// Выбран эмодзи.
 class ToolbarAttachmentEmojiResult extends ToolbarAttachmentResult {

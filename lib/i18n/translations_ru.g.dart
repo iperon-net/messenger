@@ -1567,6 +1567,7 @@ class _Translations$screenMyProfile$ru extends Translations$screenMyProfile$en {
 	@override String get galleryAccessDenied => 'Нет доступа к фото';
 	@override String get galleryOpenSettings => 'Открыть настройки';
 	@override String get galleryManageAccess => 'Управлять доступом';
+	@override String get galleryExportFailed => 'Не удалось получить файл из галереи. Проверьте сеть и попробуйте ещё раз.';
 	@override String get mobilePhone => 'Номер телефона';
 	@override String get number => 'Номер';
 	@override String get copy => 'Скопировать';
@@ -3592,6 +3593,7 @@ extension on TranslationsRu {
 			'screenMyProfile.galleryAccessDenied' => 'Нет доступа к фото',
 			'screenMyProfile.galleryOpenSettings' => 'Открыть настройки',
 			'screenMyProfile.galleryManageAccess' => 'Управлять доступом',
+			'screenMyProfile.galleryExportFailed' => 'Не удалось получить файл из галереи. Проверьте сеть и попробуйте ещё раз.',
 			'screenMyProfile.mobilePhone' => 'Номер телефона',
 			'screenMyProfile.number' => 'Номер',
 			'screenMyProfile.copy' => 'Скопировать',
@@ -3967,9 +3969,9 @@ extension on TranslationsRu {
 			'systemNotice.notMeHint' => 'Если это были не вы, нажмите «Это не я», чтобы завершить сеанс, и включите облачный пароль.',
 			'systemNotice.cloudPasswordSetTitle' => 'Облачный пароль включён',
 			'systemNotice.cloudPasswordSet' => 'Теперь для входа в аккаунт на новом устройстве нужен облачный пароль.',
-			'systemNotice.cloudPasswordChangedTitle' => 'Облачный пароль изменён',
 			_ => null,
 		} ?? switch (path) {
+			'systemNotice.cloudPasswordChangedTitle' => 'Облачный пароль изменён',
 			'systemNotice.cloudPasswordChanged' => 'Облачный пароль вашего аккаунта изменён.',
 			'systemNotice.cloudPasswordDisabledTitle' => 'Облачный пароль выключен',
 			'systemNotice.cloudPasswordDisabled' => 'Двухэтапная проверка выключена: для входа облачный пароль больше не нужен.',

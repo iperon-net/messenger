@@ -1275,6 +1275,7 @@
   "galleryAccessDenied": "Нет доступа к фото"
   "galleryOpenSettings": "Открыть настройки"
   "galleryManageAccess": "Управлять доступом"
+  "galleryExportFailed": "Не удалось получить файл из галереи. Проверьте сеть и попробуйте ещё раз."
   "mobilePhone": "Номер телефона"
   "number": "Номер"
   "copy": "Скопировать"

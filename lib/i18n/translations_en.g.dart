@@ -3828,6 +3828,9 @@ class Translations$screenMyProfile$en {
 	/// en: 'Manage access'
 	String get galleryManageAccess => 'Manage access';
 
+	/// en: 'Couldn't load the item from the photo library. Check your connection and try again.'
+	String get galleryExportFailed => 'Couldn\'t load the item from the photo library. Check your connection and try again.';
+
 	/// en: 'Mobile phone'
 	String get mobilePhone => 'Mobile phone';
 
@@ -6832,6 +6835,7 @@ extension on Translations {
 			'screenMyProfile.galleryAccessDenied' => 'No access to photos',
 			'screenMyProfile.galleryOpenSettings' => 'Open settings',
 			'screenMyProfile.galleryManageAccess' => 'Manage access',
+			'screenMyProfile.galleryExportFailed' => 'Couldn\'t load the item from the photo library. Check your connection and try again.',
 			'screenMyProfile.mobilePhone' => 'Mobile phone',
 			'screenMyProfile.number' => 'Number',
 			'screenMyProfile.copy' => 'Copy',
@@ -7207,9 +7211,9 @@ extension on Translations {
 			'systemNotice.notMeHint' => 'If this wasn\'t you, tap “Not me” to end that session, and turn on a cloud password.',
 			'systemNotice.cloudPasswordSetTitle' => 'Cloud password enabled',
 			'systemNotice.cloudPasswordSet' => 'A cloud password is now required to log in to your account on a new device.',
-			'systemNotice.cloudPasswordChangedTitle' => 'Cloud password changed',
 			_ => null,
 		} ?? switch (path) {
+			'systemNotice.cloudPasswordChangedTitle' => 'Cloud password changed',
 			'systemNotice.cloudPasswordChanged' => 'The cloud password of your account has been changed.',
 			'systemNotice.cloudPasswordDisabledTitle' => 'Cloud password disabled',
 			'systemNotice.cloudPasswordDisabled' => 'Two-step verification is off: a cloud password is no longer required to log in.',

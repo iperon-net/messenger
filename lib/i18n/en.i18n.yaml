@@ -1248,6 +1248,7 @@
   "galleryAccessDenied": "No access to photos"
   "galleryOpenSettings": "Open settings"
   "galleryManageAccess": "Manage access"
+  "galleryExportFailed": "Couldn't load the item from the photo library. Check your connection and try again."
   "mobilePhone": "Mobile phone"
   "number": "Number"
   "copy": "Copy"

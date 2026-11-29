@@ -314,9 +314,15 @@ class _ToolbarAttachmentsCupertinoState extends State<ToolbarAttachmentsCupertin
     if (_exportingId != null) return;
     setState(() => _exportingId = asset.id);
     try {
-      final file = await asset.file;
-      if (file == null || !mounted) return;
-      await _processAndFinish(XFile(file.path), ToolbarAttachmentTabKind.gallery);
+      final xfile = await exportGalleryAsset(asset);
+      if (!mounted) return;
+      if (xfile == null) {
+        // Файла нет (ассет удалён либо PhotoKit отказал — iCloud-оригинал не
+        // докачался): лист остаётся открытым, пользователь повторит тап.
+        await _showExportError(context);
+        return;
+      }
+      await _processAndFinish(xfile, ToolbarAttachmentTabKind.gallery);
     } finally {
       if (mounted) setState(() => _exportingId = null);
     }
@@ -343,15 +349,34 @@ class _ToolbarAttachmentsCupertinoState extends State<ToolbarAttachmentsCupertin
   }
 
   /// Возвращает все отмеченные медиа как [ToolbarAttachmentMultiImageResult].
+  /// Файл не получен — показываем ошибку и не закрываем лист: молча отправлять
+  /// часть отмеченного нельзя.
   Future<void> _finishMulti() async {
     if (_picked.isEmpty) return;
     final files = <XFile>[];
     for (final asset in _picked) {
-      final file = await asset.file;
-      if (file != null) files.add(XFile(file.path));
+      final xfile = await exportGalleryAsset(asset);
+      if (!mounted) return;
+      if (xfile == null) {
+        await _showExportError(context);
+        return;
+      }
+      files.add(xfile);
     }
-    if (!mounted || files.isEmpty) return;
     _finish(ToolbarAttachmentMultiImageResult(files));
+  }
+
+  /// «Файл из галереи не получен»: без сети PhotoKit не может отдать
+  /// iCloud-оригинал, либо ассет удалён. Диалог — сетевое действие не удалось,
+  /// делать вид, что получилось, нельзя.
+  Future<void> _showExportError(BuildContext context) async {
+    await showCupertinoDialog<void>(
+      context: context,
+      builder: (dialogContext) => CupertinoAlertDialog(
+        content: Text(context.t.screenMyProfile.galleryExportFailed),
+        actions: [CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.ok))],
+      ),
+    );
   }
 
   /// Снимок с камеры (photo_manager не умеет захват — открываем собственный
