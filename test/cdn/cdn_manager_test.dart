@@ -52,7 +52,8 @@ void main() {
         cdnID BLOB PRIMARY KEY, url TEXT NOT NULL, tmpPath TEXT NOT NULL, targetPath TEXT NULL,
         encryptionKey BLOB NOT NULL, hkdfSalt BLOB NOT NULL, contentType TEXT NOT NULL,
         hashSumEncrypted BLOB NOT NULL, cipherSize INTEGER NULL, receivedBytes INTEGER NOT NULL DEFAULT 0,
-        status TEXT NOT NULL, createdAt INTEGER NOT NULL, chatID TEXT NOT NULL DEFAULT '', accessedAt INTEGER NOT NULL DEFAULT 0
+        status TEXT NOT NULL, createdAt INTEGER NOT NULL, chatID TEXT NOT NULL DEFAULT '', accessedAt INTEGER NOT NULL DEFAULT 0,
+        persistent INTEGER NOT NULL DEFAULT 0
       );
     ''');
     await db.execute('''
@@ -97,7 +98,14 @@ void main() {
 
   String url([String path = '/file']) => 'http://${server.address.address}:${server.port}$path';
 
-  Future<({models.CDN cdn, Uint8List cipher, Uint8List plain, Uint8List key})> encrypted({String? fileURL}) async {
+  /// Файлы каталога (нет каталога — пусто).
+  List<File> filesIn(String path) =>
+      Directory(path).existsSync() ? Directory(path).listSync(recursive: true).whereType<File>().toList() : const <File>[];
+
+  Future<({models.CDN cdn, Uint8List cipher, Uint8List plain, Uint8List key})> encrypted({
+    String? fileURL,
+    String contentType = 'application/pdf',
+  }) async {
     final plain = Uint8List.fromList(List.generate(4096, (index) => index % 251));
     final key = Uint8List.fromList(encryptor.generateFileKey());
     final salt = Uint8List.fromList(encryptor.generateHkdfSalt());
@@ -116,7 +124,7 @@ void main() {
         cdnID: Uint8List.fromList(cdnID),
         url: fileURL ?? url(),
         hashSumEncrypted: Uint8List.fromList(hash.bytes),
-        contentType: 'application/pdf',
+        contentType: contentType,
         encryptionKey: key,
         hkdfSalt: salt,
         createAt: DateTime(2026),
@@ -227,6 +235,66 @@ void main() {
 
     await manager.download(cdn: data.cdn);
     expect(requests, 2);
+  });
+
+  test('persistent скачивание кладёт файл в avatars/, а не в media-кэш', () async {
+    final data = await encrypted(contentType: 'image/jpeg');
+    var requests = 0;
+    handler = (request) async {
+      requests++;
+      request.response.add(data.cipher);
+      await request.response.close();
+    };
+
+    final file = await manager.download(cdn: data.cdn, persistent: true);
+
+    expect(await file.readAsBytes(), data.plain);
+    expect(file.path, startsWith('${dir.path}/avatars'));
+    expect(file.path, endsWith('.jpg'));
+    expect(filesIn('${dir.path}/media'), isEmpty);
+    final row = await downloads.getByCdnID(data.cdn.cdnID);
+    expect(row?.persistent, isTrue);
+    expect((await manager.cachedFile(data.cdn.cdnID))?.path, file.path);
+    expect(requests, 1);
+  });
+
+  test('cache-hit non-persistent строки при persistent-скачивании переносит файл в avatars/', () async {
+    final data = await encrypted(contentType: 'image/jpeg');
+    var requests = 0;
+    handler = (request) async {
+      requests++;
+      request.response.add(data.cipher);
+      await request.response.close();
+    };
+    final cached = await manager.download(cdn: data.cdn);
+    expect(cached.path, startsWith('${dir.path}/media'));
+    expect(requests, 1);
+
+    final migrated = await manager.download(cdn: data.cdn, persistent: true);
+
+    // Перенос без сети: медиа-файл переехал, строка стала persistent.
+    expect(requests, 1);
+    expect(migrated.path, startsWith('${dir.path}/avatars'));
+    expect(await migrated.readAsBytes(), data.plain);
+    expect(await cached.exists(), isFalse);
+    final row = await downloads.getByCdnID(data.cdn.cdnID);
+    expect(row?.persistent, isTrue);
+    expect(row?.targetPath, migrated.path);
+    expect((await manager.cachedFile(data.cdn.cdnID))?.path, migrated.path);
+  });
+
+  test('evict удаляет persistent-файл из avatars/', () async {
+    final data = await encrypted(contentType: 'image/png');
+    handler = (request) async {
+      request.response.add(data.cipher);
+      await request.response.close();
+    };
+    final file = await manager.download(cdn: data.cdn, persistent: true);
+
+    expect(await manager.evict(data.cdn.cdnID), isTrue);
+    expect(await file.exists(), isFalse);
+    expect(await downloads.getByCdnID(data.cdn.cdnID), isNull);
+    expect(filesIn('${dir.path}/avatars'), isEmpty);
   });
 
   test('устаревшая ссылка обновляется один раз через refresh', () async {
