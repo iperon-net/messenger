@@ -1,12 +1,15 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_boring_avatars/flutter_boring_avatars.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
-import '../../chats/media_prepare.dart' show thumbhashImage;
+import '../../chats/media_prepare.dart' show thumbhashDecoded, thumbhashReady;
 import '../../models.dart' as models;
+import 'avatar_images.dart';
 
 /// Аватар строки списка чатов: фото чата ([models.Chat.avatarPath]) или
 /// генеративный плейсхолдер по id чата (реальные аватарки чатов появятся вместе
@@ -45,28 +48,11 @@ class ChatAvatar extends StatelessWidget {
   /// Зелёный «в сети» (systemGreen iOS).
   static const onlineColor = Color(0xFF34C759);
 
-  /// Провайдер фото аватара из файла — тот же, что строит [chatImage] для
-  /// размера [size] (совпадает ключ в `ImageCache`). `null` — пути нет или это
-  /// ассет демо-данных.
+  /// Фото аватара из файла — тот же ключ, что у [_avatar] для размера [size]
+  /// (равенство по пути и размеру). `null` — пути нет или это ассет демо-данных.
   static ImageProvider? fileImage(String path, {required double size}) {
     if (path.isEmpty || path.startsWith('assets/')) return null;
-    return ResizeImage.resizeIfNeeded((size * 3).round(), null, FileImage(File(path)));
-  }
-
-  /// Декодировать фото аватара заранее (кладёт картинку в `ImageCache` — как
-  /// `precacheImage`, но без контекста): строка, построенная после, получит её
-  /// в первом же кадре. Без прогрева первая сборка списка рисует пустое место,
-  /// пока файл декодируется (план 07). См. `AvatarPreviews`.
-  static void warm(String path, {required double size}) {
-    final provider = fileImage(path, size: size);
-    if (provider == null) return;
-    final stream = provider.resolve(const ImageConfiguration());
-    late final ImageStreamListener listener;
-    listener = ImageStreamListener(
-      (_, _) => stream.removeListener(listener),
-      onError: (Object _, StackTrace? _) => stream.removeListener(listener),
-    );
-    stream.addListener(listener);
+    return AvatarFileImage(path, size, retain: true);
   }
 
   @override
@@ -153,34 +139,46 @@ class ChatAvatar extends StatelessWidget {
         ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(size * 0.28))
         : const CircleBorder();
 
-    // Размытое превью (ThumbHash) — пока фото качается или декодируется,
-    // вместо заглушки, которая потом «прыгала» в картинку. Превью нет (сервер
-    // не прислал, локальное ещё не посчитано) — заглушка: пустой слот на время
-    // декода выглядел как пропавший аватар (план 07).
-    final preview = thumbhashImage(chat.avatarThumbhash);
-    Widget blurred(ImageProvider image) => Image(image: image, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true);
-    Widget loading() => preview == null ? _placeholder(shape) : blurred(preview);
-
-    // Фото — в той же форме, что и плейсхолдер.
-    if (chat.avatarPath.isNotEmpty) {
-      return ClipPath(
-        clipper: ShapeBorderClipper(shape: shape),
-        child: chatImage(
-          chat.avatarPath,
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
-          cacheWidth: (size * 3).round(),
-          frameBuilder: (context, child, frame, sync) => frame != null || sync ? child : loading(),
-          // Файл пропал из кэша — превью или заглушка, а не битая картинка.
-          errorBuilder: (context, error, stackTrace) => loading(),
+    // Слои снизу вверх: заглушка → размытое превью (ThumbHash) → фото. Оба
+    // верхних — картинки, а `Image` до первого кадра ничего не рисует: без
+    // подложки слот пустел, пока они декодируются, — выглядело как
+    // пропавший аватар (план 07). Превью берётся уже декодированным
+    // (`thumbhashDecoded`) и рисуется синхронно в первом кадре; заглушка
+    // видна только те кадры, пока не готово ни превью, ни фото.
+    if (chat.avatarPath.isNotEmpty || chat.avatarThumbhash.isNotEmpty) {
+      return SizedBox(
+        width: size,
+        height: size,
+        child: ClipPath(
+          clipper: ShapeBorderClipper(shape: shape),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _placeholder(shape),
+              if (chat.avatarThumbhash.isNotEmpty) _ThumbhashPreview(chat.avatarThumbhash),
+              // Демо-данные — ассет; файла нет (кэш почистили, качается) —
+              // ошибка глотается и видна подложка.
+              if (chat.avatarPath.startsWith('assets/'))
+                chatImage(
+                  chat.avatarPath,
+                  width: size,
+                  height: size,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
+                )
+              // Готовый декод переживает чистку `ImageCache` (AvatarImages).
+              else if (chat.avatarPath.isNotEmpty)
+                Image(
+                  image: AvatarFileImage(chat.avatarPath, size),
+                  width: size,
+                  height: size,
+                  fit: BoxFit.cover,
+                  gaplessPlayback: true,
+                  errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
+                ),
+            ],
+          ),
         ),
-      );
-    }
-    if (preview != null) {
-      return ClipPath(
-        clipper: ShapeBorderClipper(shape: shape),
-        child: blurred(preview),
       );
     }
     return _placeholder(shape);
@@ -206,6 +204,44 @@ class ChatAvatar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Размытое превью ThumbHash для подложки аватара: рисуется `RawImage`-ом из
+/// декодированного кэша (`thumbhashDecoded`) — синхронно, в первом кадре
+/// виджета; пока превью не декодировано, ничего не рисует (под ним заглушка).
+class _ThumbhashPreview extends StatefulWidget {
+  final String thumbhash;
+
+  const _ThumbhashPreview(this.thumbhash);
+
+  @override
+  State<_ThumbhashPreview> createState() => _ThumbhashPreviewState();
+}
+
+class _ThumbhashPreviewState extends State<_ThumbhashPreview> {
+  ui.Image? _image;
+  StreamSubscription<String>? _ready;
+
+  @override
+  void initState() {
+    super.initState();
+    // Чтение до подписки: декод синхронным не бывает, пропуск не грозит.
+    _image = thumbhashDecoded(widget.thumbhash);
+    _ready = thumbhashReady.listen((thumbhash) {
+      if (thumbhash != widget.thumbhash || !mounted) return;
+      final image = thumbhashDecoded(thumbhash);
+      if (image != null) setState(() => _image = image);
+    });
+  }
+
+  @override
+  void dispose() {
+    _ready?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _image == null ? const SizedBox.shrink() : RawImage(image: _image, fit: BoxFit.cover);
 }
 
 /// Аватар системного аккаунта «Iperon»: значок приложения на цвете темы (как

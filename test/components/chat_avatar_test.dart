@@ -5,14 +5,16 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_boring_avatars/flutter_boring_avatars.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:messenger/chats/media_prepare.dart' show avatarThumbhash;
+import 'package:messenger/chats/media_prepare.dart' show avatarThumbhash, thumbhashDecoded;
+import 'package:messenger/components/chats/avatar_images.dart';
 import 'package:messenger/components/chats/chat_avatar.dart';
 import 'package:messenger/components/chats/chat_tile_cupertino.dart' show ChatTileCupertino;
 import 'package:messenger/models.dart' as models;
 
-// Аватар с фото, пока файл декодируется: пустого слота не бывает — превью
-// (ThumbHash) или заглушка; прогретый файл (`ChatAvatar.warm`) попадает в
-// первый кадр (план 07-avatar-persistent-storage).
+// Аватар с фото, пока файл декодируется: слот не пустеет — под фото всегда
+// заглушка, поверх неё — размытое превью; прогретые декоды переживают чистку
+// `ImageCache` и возвращаются на возврат из фона
+// (план 07-avatar-persistent-storage).
 void main() {
   const size = ChatTileCupertino.avatarSize;
   late Directory dir;
@@ -35,76 +37,127 @@ void main() {
     }
   });
 
-  tearDown(() async => dir.delete(recursive: true));
+  tearDown(() async {
+    AvatarImages.instance.clear();
+    await dir.delete(recursive: true);
+  });
 
-  Widget avatar({String thumbhash = ''}) => Directionality(
+  Widget avatar({String path = '', String thumbhash = ''}) => Directionality(
     textDirection: TextDirection.ltr,
     child: ChatAvatar(
-      chat: models.Chat(id: 'a' * 24, type: models.ChatType.private, title: 'A', avatarPath: photo.path, avatarThumbhash: thumbhash),
+      chat: models.Chat(id: 'a' * 24, type: models.ChatType.private, title: 'A', avatarPath: path, avatarThumbhash: thumbhash),
       accentColor: const Color(0xFF007AFF),
       size: size,
     ),
   );
 
-  /// Нарисовано фото (декодировано под слот: 147 px), а не превью (≤100 px).
+  /// Нарисовано фото (декодировано под слот: 147 px).
   bool photoShown(WidgetTester tester) =>
       tester.widgetList<RawImage>(find.byType(RawImage)).any((raw) => raw.image != null && raw.image!.width > 120);
 
+  /// Нарисовано размытое превью (≤100 px).
+  bool previewShown(WidgetTester tester) =>
+      tester.widgetList<RawImage>(find.byType(RawImage)).any((raw) => raw.image != null && raw.image!.width <= 100);
+
+  /// Дождаться конца прогрева: `ImageCache` держит картинку, а `AvatarImages`
+  /// получил то же уведомление и запомнил декод.
+  Future<void> decoded(WidgetTester tester, ImageCache cache, Object key) async {
+    await tester.runAsync(() async {
+      for (var i = 0; i < 500 && !cache.statusForKey(key).keepAlive; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      await Future<void>.delayed(Duration.zero);
+    });
+    expect(cache.statusForKey(key).keepAlive, isTrue);
+  }
+
   /// Дать файлу прочитаться и декодироваться (реальный асинхронный декод —
   /// только внутри runAsync), кадр — после.
-  Future<void> decode(WidgetTester tester, {bool Function()? until}) async {
-    for (var i = 0; i < 100; i++) {
+  Future<void> decode(WidgetTester tester, {required bool Function() until}) async {
+    for (var i = 0; i < 200 && !until(); i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pump();
-      if (until == null || until()) return;
     }
+    expect(until(), isTrue);
   }
 
   testWidgets('фото без ThumbHash: пока файл декодируется — заглушка, а не пустое место', (tester) async {
     await tester.runAsync(() async {
       await photo.writeAsBytes(bytes);
-      await tester.pumpWidget(avatar());
+      await tester.pumpWidget(avatar(path: photo.path));
     });
 
-    // Первый кадр: файл ещё не прочитан.
+    // Первый кадр: файл ещё не прочитан — слот занимает заглушка.
     expect(find.byType(BoringAvatar), findsOneWidget);
     expect(photoShown(tester), isFalse);
 
     await decode(tester, until: () => photoShown(tester));
 
-    expect(find.byType(BoringAvatar), findsNothing);
     expect(photoShown(tester), isTrue);
   });
 
-  testWidgets('фото с ThumbHash: заглушки не бывает — превью, затем фото', (tester) async {
+  testWidgets('фото с ThumbHash: под превью и фото всегда заглушка, превью — затем фото', (tester) async {
     final thumbhash = (await tester.runAsync(() => avatarThumbhash(bytes)))!;
     expect(thumbhash, isNotEmpty);
     await tester.runAsync(() async {
       await photo.writeAsBytes(bytes);
-      await tester.pumpWidget(avatar(thumbhash: thumbhash));
+      await tester.pumpWidget(avatar(path: photo.path, thumbhash: thumbhash));
     });
 
-    expect(find.byType(BoringAvatar), findsNothing);
+    // Превью само декодируется асинхронно: в первом кадре его подменяет заглушка.
+    expect(find.byType(BoringAvatar), findsOneWidget);
+    expect(photoShown(tester), isFalse);
+
     await decode(tester, until: () => photoShown(tester));
 
-    expect(find.byType(BoringAvatar), findsNothing);
+    expect(photoShown(tester), isTrue);
+    expect(find.byType(BoringAvatar), findsOneWidget);
+  });
+
+  testWidgets('размытое превью рисуется синхронно: файла фото нет — превью уже в первом кадре', (tester) async {
+    final thumbhash = (await tester.runAsync(() => avatarThumbhash(bytes)))!;
+    await tester.runAsync(() async {
+      // Прогрев превью — как AvatarPreviews делает после запуска.
+      thumbhashDecoded(thumbhash);
+      for (var i = 0; i < 500 && thumbhashDecoded(thumbhash) == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+    expect(thumbhashDecoded(thumbhash), isNotNull);
+
+    // Кадр без runAsync: ничего не успеет декодироваться — только готовое.
+    await tester.pumpWidget(avatar(path: '${dir.path}/missing.png', thumbhash: thumbhash));
+
+    expect(previewShown(tester), isTrue);
+    expect(find.byType(BoringAvatar), findsOneWidget);
+  });
+
+  testWidgets('готовый декод переживает чистку ImageCache: фото — в первом кадре нового виджета', (tester) async {
+    await tester.runAsync(() async => photo.writeAsBytes(bytes));
+    final cache = PaintingBinding.instance.imageCache;
+    final key = await ChatAvatar.fileImage(photo.path, size: size)!.obtainKey(const ImageConfiguration());
+    // Прогрев (AvatarPreviews) — декод завершён и запомянут.
+    await tester.runAsync(() async => AvatarImages.instance.warm(photo.path, size: size));
+    await decoded(tester, cache, key);
+
+    // Приложение побывало в фоне: Flutter вычистил кэш картинок по нехватке
+    // памяти — прежде строка, созданная после, ждала бы декодирования.
+    cache.clear();
+    expect(cache.statusForKey(key).keepAlive, isFalse);
+
+    await tester.pumpWidget(avatar(path: photo.path));
+
     expect(photoShown(tester), isTrue);
   });
 
-  testWidgets('warm: прогретое фото — сразу в первом кадре, без заглушки', (tester) async {
-    await tester.runAsync(() async {
-      await photo.writeAsBytes(bytes);
-      ChatAvatar.warm(photo.path, size: size);
-      final key = await ChatAvatar.fileImage(photo.path, size: size)!.obtainKey(const ImageConfiguration());
-      for (var i = 0; i < 500 && PaintingBinding.instance.imageCache.statusForKey(key).pending; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
-      expect(PaintingBinding.instance.imageCache.statusForKey(key).keepAlive, isTrue);
-    });
+  testWidgets('фото декодируется впервые: в первом кадре — заглушка, затем фото', (tester) async {
+    await tester.runAsync(() async => photo.writeAsBytes(bytes));
 
-    await tester.pumpWidget(avatar());
+    await tester.runAsync(() => tester.pumpWidget(avatar(path: photo.path)));
+    expect(find.byType(BoringAvatar), findsOneWidget);
+    expect(photoShown(tester), isFalse);
 
-    expect(find.byType(BoringAvatar), findsNothing);
+    await decode(tester, until: () => photoShown(tester));
     expect(photoShown(tester), isTrue);
   });
 }

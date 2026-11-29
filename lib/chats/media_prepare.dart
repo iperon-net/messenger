@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -182,6 +183,49 @@ Uint8List? thumbhashToBmp(String thumbhash) {
   try {
     return th.rgbaToBmp(th.thumbHashToRGBA(base64Decode(thumbhash)));
   } catch (_) {
+    return null;
+  }
+}
+
+// Декодированные превью ThumbHash (`ui.Image`) — живут дольше `ImageCache`:
+// его Flutter чистит при нехватке памяти (уход в фон), а превью обязано быть
+// в первом же кадре — `Image` с MemoryImage до декода ничего не рисует, и слот
+// аватара пустел (план 07-avatar-persistent-storage).
+final _thumbhashDecoded = <String, ui.Image>{};
+final _thumbhashDecoding = <String, Future<ui.Image?>>{};
+const _thumbhashDecodedLimit = 500;
+final _thumbhashReady = StreamController<String>.broadcast(sync: true);
+
+/// Декодированные с момента подписки превью: ThumbHash, который стал готов.
+Stream<String> get thumbhashReady => _thumbhashReady.stream;
+
+/// Декодированное превью [thumbhash] — рисуется синхронно (`RawImage`).
+/// `null` — ещё не готово: декод запущен, о готовности — [thumbhashReady].
+ui.Image? thumbhashDecoded(String thumbhash) {
+  if (thumbhash.isEmpty) return null;
+  final ready = _thumbhashDecoded.remove(thumbhash);
+  if (ready != null) return _thumbhashDecoded[thumbhash] = ready;
+  _thumbhashDecoding.putIfAbsent(thumbhash, () => _decodeThumbhash(thumbhash));
+  return null;
+}
+
+Future<ui.Image?> _decodeThumbhash(String thumbhash) async {
+  final bmp = thumbhashToBmp(thumbhash);
+  if (bmp == null) return null;
+  try {
+    final codec = await ui.instantiateImageCodec(bmp);
+    try {
+      final frame = await codec.getNextFrame();
+      // Вытесненное не освобождаем: его может держать смонтированный RawImage.
+      if (_thumbhashDecoded.length >= _thumbhashDecodedLimit) _thumbhashDecoded.remove(_thumbhashDecoded.keys.first);
+      _thumbhashDecoded[thumbhash] = frame.image;
+      _thumbhashReady.add(thumbhash);
+      return frame.image;
+    } finally {
+      codec.dispose();
+    }
+  } catch (error, stackTrace) {
+    getIt.get<Logger>().handle(error, stackTrace);
     return null;
   }
 }
