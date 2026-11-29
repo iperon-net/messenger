@@ -12,6 +12,7 @@ import 'bootstrap/bootstrap_config.dart';
 import 'accounts.dart';
 import 'chats/spoiler_reveals.dart';
 import 'client_config.dart';
+import 'components/chats/avatar_previews.dart';
 import 'logger.dart';
 import 'platform.dart';
 import 'routers.dart';
@@ -125,6 +126,9 @@ Future<void> startAccountServices() async {
   AccountProfileSync.instance.start();
   // «Хранить медиа» и предел размера кэша.
   StorageUsage.instance.start();
+  // Аватары верхних строк списка — декодировать заранее: список, открытый
+  // по пушу в чат, при первом показе не ждёт декодирования (план 07).
+  AvatarPreviews.instance.start();
   // Баннер «Доступна версия» (APK); общий для устройства — повторно не запускается.
   AppUpdates.instance.start();
 }

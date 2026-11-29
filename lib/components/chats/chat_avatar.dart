@@ -45,6 +45,30 @@ class ChatAvatar extends StatelessWidget {
   /// Зелёный «в сети» (systemGreen iOS).
   static const onlineColor = Color(0xFF34C759);
 
+  /// Провайдер фото аватара из файла — тот же, что строит [chatImage] для
+  /// размера [size] (совпадает ключ в `ImageCache`). `null` — пути нет или это
+  /// ассет демо-данных.
+  static ImageProvider? fileImage(String path, {required double size}) {
+    if (path.isEmpty || path.startsWith('assets/')) return null;
+    return ResizeImage.resizeIfNeeded((size * 3).round(), null, FileImage(File(path)));
+  }
+
+  /// Декодировать фото аватара заранее (кладёт картинку в `ImageCache` — как
+  /// `precacheImage`, но без контекста): строка, построенная после, получит её
+  /// в первом же кадре. Без прогрева первая сборка списка рисует пустое место,
+  /// пока файл декодируется (план 07). См. `AvatarPreviews`.
+  static void warm(String path, {required double size}) {
+    final provider = fileImage(path, size: size);
+    if (provider == null) return;
+    final stream = provider.resolve(const ImageConfiguration());
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener(
+      (_, _) => stream.removeListener(listener),
+      onError: (Object _, StackTrace? _) => stream.removeListener(listener),
+    );
+    stream.addListener(listener);
+  }
+
   @override
   Widget build(BuildContext context) {
     final badge = ttlBadgeColor;
@@ -130,9 +154,12 @@ class ChatAvatar extends StatelessWidget {
         : const CircleBorder();
 
     // Размытое превью (ThumbHash) — пока фото качается или декодируется,
-    // вместо заглушки, которая потом «прыгала» в картинку.
+    // вместо заглушки, которая потом «прыгала» в картинку. Превью нет (сервер
+    // не прислал, локальное ещё не посчитано) — заглушка: пустой слот на время
+    // декода выглядел как пропавший аватар (план 07).
     final preview = thumbhashImage(chat.avatarThumbhash);
     Widget blurred(ImageProvider image) => Image(image: image, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true);
+    Widget loading() => preview == null ? _placeholder(shape) : blurred(preview);
 
     // Фото — в той же форме, что и плейсхолдер.
     if (chat.avatarPath.isNotEmpty) {
@@ -144,9 +171,9 @@ class ChatAvatar extends StatelessWidget {
           height: size,
           fit: BoxFit.cover,
           cacheWidth: (size * 3).round(),
-          frameBuilder: preview == null ? null : (context, child, frame, sync) => frame != null || sync ? child : blurred(preview),
+          frameBuilder: (context, child, frame, sync) => frame != null || sync ? child : loading(),
           // Файл пропал из кэша — превью или заглушка, а не битая картинка.
-          errorBuilder: (context, error, stackTrace) => preview == null ? _placeholder(shape) : blurred(preview),
+          errorBuilder: (context, error, stackTrace) => loading(),
         ),
       );
     }

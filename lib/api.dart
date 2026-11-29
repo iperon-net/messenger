@@ -824,7 +824,11 @@ class API {
     );
     // Размытое превью — сразу, до скачивания картинки: строки покажут его
     // вместо заглушки.
-    await repositories.profiles.setAvatarThumbhash(userID: userID, thumbhash: payload.hasAvatar() ? payload.avatarThumbhash : '');
+    await repositories.profiles.setAvatarThumbhash(
+      userID: userID,
+      thumbhash: payload.hasAvatar() ? payload.avatarThumbhash : '',
+      cdnID: payload.hasAvatar() ? payload.avatar.cdnID : null,
+    );
 
     Future<void> avatar() async {
       if (payload.hasAvatar()) {
@@ -832,8 +836,18 @@ class API {
           final cdn = models.CDN.fromProto(payload.avatar);
           // Аватар — вне purgeable кэша: система чистит кэш, аватар должен
           // остаться (план 07-avatar-persistent-storage).
-          await getIt.get<CDNManager>().download(cdn: cdn, persistent: true);
+          final file = await getIt.get<CDNManager>().download(cdn: cdn, persistent: true);
           await repositories.profiles.updateAvatarByCdnID(userID: userID, cdnID: cdn.cdnID);
+          // Сервер прислал аватар без ThumbHash (загружен старым клиентом) —
+          // превью считаем локально по скачанному файлу: иначе строка списка
+          // пуста, пока фото декодируется (план 07).
+          if (payload.avatarThumbhash.isEmpty) {
+            await repositories.profiles.backfillAvatarThumbhash(
+              userID: userID,
+              cdnID: cdn.cdnID,
+              thumbhash: await avatarThumbhash(await file.readAsBytes()),
+            );
+          }
         } catch (error, stackTrace) {
           logger.handle(error, stackTrace);
         }

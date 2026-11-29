@@ -20,6 +20,10 @@ class ChatTileMaterial extends StatelessWidget {
 
   const ChatTileMaterial({super.key, required this.chat, this.onTap, this.onLongPress});
 
+  /// Размер аватара строки — под него фото декодируется заранее
+  /// (`ChatAvatar.warm`).
+  static const avatarSize = 46.0;
+
   @override
   Widget build(BuildContext context) {
     final t = context.t;
@@ -49,7 +53,7 @@ class ChatTileMaterial extends StatelessWidget {
                 chat: chat,
                 accentColor: scheme.primary,
                 accentForeground: scheme.onPrimary,
-                size: 46,
+                size: avatarSize,
                 onlineRingColor: theme.brightness == Brightness.dark
                     ? ThemesCupertino.groupedCard.darkColor
                     : ThemesCupertino.groupedCard.color,

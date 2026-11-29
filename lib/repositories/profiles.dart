@@ -179,7 +179,12 @@ class Profiles {
   /// ThumbHash аватара из PROFILE — пишется сразу, до скачивания картинки
   /// (пустой — аватара нет). Сменился — событие [avatarChanges]: строки
   /// [UserAvatar] покажут размытое превью, пока файл качается.
-  Future<void> setAvatarThumbhash({required List<int> userID, required String thumbhash}) async {
+  ///
+  /// [cdnID] — аватар ответа: пустой с сервера не затирает превью, посчитанное
+  /// локально ([backfillAvatarThumbhash]) для того же аватара — старые клиенты
+  /// загружают фото без ThumbHash.
+  Future<void> setAvatarThumbhash({required List<int> userID, required String thumbhash, List<int>? cdnID}) async {
+    if (thumbhash.isEmpty && cdnID != null && ((await _previewOf(userID, cdnID))?.isNotEmpty ?? false)) return;
     final rows = await db.execute(
       """
       INSERT INTO profiles (userID, avatarThumbhash)
@@ -192,6 +197,27 @@ class Profiles {
       [userID, thumbhash],
     );
     if (rows.isNotEmpty) _avatarChanges.add(Uint8List.fromList(userID));
+  }
+
+  /// Превью аватара, посчитанное локально по скачанному файлу ([thumbhash]
+  /// файла [cdnID]) — сервер прислал аватар без ThumbHash. Пишет, только если
+  /// к профилю всё ещё привязан этот аватар и превью у него нет: строкам
+  /// списка есть что показать, пока фото декодируется (план 07).
+  Future<void> backfillAvatarThumbhash({required List<int> userID, required List<int> cdnID, required String thumbhash}) async {
+    if (thumbhash.isEmpty) return;
+    final stored = await _previewOf(userID, cdnID);
+    if (stored == null || stored.isNotEmpty) return;
+    await setAvatarThumbhash(userID: userID, thumbhash: thumbhash);
+  }
+
+  /// ThumbHash профиля [userID], если к нему привязан аватар [cdnID]; `null` —
+  /// привязан другой аватар или профиля нет.
+  Future<String?> _previewOf(List<int> userID, List<int> cdnID) async {
+    final rows = await db.execute("SELECT avatarCdnID, avatarThumbhash FROM profiles WHERE userID = ?;", [userID]);
+    if (rows.isEmpty) return null;
+    final row = rows.first;
+    if (!listEquals(row['avatarCdnID'] as List<int>?, cdnID)) return null;
+    return row['avatarThumbhash'] as String? ?? '';
   }
 
   /// Привязанные аватары, которые уже скачаны (строка `downloads` в статусе

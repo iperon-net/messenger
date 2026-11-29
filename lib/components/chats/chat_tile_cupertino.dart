@@ -23,6 +23,10 @@ class ChatTileCupertino extends StatefulWidget {
   /// Отступ разделителя слева — под текстом, не под аватаром.
   static const dividerIndent = 69.0;
 
+  /// Размер аватара строки — под него фото декодируется заранее
+  /// (`ChatAvatar.warm`).
+  static const avatarSize = 49.0;
+
   @override
   State<ChatTileCupertino> createState() => _ChatTileCupertinoState();
 }
@@ -77,7 +81,7 @@ class _ChatTileCupertinoState extends State<ChatTileCupertino> {
                 chat: chat,
                 accentColor: primary,
                 accentForeground: ThemesCupertino.onAccent(context),
-                size: 49,
+                size: ChatTileCupertino.avatarSize,
                 onlineRingColor: highlight ?? background,
               ),
               const SizedBox(width: 10),
