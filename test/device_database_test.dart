@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/crash_reports.dart';
 import 'package:messenger/logger.dart';
+import 'package:messenger/models.dart' as models;
 import 'package:messenger/repositories/repositories.dart';
 import 'package:sqlite_async/sqlite_async.dart';
 
@@ -233,5 +234,29 @@ void main() {
       createdAt: DateTime.now().millisecondsSinceEpoch - 90 * 1000,
     );
     expect(PendingCallPassword.remainingSeconds(expired), lessThanOrEqualTo(0));
+  });
+
+  // Скорость прослушивания голосовых (docs/plans/08-voice-playback-speed.md):
+  // миграция 12, запись и чтение, модель прижимает неизвестное значение.
+  test('voicePlaybackRate: миграция 12 даёт колонку с умолчанием 1.0', () async {
+    await migrate();
+    await device.execute("INSERT INTO settingsDevice (darkMode) VALUES ('light');");
+    final row = await device.get("SELECT voicePlaybackRate FROM settingsDevice WHERE darkMode = 'light';");
+    expect(row['voicePlaybackRate'], 1.0);
+  });
+
+  test('voicePlaybackRate: запись и чтение через SettingsDevice', () async {
+    await migrate();
+    final settings = SettingsDevice(logger: Logger(), db: device);
+    expect((await settings.getAll()).voicePlaybackRate, 1.0);
+    await settings.setVoicePlaybackRate(2.5);
+    expect((await settings.getAll()).voicePlaybackRate, 2.5);
+  });
+
+  test('voicePlaybackRate: модель — нет колонки 1×, неизвестное прижимается', () {
+    expect(models.SettingsDeviceModel.fromSqlite({}).voicePlaybackRate, 1.0);
+    expect(models.SettingsDeviceModel.fromSqlite({'voicePlaybackRate': 2.37}).voicePlaybackRate, 2.5);
+    expect(models.SettingsDeviceModel.fromSqlite({'voicePlaybackRate': 1.5}).voicePlaybackRate, 1.5);
+    expect(models.SettingsDeviceModel.fromSqlite({'voicePlaybackRate': 9}).voicePlaybackRate, 3.0);
   });
 }
