@@ -146,6 +146,14 @@ class SettingsDeviceModelMapper extends ClassMapperBase<SettingsDeviceModel> {
     opt: true,
     def: '❤️',
   );
+  static double _$voicePlaybackRate(SettingsDeviceModel v) =>
+      v.voicePlaybackRate;
+  static const Field<SettingsDeviceModel, double> _f$voicePlaybackRate = Field(
+    'voicePlaybackRate',
+    _$voicePlaybackRate,
+    opt: true,
+    def: 1.0,
+  );
   static bool _$callsE2ee(SettingsDeviceModel v) => v.callsE2ee;
   static const Field<SettingsDeviceModel, bool> _f$callsE2ee = Field(
     'callsE2ee',
@@ -231,6 +239,7 @@ class SettingsDeviceModelMapper extends ClassMapperBase<SettingsDeviceModel> {
     #chatWallpaperColor: _f$chatWallpaperColor,
     #chatWallpaperIntensity: _f$chatWallpaperIntensity,
     #quickReaction: _f$quickReaction,
+    #voicePlaybackRate: _f$voicePlaybackRate,
     #callsE2ee: _f$callsE2ee,
     #sendWithModifierEnter: _f$sendWithModifierEnter,
     #microphoneId: _f$microphoneId,
@@ -261,6 +270,7 @@ class SettingsDeviceModelMapper extends ClassMapperBase<SettingsDeviceModel> {
       chatWallpaperColor: data.dec(_f$chatWallpaperColor),
       chatWallpaperIntensity: data.dec(_f$chatWallpaperIntensity),
       quickReaction: data.dec(_f$quickReaction),
+      voicePlaybackRate: data.dec(_f$voicePlaybackRate),
       callsE2ee: data.dec(_f$callsE2ee),
       sendWithModifierEnter: data.dec(_f$sendWithModifierEnter),
       microphoneId: data.dec(_f$microphoneId),
@@ -362,6 +372,7 @@ abstract class SettingsDeviceModelCopyWith<
     int? chatWallpaperColor,
     int? chatWallpaperIntensity,
     String? quickReaction,
+    double? voicePlaybackRate,
     bool? callsE2ee,
     bool? sendWithModifierEnter,
     String? microphoneId,
@@ -411,6 +422,7 @@ class _SettingsDeviceModelCopyWithImpl<$R, $Out>
     int? chatWallpaperColor,
     int? chatWallpaperIntensity,
     String? quickReaction,
+    double? voicePlaybackRate,
     bool? callsE2ee,
     bool? sendWithModifierEnter,
     String? microphoneId,
@@ -443,6 +455,7 @@ class _SettingsDeviceModelCopyWithImpl<$R, $Out>
       if (chatWallpaperIntensity != null)
         #chatWallpaperIntensity: chatWallpaperIntensity,
       if (quickReaction != null) #quickReaction: quickReaction,
+      if (voicePlaybackRate != null) #voicePlaybackRate: voicePlaybackRate,
       if (callsE2ee != null) #callsE2ee: callsE2ee,
       if (sendWithModifierEnter != null)
         #sendWithModifierEnter: sendWithModifierEnter,
@@ -492,6 +505,10 @@ class _SettingsDeviceModelCopyWithImpl<$R, $Out>
       or: $value.chatWallpaperIntensity,
     ),
     quickReaction: data.get(#quickReaction, or: $value.quickReaction),
+    voicePlaybackRate: data.get(
+      #voicePlaybackRate,
+      or: $value.voicePlaybackRate,
+    ),
     callsE2ee: data.get(#callsE2ee, or: $value.callsE2ee),
     sendWithModifierEnter: data.get(
       #sendWithModifierEnter,

@@ -1,4 +1,5 @@
 import '../chats/chats_sync.dart';
+import '../chats/voice_player.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -55,6 +56,9 @@ class CommonCubit extends Cubit<CommonState> {
     }
     // Серверные чаты — всегда (флаг «Серверные чаты» снят 2026-10-16).
     ChatsSync.instance.setEnabled(true);
+    // Скорость прослушивания голосовых — настройка устройства
+    // (docs/plans/08-voice-playback-speed.md).
+    VoicePlayer.instance.seedRate(settingsDevice.voicePlaybackRate);
     // Группы и каналы — всегда (флаги «Группы» / «Каналы» сняты 2026-10-24).
     // Пока флаг был выключен, они не попадали в журнал сессии — один раз
     // перечитываем список диалогов целиком.

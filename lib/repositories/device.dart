@@ -412,6 +412,13 @@ class DeviceDatabase {
           // восстанавливает Routers._redirect, пока серверная сессия жива.
           await tx.execute(PendingCallPassword.schema);
         }),
+      )
+      ..add(
+        SqliteMigration(12, (tx) async {
+          // Скорость прослушивания голосовых (docs/plans/08-voice-playback-speed.md):
+          // множитель из SettingsDeviceModel.voicePlaybackRates; 1.0 — обычная.
+          await tx.execute("ALTER TABLE settingsDevice ADD COLUMN voicePlaybackRate REAL NOT NULL DEFAULT 1.0;");
+        }),
       );
   }
 

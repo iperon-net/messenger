@@ -79,6 +79,11 @@ class SettingsDevice {
     await db.execute("UPDATE settingsDevice SET quickReaction = ?", [emoji]);
   }
 
+  /// Скорость прослушивания голосовых (docs/plans/08-voice-playback-speed.md).
+  Future<void> setVoicePlaybackRate(double value) async {
+    await db.execute("UPDATE settingsDevice SET voicePlaybackRate = ?", [value]);
+  }
+
   Future<void> setMicrophone({required String id, required String name}) async {
     await db.execute("UPDATE settingsDevice SET microphoneId = ?, microphoneName = ?", [id, name]);
   }

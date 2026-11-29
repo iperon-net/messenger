@@ -43,6 +43,25 @@ class SettingsDeviceModel with SettingsDeviceModelMappable {
   /// Быстрая реакция — эмодзи двойного тапа по сообщению.
   final String quickReaction;
 
+  /// Скорость прослушивания голосовых — множитель из [voicePlaybackRates]
+  /// (docs/plans/08-voice-playback-speed.md). Настройка устройства: одна для
+  /// всех аккаунтов и чатов, переживает перезапуск.
+  final double voicePlaybackRate;
+
+  /// Скорости прослушивания голосовых, по возрастанию: тап по бейджу в пузыре
+  /// идёт по этому списку по кругу, в меню — весь список.
+  static const List<double> voicePlaybackRates = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
+
+  /// Ближайшая допустимая скорость к [value]: неизвестное значение из другой
+  /// версии сборки не оставляет плеер без допустимой скорости.
+  static double nearestVoicePlaybackRate(double value) {
+    var best = voicePlaybackRates.first;
+    for (final rate in voicePlaybackRates) {
+      if ((rate - value).abs() < (best - value).abs()) best = rate;
+    }
+    return best;
+  }
+
   /// Предлагать ли сквозное шифрование (E2EE) в звонках на этом устройстве. По
   /// умолчанию включено; выключается на экране приватности звонков. Звонок
   /// шифруется, только когда E2EE включён у обоих собеседников (см. [Calls]).
@@ -86,6 +105,7 @@ class SettingsDeviceModel with SettingsDeviceModelMappable {
     this.chatWallpaperColor = 0,
     this.chatWallpaperIntensity = 40,
     this.quickReaction = '❤️',
+    this.voicePlaybackRate = 1.0,
     this.callsE2ee = true,
     this.sendWithModifierEnter = false,
     this.microphoneId = '',
@@ -115,6 +135,8 @@ class SettingsDeviceModel with SettingsDeviceModelMappable {
     final chatWallpaperColor = data['chatWallpaperColor'] as int?;
     final chatWallpaperIntensity = data['chatWallpaperIntensity'] as int?;
     final quickReaction = data['quickReaction'] as String?;
+    // Отсутствующая/NULL колонка (старая БД до миграции) трактуется как 1×.
+    final voicePlaybackRate = (data['voicePlaybackRate'] as num?)?.toDouble();
     // Отсутствующая/NULL колонка (старая БД до миграции) трактуется как включено.
     final callsE2ee = data['callsE2ee'] ?? 1;
     final sendWithModifierEnter = data['sendWithModifierEnter'] ?? 0;
@@ -206,6 +228,10 @@ class SettingsDeviceModel with SettingsDeviceModelMappable {
 
     if (quickReaction != null && quickReaction.isNotEmpty) {
       settingsDeviceModel = settingsDeviceModel.copyWith(quickReaction: quickReaction);
+    }
+
+    if (voicePlaybackRate != null) {
+      settingsDeviceModel = settingsDeviceModel.copyWith(voicePlaybackRate: nearestVoicePlaybackRate(voicePlaybackRate));
     }
 
     if (callsE2ee == 0) {
