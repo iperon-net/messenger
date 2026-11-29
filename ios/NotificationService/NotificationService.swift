@@ -18,6 +18,10 @@ import UserNotifications
 /// собеседника или группы, иконка приложения — маленьким значком в углу.
 /// Аватары — копии, которые положило приложение ([PushAvatars]); нет копии —
 /// система рисует инициалы.
+///
+/// SwiftProtobuf для `push_payload_v1.pb.swift` приходит из SPM-пакета
+/// swift-protobuf (Runner.xcodeproj, upToNextMajor от 1.38): версия рантайма
+/// должна быть не ниже protoc-gen-swift, которым сгенерирован файл прото.
 class NotificationService: UNNotificationServiceExtension {
   private var contentHandler: ((UNNotificationContent) -> Void)?
   private var bestAttempt: UNMutableNotificationContent?
