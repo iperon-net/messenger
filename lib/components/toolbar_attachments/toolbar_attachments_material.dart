@@ -478,6 +478,11 @@ class _ToolbarAttachmentsMaterialState extends State<ToolbarAttachmentsMaterial>
   }
 
   void _finish(ToolbarAttachmentResult result) {
+    // Лист уже не верхний — закрыли, пока экспортировались файлы, или «Готово»
+    // тапнули повторно. `mounted` при этом ещё true (идёт exit-анимация), и
+    // `pop` снял бы уже экран под листом — с ошибкой типа его результата.
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return;
     widget.onResult?.call(result);
     Navigator.pop(context, result);
   }
@@ -729,6 +734,10 @@ class _ToolbarAttachmentsMaterialState extends State<ToolbarAttachmentsMaterial>
             fit: BoxFit.cover,
             gaplessPlayback: true,
             filterQuality: FilterQuality.low,
+            // PhotoKit может сорвать запрос превью (PHPhotosErrorDomain 3303) — плитка
+            // без картинки. Без errorBuilder Flutter репортит это в
+            // FlutterError.onError, и в Crashlytics оно fatal.
+            errorBuilder: (context, error, stackTrace) => ColoredBox(color: colors.surfaceContainerHighest),
           ),
           // Затемняем отмеченные превью для наглядности.
           if (order != null) Container(color: Colors.black.withValues(alpha: 0.25)),
@@ -1103,6 +1112,7 @@ class _AlbumRow extends StatelessWidget {
                       fit: BoxFit.cover,
                       gaplessPlayback: true,
                       filterQuality: FilterQuality.low,
+                      errorBuilder: (context, error, stackTrace) => ColoredBox(color: colors.surfaceContainerHighest),
                     );
                   },
                 ),

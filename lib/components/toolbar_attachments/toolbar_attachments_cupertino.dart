@@ -491,6 +491,12 @@ class _ToolbarAttachmentsCupertinoState extends State<ToolbarAttachmentsCupertin
   }
 
   void _finish(ToolbarAttachmentResult result) {
+    // Лист уже не верхний — стянули свайпом, пока экспортировались файлы, или
+    // «Готово» тапнули повторно. `mounted` при этом ещё true (идёт
+    // exit-анимация), и `pop` снял бы уже экран под листом — с ошибкой типа
+    // его результата (`ToolbarAttachmentMultiImageResult` в превью с подписью).
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return;
     widget.onResult?.call(result);
     Navigator.pop(context, result);
   }
@@ -777,6 +783,10 @@ class _ToolbarAttachmentsCupertinoState extends State<ToolbarAttachmentsCupertin
             fit: BoxFit.cover,
             gaplessPlayback: true,
             filterQuality: FilterQuality.low,
+            // PhotoKit может сорвать запрос превью (PHPhotosErrorDomain 3303) — плитка
+            // без картинки. Без errorBuilder Flutter репортит это в
+            // FlutterError.onError, и в Crashlytics оно fatal.
+            errorBuilder: (context, error, stackTrace) => ColoredBox(color: CupertinoColors.tertiarySystemFill.resolveFrom(context)),
           ),
           // Затемняем отмеченные превью для наглядности.
           if (order != null) Container(color: CupertinoColors.black.withValues(alpha: 0.25)),
@@ -1173,6 +1183,8 @@ class _AlbumRow extends StatelessWidget {
                       fit: BoxFit.cover,
                       gaplessPlayback: true,
                       filterQuality: FilterQuality.low,
+                      errorBuilder: (context, error, stackTrace) =>
+                          ColoredBox(color: CupertinoColors.tertiarySystemFill.resolveFrom(context)),
                     );
                   },
                 ),
