@@ -57,8 +57,8 @@ class CommonCubit extends Cubit<CommonState> {
     // Серверные чаты — всегда (флаг «Серверные чаты» снят 2026-10-16).
     ChatsSync.instance.setEnabled(true);
     // Скорость прослушивания голосовых — настройка устройства
-    // (docs/plans/08-voice-playback-speed.md).
-    VoicePlayer.instance.seedRate(settingsDevice.voicePlaybackRate);
+    // (docs/plans/08-voice-playback-speed.md): стартовая для новых голосовых.
+    VoicePlayer.instance.startRate = settingsDevice.voicePlaybackRate;
     // Группы и каналы — всегда (флаги «Группы» / «Каналы» сняты 2026-10-24).
     // Пока флаг был выключен, они не попадали в журнал сессии — один раз
     // перечитываем список диалогов целиком.
@@ -321,5 +321,16 @@ class CommonCubit extends Cubit<CommonState> {
   Future<void> setDownloadsDir(String path) async {
     await repositories.settingsDevice.setDownloadsDir(path);
     emit(state.copyWith(settingsDevice: state.settingsDevice.copyWith(downloadsDir: path)));
+  }
+
+  /// Стартовая скорость прослушивания голосовых
+  /// (docs/plans/08-voice-playback-speed.md): настройка устройства; влияет на
+  /// новые воспроизведения — скорость, выбранная бейджем на ходу, сюда не
+  /// попадает.
+  Future<void> setVoicePlaybackRate(double value) async {
+    final clamped = SettingsDeviceModel.nearestVoicePlaybackRate(value);
+    await repositories.settingsDevice.setVoicePlaybackRate(clamped);
+    VoicePlayer.instance.startRate = clamped;
+    emit(state.copyWith(settingsDevice: state.settingsDevice.copyWith(voicePlaybackRate: clamped)));
   }
 }

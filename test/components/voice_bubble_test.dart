@@ -44,7 +44,7 @@ void main() {
   setUp(() {
     // Подмена singleton: без записи в БД и без реального движка (файла у
     // голосового нет — прогресс ведёт таймер).
-    VoicePlayer.instance = VoicePlayer(persistRate: (_) async {}, reportError: (e, s, c) {});
+    VoicePlayer.instance = VoicePlayer(reportError: (e, s, c) {});
   });
 
   tearDown(() async {
@@ -85,15 +85,15 @@ void main() {
     await VoicePlayer.instance.stop();
   });
 
-  testWidgets('тап по бейджу — следующая скорость; при ≠ 1× бейдж на всех голосовых', (tester) async {
+  testWidgets('бейдж — только на текущем голосовом', (tester) async {
     await pumpBubbles(tester);
     await tester.tap(playButtons().first);
     await tester.pump();
     await tester.tap(find.text('1×'));
     await tester.pump();
     expect(VoicePlayer.instance.rate, 1.25);
-    // На текущем и на втором голосовом.
-    expect(find.text('1.25×'), findsNWidgets(2));
+    // На текущем есть, на втором голосовом — нет.
+    expect(find.text('1.25×'), findsOneWidget);
     await VoicePlayer.instance.stop();
   });
 

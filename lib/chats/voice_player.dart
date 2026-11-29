@@ -8,13 +8,9 @@ import 'package:flutter/services.dart' show PlatformException;
 import '../di.dart';
 import '../logger.dart';
 import '../models.dart' as models;
-import '../repositories.dart';
 
 /// Фабрика движка воспроизведения (в тестах — фейк вместо [AudioPlayer]).
 typedef AudioPlayerFactory = AudioPlayer Function();
-
-/// Сохранение скорости (в приложении — `settingsDevice`); в тестах подменяют.
-typedef RatePersister = Future<void> Function(double rate);
 
 /// Отчёт об ошибке (в приложении — `Logger.handle`); в тестах подменяют.
 typedef ErrorReporter = void Function(Object error, StackTrace stackTrace, String context);
@@ -25,16 +21,15 @@ typedef ErrorReporter = void Function(Object error, StackTrace stackTrace, Strin
 /// В демо у голосовых из истории нет файла — тогда проигрывание имитируется
 /// таймером (прогресс идёт, звука нет).
 ///
-/// Скорость прослушивания — настройка устройства
-/// (docs/plans/08-voice-playback-speed.md): тап по бейджу в пузыре идёт по
-/// [voicePlaybackRates] по кругу, [setRate] применяет её к движку на ходу и
-/// сохраняет, [seedRate] восстанавливает при старте приложения.
+/// Скорость (docs/plans/08-voice-playback-speed.md): каждое голосовое
+/// стартует со [startRate] — настройки устройства «Данные и память → Скорость
+/// голосовых»; тап по бейджу ([setRate]) ускоряет только текущее
+/// воспроизведение и настройку не меняет.
 class VoicePlayer extends ChangeNotifier {
-  /// [createPlayer] — фабрика движка; [persistRate] — сохранение скорости;
-  /// [reportError] — отчёт об ошибке. По умолчанию — производственные.
-  VoicePlayer({AudioPlayerFactory? createPlayer, RatePersister? persistRate, ErrorReporter? reportError})
+  /// [createPlayer] — фабрика движка; [reportError] — отчёт об ошибке.
+  /// По умолчанию — производственные.
+  VoicePlayer({AudioPlayerFactory? createPlayer, ErrorReporter? reportError})
     : _createPlayer = createPlayer ?? AudioPlayer.new,
-      _persistRate = persistRate ?? _defaultPersistRate,
       _reportError = reportError ?? _defaultReportError;
 
   /// Единственный на приложение плеер; в тестах подменяют экземпляром
@@ -44,13 +39,10 @@ class VoicePlayer extends ChangeNotifier {
   /// Скорости прослушивания голосовых, по возрастанию.
   static const voicePlaybackRates = models.SettingsDeviceModel.voicePlaybackRates;
 
-  static Future<void> _defaultPersistRate(double rate) => getIt.get<DeviceRepositories>().settingsDevice.setVoicePlaybackRate(rate);
-
   static void _defaultReportError(Object error, StackTrace stackTrace, String context) =>
       getIt.get<Logger>().handle(error, stackTrace, context);
 
   final AudioPlayerFactory _createPlayer;
-  final RatePersister _persistRate;
   final ErrorReporter _reportError;
 
   AudioPlayer? _player;
@@ -62,7 +54,16 @@ class VoicePlayer extends ChangeNotifier {
   Duration position = Duration.zero;
   Duration total = Duration.zero;
 
-  /// Текущая скорость прослушивания; всегда из [voicePlaybackRates].
+  double _startRate = 1.0;
+
+  /// Стартовая скорость новых голосовых — настройка устройства; меняют
+  /// извне (`CommonCubit.initialization` и экран настроек). Всегда из
+  /// [voicePlaybackRates].
+  double get startRate => _startRate;
+  set startRate(double value) => _startRate = models.SettingsDeviceModel.nearestVoicePlaybackRate(value);
+
+  /// Скорость текущего воспроизведения; всегда из [voicePlaybackRates].
+  /// На новом голосовом сбрасывается в [startRate].
   double rate = 1.0;
 
   /// Следующая скорость по кругу (тап по бейджу): 1 → 1,25 → … → 3 → 1.
@@ -73,21 +74,15 @@ class VoicePlayer extends ChangeNotifier {
     return voicePlaybackRates.first;
   }
 
-  /// Восстановление сохранённой скорости при старте приложения: без записи в
-  /// хранилище и без уведомлений (подписчиков ещё нет).
-  void seedRate(double value) {
-    rate = models.SettingsDeviceModel.nearestVoicePlaybackRate(value);
-  }
-
-  /// Смена скорости (тап по бейджу / пункт меню): к движку на ходу,
-  /// подписчикам — перерисовать бейджи, в хранилище — для следующего запуска.
+  /// Смена скорости текущего воспроизведения (тап по бейджу / пункт меню):
+  /// к движку на ходу, подписчикам — перерисовать бейдж. Стартовую настройку
+  /// не трогает — она меняется только на экране настроек.
   Future<void> setRate(double value) async {
     final clamped = models.SettingsDeviceModel.nearestVoicePlaybackRate(value);
     if (clamped == rate) return;
     rate = clamped;
     notifyListeners();
     if (_fake == null) await _applyRateToEngine();
-    await _persist();
   }
 
   /// Доля проигранного у сообщения [id] (0, если оно не текущее).
@@ -113,6 +108,8 @@ class VoicePlayer extends ChangeNotifier {
     currentID = message.id;
     total = Duration(seconds: message.duration);
     position = Duration.zero;
+    // Новое голосовое — со стартовой скорости из настройки.
+    rate = startRate;
     playing = true;
     notifyListeners();
     _started.add(message);
@@ -179,8 +176,8 @@ class VoicePlayer extends ChangeNotifier {
 
   /// Применяет [rate] к движку. Платформа может скорость отвергнуть (часть
   /// Android-устройств на 2,5× и 3×) — тогда шаг на ближайшую младшую из
-  /// списка и повтор до 1×; принятая становится [rate]: бейдж и хранилище
-  /// показывают её, а не заказанную. Откат сохраняет сама.
+  /// списка и повтор до 1×; принятая становится [rate]: бейдж показывает её,
+  /// а не заказанную.
   Future<void> _applyRateToEngine() async {
     final player = _player;
     if (player == null) return;
@@ -192,7 +189,6 @@ class VoicePlayer extends ChangeNotifier {
         if (target != requested) {
           rate = target;
           notifyListeners();
-          await _persist();
         }
         return;
       } on PlatformException catch (e, s) {
@@ -211,14 +207,6 @@ class VoicePlayer extends ChangeNotifier {
       if (rate < value && (lower == null || rate > lower)) lower = rate;
     }
     return lower ?? value;
-  }
-
-  Future<void> _persist() async {
-    try {
-      await _persistRate(rate);
-    } catch (e, s) {
-      _reportError(e, s, 'VoicePlayer.persistRate');
-    }
   }
 
   void _startFake() {

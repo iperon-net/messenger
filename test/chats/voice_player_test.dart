@@ -63,19 +63,18 @@ class FakePlayer implements AudioPlayer {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-// VoicePlayer: скорость (docs/plans/08-voice-playback-speed.md) — перебор,
-// применение к движку до play и на ходу, демо-таймер, откат при отказе.
+// VoicePlayer: скорость (docs/plans/08-voice-playback-speed.md) — стартовая
+// из настройки и временная на ходу (тап по бейджу не сохраняется).
 void main() {
   late Directory dir;
   late File file;
   late FakePlayer fake;
   late VoicePlayer player;
-  final persisted = <double>[];
   final errors = <String>[];
 
   VoicePlayer rebuild({Set<double> reject = const {}}) {
     fake = FakePlayer(reject: reject);
-    return VoicePlayer(createPlayer: () => fake, persistRate: (rate) async => persisted.add(rate), reportError: (e, s, c) => errors.add(c));
+    return VoicePlayer(createPlayer: () => fake, reportError: (e, s, c) => errors.add(c));
   }
 
   models.Message message({String path = '', int duration = 60, String id = 'm1'}) => models.Message(
@@ -91,10 +90,8 @@ void main() {
     dir = await Directory.systemTemp.createTemp('voice_player_test');
     file = File('${dir.path}/voice.m4a');
     await file.writeAsBytes(List<int>.filled(16, 1));
-    persisted.clear();
     errors.clear();
     player = rebuild();
-    player.seedRate(1.0);
   });
 
   tearDown(() async {
@@ -108,15 +105,12 @@ void main() {
       await player.setRate(player.nextRate());
       expect(player.rate, value);
     }
-    expect(persisted, expected);
     // Ничего не играет — движок не трогаем.
     expect(fake.calls, isEmpty);
   });
 
-  test('скорость применяется к движку до play', () async {
-    await player.setRate(2.0);
-    expect(persisted, [2.0]);
-    expect(fake.calls, isEmpty);
+  test('новое голосовое стартует со стартовой скорости из настройки', () async {
+    player.startRate = 2.0;
     await player.toggle(message(path: file.path));
     expect(fake.calls, ['rate:2.0', 'play']);
   });
@@ -127,28 +121,34 @@ void main() {
     await player.setRate(3.0);
     expect(fake.calls, ['rate:3.0']);
     expect(player.rate, 3.0);
-    expect(persisted.last, 3.0);
+  });
+
+  test('следующее голосовое — снова со стартовой, бейджевая скорость не сохраняется', () async {
+    await player.toggle(message(path: file.path, id: 'm1'));
+    await player.setRate(3.0);
+    fake.calls.clear();
+    await player.toggle(message(path: file.path, id: 'm2'));
+    expect(fake.calls, ['stop', 'rate:1.0', 'play']);
+    expect(player.rate, 1.0);
   });
 
   test('движок отвергает скорость — шаг на ближайшую младшую до принятой', () async {
     player = rebuild(reject: {3.0, 2.5});
-    player.seedRate(3.0);
+    player.startRate = 3.0;
     await player.toggle(message(path: file.path));
     // 3× и 2,5× платформа отвергла, приняла 2×.
     expect(fake.calls, ['rate:3.0', 'rate:2.5', 'rate:2.0', 'play']);
     expect(player.rate, 2.0);
-    expect(persisted, [2.0]);
     expect(errors, hasLength(2));
-    // Следующее голосовое стартует сразу на принятой скорости.
+    // Следующее голосовое — снова со стартовой 3× (и снова откат до 2×).
     fake.calls.clear();
     await player.toggle(message(path: file.path, id: 'm2'));
-    expect(fake.calls, ['stop', 'rate:2.0', 'play']);
-    expect(persisted, [2.0]);
+    expect(fake.calls, ['stop', 'rate:3.0', 'rate:2.5', 'rate:2.0', 'play']);
+    expect(player.rate, 2.0);
   });
 
   testWidgets('демо без файла: прогресс идёт со скоростью', (tester) async {
-    final demo = VoicePlayer(createPlayer: () => fake, persistRate: (_) async {}, reportError: (e, s, c) {});
-    demo.seedRate(1.0);
+    final demo = VoicePlayer(createPlayer: () => fake, reportError: (e, s, c) {});
     unawaited(demo.toggle(message(duration: 60)));
     await tester.pump(); // прогнать микрозадачи toggle
     expect(demo.playing, isTrue);
@@ -162,24 +162,22 @@ void main() {
     await demo.stop();
   });
 
-  test('перемотка и остановка работают как раньше; скорость переживает stop', () async {
-    player.seedRate(2.0);
+  test('перемотка и остановка работают как раньше; скорость живёт до следующего голосового', () async {
+    player.startRate = 2.0;
     await player.toggle(message(path: file.path, duration: 60));
     await player.seek('m1', 0.5);
     expect(player.position, const Duration(seconds: 30));
     await player.stop();
     expect(player.currentID, isNull);
     expect(player.rate, 2.0);
-    // seedRate не пишет в хранилище; старт и стоп тоже.
-    expect(persisted, isEmpty);
   });
 
-  test('seedRate прижимает неизвестное значение к ближайшему', () {
-    player.seedRate(2.37);
-    expect(player.rate, 2.5);
-    player.seedRate(9);
-    expect(player.rate, 3.0);
-    player.seedRate(0.1);
-    expect(player.rate, 1.0);
+  test('startRate прижимает неизвестное значение к ближайшему', () {
+    player.startRate = 2.37;
+    expect(player.startRate, 2.5);
+    player.startRate = 9;
+    expect(player.startRate, 3.0);
+    player.startRate = 0.1;
+    expect(player.startRate, 1.0);
   });
 }

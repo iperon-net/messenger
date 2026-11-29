@@ -1865,13 +1865,10 @@ class _VoiceRow extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(_time(seconds), style: metaStyle),
-                    // Бейдж скорости (docs/plans/08-voice-playback-speed.md):
-                    // на текущем голосовом — всегда, на остальных — только
-                    // когда слушаем быстрее обычного, как в Telegram.
-                    if (current || player.rate != 1.0) ...[
-                      const SizedBox(width: 6),
-                      VoiceRateBadge(rate: player.rate, color: colors.link, style: metaStyle),
-                    ],
+                    // Бейдж скорости — только на текущем голосовом: тап меняет
+                    // скорость этого воспроизведения; стартовая — из настройки
+                    // (docs/plans/08-voice-playback-speed.md).
+                    if (current) ...[const SizedBox(width: 6), VoiceRateBadge(rate: player.rate, color: colors.link, style: metaStyle)],
                     // Не прослушано (входящее — нами, исходящее — собеседником).
                     if (message.mediaUnread)
                       Container(
