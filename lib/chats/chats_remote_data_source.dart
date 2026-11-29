@@ -528,7 +528,8 @@ class ChatsRemoteDataSource implements ChatsDataSource {
     if (path.isNotEmpty || !info.hasAvatar() || _avatarDownloads[key] == info.avatar.url) return path;
     _avatarDownloads[key] = info.avatar.url;
     unawaited(
-      _scope.cdn.download(cdn: models.CDN.fromProto(info.avatar)).then((_) => _avatarsChanged.add(null)).catchError((
+      // Аватар группы — вне purgeable кэша (план 07-avatar-persistent-storage).
+      _scope.cdn.download(cdn: models.CDN.fromProto(info.avatar), persistent: true).then((_) => _avatarsChanged.add(null)).catchError((
         Object error,
         StackTrace stackTrace,
       ) {
@@ -938,7 +939,7 @@ class ChatsRemoteDataSource implements ChatsDataSource {
     var path = await _avatarPath(info.avatarCdnID);
     if (path.isEmpty && info.avatarCdnID.isNotEmpty && info.hasAvatar()) {
       try {
-        path = (await _scope.cdn.download(cdn: models.CDN.fromProto(info.avatar)).timeout(_searchAvatarWait)).path;
+        path = (await _scope.cdn.download(cdn: models.CDN.fromProto(info.avatar), persistent: true).timeout(_searchAvatarWait)).path;
       } catch (error) {
         _logger.warning('chats: search avatar: $error');
       }

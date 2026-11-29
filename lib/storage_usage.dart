@@ -116,15 +116,18 @@ class StorageUsage implements AccountService {
       rows = await _repositories.downloads.stored();
     }
     final avatars = await _protectedAvatars(rows);
+    // Пути в базе абсолютные, а контейнер iOS при обновлении переезжает —
+    // смотрим в текущий каталог (как CDNManager._downloadState): media —
+    // обычные файлы, avatars — persistent (аватары, план 07).
     final mediaDir = (await _scope.cacheSubdir('media')).path;
+    final avatarsDir = (await _scope.dataSubdir('avatars')).path;
     final result = <_StoredFile>[];
     for (final row in rows) {
       var size = 0;
-      // Пути в базе абсолютные, а контейнер iOS при обновлении переезжает —
-      // смотрим в текущий каталог media (как CDNManager._downloadState).
+      final dir = row.persistent ? avatarsDir : mediaDir;
       final target = row.targetPath;
-      if (target != null && target.isNotEmpty) size += await _fileSize(p.join(mediaDir, p.basename(target)));
-      if (row.tmpPath.isNotEmpty) size += await _fileSize(p.join(mediaDir, '.part', p.basename(row.tmpPath)));
+      if (target != null && target.isNotEmpty) size += await _fileSize(p.join(dir, p.basename(target)));
+      if (row.tmpPath.isNotEmpty) size += await _fileSize(p.join(dir, '.part', p.basename(row.tmpPath)));
       final protected = avatars.contains(idHex(row.cdnID));
       result.add(
         _StoredFile(

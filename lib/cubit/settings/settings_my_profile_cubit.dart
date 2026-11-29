@@ -63,7 +63,7 @@ class SettingsMyProfileCubit extends Cubit<SettingsMyProfileState> {
       // Первый показ может стоить сети, дальше — cache-hit без сети.
       if (response.hasAvatar()) {
         try {
-          final file = await cdnManager.download(cdn: models.CDN.fromProto(response.avatar));
+          final file = await cdnManager.download(cdn: models.CDN.fromProto(response.avatar), persistent: true);
           if (isClosed) return;
           emit(state.copyWith(avatarBytes: await file.readAsBytes()));
         } catch (error, stackTrace) {

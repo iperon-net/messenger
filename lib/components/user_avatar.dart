@@ -228,7 +228,7 @@ class _UserAvatarState extends State<UserAvatar> {
     try {
       final profile = await response;
       if (!profile.hasAvatar()) return null;
-      return await getIt.get<CDNManager>().download(cdn: models.CDN.fromProto(profile.avatar));
+      return await getIt.get<CDNManager>().download(cdn: models.CDN.fromProto(profile.avatar), persistent: true);
     } on TimeoutException {
       _requests.remove(hex);
       return null;

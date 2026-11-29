@@ -11,7 +11,7 @@ class Downloads {
   Downloads({required this.logger, required this.db});
 
   static const _columns =
-      "cdnID, url, tmpPath, targetPath, encryptionKey, hkdfSalt, contentType, hashSumEncrypted, cipherSize, receivedBytes, status, createdAt";
+      "cdnID, url, tmpPath, targetPath, encryptionKey, hkdfSalt, contentType, hashSumEncrypted, cipherSize, receivedBytes, status, createdAt, persistent";
 
   models.DownloadState _fromRow(Map<String, dynamic> row) {
     return models.DownloadState(
@@ -27,6 +27,7 @@ class Downloads {
       receivedBytes: row['receivedBytes'] as int,
       status: models.DownloadStatus.values.byName(row['status'] as String),
       createdAt: DateTime.fromMillisecondsSinceEpoch(row['createdAt'] as int),
+      persistent: (row['persistent'] as int) == 1,
     );
   }
 
@@ -35,7 +36,7 @@ class Downloads {
     await db.execute(
       """
       INSERT INTO downloads ($_columns, chatID, accessedAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
       """,
       [
         download.cdnID,
@@ -50,6 +51,7 @@ class Downloads {
         download.receivedBytes,
         download.status.name,
         download.createdAt.millisecondsSinceEpoch,
+        download.persistent ? 1 : 0,
         chatID,
         download.createdAt.millisecondsSinceEpoch,
       ],
@@ -78,7 +80,7 @@ class Downloads {
   /// Все файлы кэша для «Использования памяти»: тип, чат, пути, когда
   /// открывали.
   Future<List<StoredDownload>> stored() async {
-    final rows = await db.getAll("SELECT cdnID, contentType, chatID, targetPath, tmpPath, status, accessedAt FROM downloads;");
+    final rows = await db.getAll("SELECT cdnID, contentType, chatID, targetPath, tmpPath, status, accessedAt, persistent FROM downloads;");
     return [
       for (final row in rows)
         StoredDownload(
@@ -89,6 +91,7 @@ class Downloads {
           tmpPath: row['tmpPath'] as String,
           ready: row['status'] == models.DownloadStatus.ready.name,
           accessedAt: DateTime.fromMillisecondsSinceEpoch(row['accessedAt'] as int),
+          persistent: (row['persistent'] as int) == 1,
         ),
     ];
   }
@@ -129,6 +132,12 @@ class Downloads {
     await db.execute("UPDATE downloads SET tmpPath = ?, targetPath = ? WHERE cdnID = ?;", [tmpPath, targetPath, cdnID]);
   }
 
+  /// Файл переносится в non-purgeable каталог (media → avatars) — или обратно
+  /// (такого сценария нет, флаг только поднимается).
+  Future<void> setPersistent({required Uint8List cdnID, required bool persistent}) async {
+    await db.execute("UPDATE downloads SET persistent = ? WHERE cdnID = ?;", [persistent ? 1 : 0, cdnID]);
+  }
+
   Future<void> markReady({required Uint8List cdnID, required String targetPath}) async {
     await db.execute("UPDATE downloads SET status = ?, targetPath = ?, accessedAt = ? WHERE cdnID = ?;", [
       models.DownloadStatus.ready.name,
@@ -160,6 +169,9 @@ class StoredDownload {
   final bool ready;
   final DateTime accessedAt;
 
+  /// Файл вне purgeable-кэша (`avatars/`) — очисткой не считается.
+  final bool persistent;
+
   const StoredDownload({
     required this.cdnID,
     required this.contentType,
@@ -168,6 +180,7 @@ class StoredDownload {
     required this.tmpPath,
     required this.ready,
     required this.accessedAt,
+    this.persistent = false,
   });
 
   /// Файл из сообщения какого-то чата.

@@ -542,12 +542,13 @@ class CDNManager {
     void Function(int receivedBytes, int totalBytes)? onProgress,
     Future<models.CDN?> Function()? refresh,
     String chatID = '',
+    bool persistent = false,
   }) async {
     final key = utils.bytesToHex(cdn.cdnID);
     final existing = _inFlightDownloads[key];
     if (existing != null) return existing;
 
-    final future = _download(cdn: cdn, onProgress: onProgress, refresh: refresh, chatID: chatID);
+    final future = _download(cdn: cdn, onProgress: onProgress, refresh: refresh, chatID: chatID, persistent: persistent);
     _inFlightDownloads[key] = future;
     try {
       return await future;
@@ -565,13 +566,23 @@ class CDNManager {
     void Function(int receivedBytes, int totalBytes)? onProgress,
     Future<models.CDN?> Function()? refresh,
     String chatID = '',
+    bool persistent = false,
   }) async {
-    var state = await _resolveDownloadState(cdn, chatID: chatID);
+    var state = await _resolveDownloadState(cdn, chatID: chatID, persistent: persistent);
 
     // Cache-hit: файл уже скачан и расшифрован.
     if (state.status == models.DownloadStatus.ready && state.targetPath != null) {
       final ready = File(state.targetPath!);
       if (await ready.exists()) {
+        // Файл старой установки лежит в purgeable media-кэше, а качаем
+        // persistent (аватар) — переносим в avatars/ (план 07): системная
+        // чистка кэша не должна его терять.
+        if (persistent && !state.persistent) {
+          state = await _migrateToPersistent(state);
+          onProgress?.call(state.cipherSize ?? 0, state.cipherSize ?? 0);
+          await repositories.downloads.touch(cdn.cdnID);
+          return File(state.targetPath!);
+        }
         await repositories.downloads.touch(cdn.cdnID);
         final size = state.cipherSize ?? 0;
         onProgress?.call(size, size);
@@ -579,7 +590,7 @@ class CDNManager {
       }
       // Расшифрованный файл кто-то удалил — качаем заново с нуля.
       await repositories.downloads.delete(cdn.cdnID);
-      state = await _resolveDownloadState(cdn, chatID: chatID);
+      state = await _resolveDownloadState(cdn, chatID: chatID, persistent: persistent);
     }
     final traffic = trafficCategoryFor(cdn.contentType, fromChat: chatID.isNotEmpty);
 
@@ -630,7 +641,7 @@ class CDNManager {
     await _verifyHash(tmp, cdn.hashSumEncrypted);
 
     // 3. Расшифровка на диск.
-    final target = File(await _targetPath(cdn));
+    final target = File(await _targetPath(cdn, persistent: state.persistent));
     try {
       await crypto.fileEncryptor.decryptFile(cipherFile: tmp, outFile: target, fileKey: cdn.encryptionKey, hkdfSalt: cdn.hkdfSalt);
     } catch (error, stackTrace) {
@@ -672,10 +683,11 @@ class CDNManager {
     final state = await _downloadState(cdnID);
     if (state == null) return false;
     await repositories.downloads.delete(cdnID);
-    // Только свои файлы кэша — не трогаем ничего вне папки media.
+    // Только свои файлы кэша — не трогаем ничего вне папок media и avatars.
     final mediaDir = (await _mediaDir()).path;
+    final avatarsDir = (await _filesDir(true)).path;
     for (final path in [state.targetPath, state.tmpPath]) {
-      if (path == null || path.isEmpty || !p.isWithin(mediaDir, path)) continue;
+      if (path == null || path.isEmpty || (!p.isWithin(mediaDir, path) && !p.isWithin(avatarsDir, path))) continue;
       try {
         final file = File(path);
         if (await file.exists()) await file.delete();
@@ -686,7 +698,7 @@ class CDNManager {
     return true;
   }
 
-  Future<models.DownloadState> _resolveDownloadState(models.CDN cdn, {String chatID = ''}) async {
+  Future<models.DownloadState> _resolveDownloadState(models.CDN cdn, {String chatID = '', bool persistent = false}) async {
     final existing = await _downloadState(cdn.cdnID);
     if (existing != null) {
       await repositories.downloads.setChatID(cdnID: cdn.cdnID, chatID: chatID);
@@ -694,8 +706,8 @@ class CDNManager {
     }
 
     final cdnHex = utils.bytesToHex(cdn.cdnID);
-    final mediaDir = await _mediaDir();
-    final tmpPath = p.join(mediaDir.path, '.part', '$cdnHex.part');
+    final dir = await _filesDir(persistent);
+    final tmpPath = p.join(dir.path, '.part', '$cdnHex.part');
     await Directory(p.dirname(tmpPath)).create(recursive: true);
 
     final state = models.DownloadState(
@@ -711,6 +723,7 @@ class CDNManager {
       receivedBytes: 0,
       status: models.DownloadStatus.downloading,
       createdAt: DateTime.now(),
+      persistent: persistent,
     );
 
     await repositories.downloads.create(state, chatID: chatID);
@@ -824,10 +837,10 @@ class CDNManager {
   Future<models.DownloadState?> _downloadState(Uint8List cdnID) async {
     final state = await repositories.downloads.getByCdnID(cdnID);
     if (state == null) return null;
-    final mediaDir = (await _mediaDir()).path;
-    final tmpPath = p.join(mediaDir, '.part', p.basename(state.tmpPath));
+    final dir = (await _filesDir(state.persistent)).path;
+    final tmpPath = p.join(dir, '.part', p.basename(state.tmpPath));
     final target = state.targetPath;
-    final targetPath = target == null || target.isEmpty ? target : p.join(mediaDir, p.basename(target));
+    final targetPath = target == null || target.isEmpty ? target : p.join(dir, p.basename(target));
     if (tmpPath == state.tmpPath && targetPath == state.targetPath) return state;
     await repositories.downloads.setPaths(cdnID: cdnID, tmpPath: tmpPath, targetPath: targetPath);
     return state.withPaths(tmpPath: tmpPath, targetPath: targetPath);
@@ -836,10 +849,36 @@ class CDNManager {
   /// Кэш скачанного — в кэше аккаунта.
   Future<Directory> _mediaDir() => AccountScope.current.cacheSubdir('media');
 
-  Future<String> _targetPath(models.CDN cdn) async {
-    final mediaDir = await _mediaDir();
+  /// Каталог расшифрованных файлов: обычные скачивания — в purgeable кэше,
+  /// persistent (аватары, план 07) — в данных аккаунта, которые система не
+  /// чистит.
+  Future<Directory> _filesDir(bool persistent) async => persistent ? AccountScope.current.dataSubdir('avatars') : _mediaDir();
+
+  Future<String> _targetPath(models.CDN cdn, {bool persistent = false}) async {
+    final dir = await _filesDir(persistent);
     final cdnHex = utils.bytesToHex(cdn.cdnID);
-    return p.join(mediaDir.path, '$cdnHex${_extensionForContentType(cdn.contentType)}');
+    return p.join(dir.path, '$cdnHex${_extensionForContentType(cdn.contentType)}');
+  }
+
+  /// Готовый файл из media-кэша — в avatars/ (persistent-скачивание попало на
+  /// cache-hit старой, non-persistent строки). Переносит файл, поднимает флаг и
+  /// пути в БД; возвращает обновлённое состояние.
+  Future<models.DownloadState> _migrateToPersistent(models.DownloadState state) async {
+    final avatarsDir = await _filesDir(true);
+    final target = File(p.join(avatarsDir.path, p.basename(state.targetPath!)));
+    await target.parent.create(recursive: true);
+    try {
+      await File(state.targetPath!).rename(target.path);
+    } on FileSystemException {
+      // rename не проходит между каталогами/устройствами — копия + удаление.
+      await File(state.targetPath!).copy(target.path);
+      await File(state.targetPath!).delete();
+    }
+    final tmpPath = p.join(avatarsDir.path, '.part', p.basename(state.tmpPath));
+    await repositories.downloads.setPaths(cdnID: state.cdnID, tmpPath: tmpPath, targetPath: target.path);
+    await repositories.downloads.setPersistent(cdnID: state.cdnID, persistent: true);
+    final migrated = await _downloadState(state.cdnID);
+    return migrated ?? state;
   }
 
   /// Расширение файла (с точкой) по MIME contentType — чтобы системные

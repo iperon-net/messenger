@@ -90,7 +90,7 @@ class ProfileCubit extends Cubit<ProfileState> {
 
       if (response.hasAvatar()) {
         try {
-          final file = await cdnManager.download(cdn: models.CDN.fromProto(response.avatar));
+          final file = await cdnManager.download(cdn: models.CDN.fromProto(response.avatar), persistent: true);
           if (isClosed) return;
           emit(state.copyWith(avatarBytes: await file.readAsBytes()));
         } catch (error, stackTrace) {

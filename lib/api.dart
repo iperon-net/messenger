@@ -830,7 +830,9 @@ class API {
       if (payload.hasAvatar()) {
         try {
           final cdn = models.CDN.fromProto(payload.avatar);
-          await getIt.get<CDNManager>().download(cdn: cdn);
+          // Аватар — вне purgeable кэша: система чистит кэш, аватар должен
+          // остаться (план 07-avatar-persistent-storage).
+          await getIt.get<CDNManager>().download(cdn: cdn, persistent: true);
           await repositories.profiles.updateAvatarByCdnID(userID: userID, cdnID: cdn.cdnID);
         } catch (error, stackTrace) {
           logger.handle(error, stackTrace);
@@ -929,7 +931,7 @@ class API {
           unawaited(() async {
             try {
               final cdn = models.CDN.fromProto(payload.avatar);
-              final file = await getIt.get<CDNManager>().download(cdn: cdn);
+              final file = await getIt.get<CDNManager>().download(cdn: cdn, persistent: true);
               await repositories.myProfile.updateAvatarByCdnID(userID: session.userID, cdnID: cdn.cdnID);
               if (payload.avatarThumbhash.isEmpty) await _backfillAvatarThumbhash(cdn.cdnID, await file.readAsBytes());
             } catch (error, stackTrace) {
@@ -947,7 +949,10 @@ class API {
           logger.warning('PROFILE message without userID, skipping');
           break;
         }
-        await cacheProfile(payload);
+        // Аватар качается в фоне (план 07-avatar-persistent-storage): докачка
+        // аватаров после системной чистки кэша не должна задерживать входящие
+        // сообщения — список перечитается на updateAvatarByCdnID.
+        await cacheProfile(payload, waitAvatar: false);
 
       case MessageType.SUBSCRIBE:
         // Подписка открыта: в ответе — настройки приложения (старый сервер

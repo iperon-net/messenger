@@ -1081,6 +1081,15 @@ class Repositories {
       }),
     );
 
+    migrations.add(
+      SqliteMigration(55, (tx) async {
+        // План 07-avatar-persistent-storage: аватары лежат в non-purgeable
+        // каталоге аккаунта (avatars/) — система чистит кэш, а аватары должны
+        // переживать чистку.
+        await tx.execute('ALTER TABLE downloads ADD COLUMN persistent INTEGER NOT NULL DEFAULT 0;');
+      }),
+    );
+
     return migrations;
   }
 }

@@ -48,6 +48,11 @@ class DownloadState {
   final DownloadStatus status;
   final DateTime createdAt;
 
+  /// Файл лежит вне purgeable-кэша (`<support>/accounts/<id>/avatars/`) и
+  /// системная чистка кэша его не удаляет — аватары и прочие мелкие файлы,
+  /// которые должны быть видны offline. Обычные скачивания — `false`.
+  final bool persistent;
+
   const DownloadState({
     required this.cdnID,
     required this.url,
@@ -61,6 +66,7 @@ class DownloadState {
     required this.receivedBytes,
     required this.status,
     required this.createdAt,
+    this.persistent = false,
   });
 
   /// Те же файлы в другом каталоге (переехал контейнер приложения).
@@ -77,5 +83,6 @@ class DownloadState {
     receivedBytes: receivedBytes,
     status: status,
     createdAt: createdAt,
+    persistent: persistent,
   );
 }
