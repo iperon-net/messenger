@@ -202,7 +202,11 @@ class _ProfileViewState extends State<_ProfileView> {
     return [
       if (!profile.isContact && profile.phoneNumber.isNotEmpty)
         ListTile(
-          leading: const Icon(Icons.person_add_alt_outlined),
+          // Не person_add_alt: его «человек» смещён влево от оси колонки (плюс
+          // в правом верхнем углу), и глиф мельче соседних — в контекстном меню
+          // на десктопе пункт выглядит съехавшим. contact_page симметричен и по
+          // высоте совпадает с shield/block.
+          leading: const Icon(Icons.contact_page_outlined),
           title: Text(t.screenContacts.addToContacts),
           onTap: () => Navigator.of(sheetContext).pop('addContact'),
         ),
