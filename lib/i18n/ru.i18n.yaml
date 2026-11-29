@@ -658,6 +658,7 @@
   "deleteSelectedMessageSelf": "Сообщения будут удалены из «Избранного»."
   "voiceSlideToCancel": "Влево — отмена"
   "voiceHoldHint": "Удерживайте, чтобы записать"
+  "voiceSpeed": "Скорость воспроизведения"
   "micDeniedTitle": "Нет доступа к микрофону"
   "micDeniedMessage": "Разрешите доступ к микрофону в настройках, чтобы записывать голосовые сообщения."
   "openSettings": "Настройки"

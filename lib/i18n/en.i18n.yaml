@@ -632,6 +632,7 @@
   "deleteSelectedMessageSelf": "The messages will be deleted from Saved Messages."
   "voiceSlideToCancel": "Slide to cancel"
   "voiceHoldHint": "Hold to record"
+  "voiceSpeed": "Playback speed"
   "micDeniedTitle": "No microphone access"
   "micDeniedMessage": "Allow microphone access in Settings to record voice messages."
   "openSettings": "Settings"

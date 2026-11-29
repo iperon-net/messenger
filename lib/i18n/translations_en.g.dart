@@ -1996,6 +1996,9 @@ class Translations$screenChat$en {
 	/// en: 'Hold to record'
 	String get voiceHoldHint => 'Hold to record';
 
+	/// en: 'Playback speed'
+	String get voiceSpeed => 'Playback speed';
+
 	/// en: 'No microphone access'
 	String get micDeniedTitle => 'No microphone access';
 
@@ -6244,6 +6247,7 @@ extension on Translations {
 			'screenChat.deleteSelectedMessageSelf' => 'The messages will be deleted from Saved Messages.',
 			'screenChat.voiceSlideToCancel' => 'Slide to cancel',
 			'screenChat.voiceHoldHint' => 'Hold to record',
+			'screenChat.voiceSpeed' => 'Playback speed',
 			'screenChat.micDeniedTitle' => 'No microphone access',
 			'screenChat.micDeniedMessage' => 'Allow microphone access in Settings to record voice messages.',
 			'screenChat.openSettings' => 'Settings',
@@ -6684,9 +6688,9 @@ extension on Translations {
 			'sessionsPrivacyAndSecurity.lastSeenPreviewAll' => 'How everyone sees you',
 			'sessionsPrivacyAndSecurity.lastSeenPreviewContacts' => 'How your contacts see you',
 			'sessionsPrivacyAndSecurity.lastSeenPreviewOthers' => 'How everyone else sees you',
-			'sessionsPrivacyAndSecurity.lastSeenReciprocityNote' => 'If you choose Nobody, you won\'t see others\' last seen or online status either.',
 			_ => null,
 		} ?? switch (path) {
+			'sessionsPrivacyAndSecurity.lastSeenReciprocityNote' => 'If you choose Nobody, you won\'t see others\' last seen or online status either.',
 			'sessionsPrivacyAndSecurity.messages' => 'Messages',
 			'sessionsPrivacyAndSecurity.whoCanMessage' => 'Who can message me',
 			'sessionsPrivacyAndSecurity.messagesReplyNote' => 'People you message first can always reply to you.',
@@ -7198,9 +7202,9 @@ extension on Translations {
 			'systemNotice.cloudPasswordChangedTitle' => 'Cloud password changed',
 			'systemNotice.cloudPasswordChanged' => 'The cloud password of your account has been changed.',
 			'systemNotice.cloudPasswordDisabledTitle' => 'Cloud password disabled',
-			'systemNotice.cloudPasswordDisabled' => 'Two-step verification is off: a cloud password is no longer required to log in.',
 			_ => null,
 		} ?? switch (path) {
+			'systemNotice.cloudPasswordDisabled' => 'Two-step verification is off: a cloud password is no longer required to log in.',
 			'systemNotice.cloudPasswordResetTitle' => 'Cloud password reset',
 			'systemNotice.cloudPasswordReset' => 'Your cloud password was reset with a code from the email and set again.',
 			'systemNotice.cloudPasswordWrongTitle' => 'Failed login attempt',

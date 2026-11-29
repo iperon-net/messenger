@@ -853,6 +853,7 @@ class _Translations$screenChat$ru extends Translations$screenChat$en {
 	@override String get deleteSelectedMessageSelf => 'Сообщения будут удалены из «Избранного».';
 	@override String get voiceSlideToCancel => 'Влево — отмена';
 	@override String get voiceHoldHint => 'Удерживайте, чтобы записать';
+	@override String get voiceSpeed => 'Скорость воспроизведения';
 	@override String get micDeniedTitle => 'Нет доступа к микрофону';
 	@override String get micDeniedMessage => 'Разрешите доступ к микрофону в настройках, чтобы записывать голосовые сообщения.';
 	@override String get openSettings => 'Настройки';
@@ -3010,6 +3011,7 @@ extension on TranslationsRu {
 			'screenChat.deleteSelectedMessageSelf' => 'Сообщения будут удалены из «Избранного».',
 			'screenChat.voiceSlideToCancel' => 'Влево — отмена',
 			'screenChat.voiceHoldHint' => 'Удерживайте, чтобы записать',
+			'screenChat.voiceSpeed' => 'Скорость воспроизведения',
 			'screenChat.micDeniedTitle' => 'Нет доступа к микрофону',
 			'screenChat.micDeniedMessage' => 'Разрешите доступ к микрофону в настройках, чтобы записывать голосовые сообщения.',
 			'screenChat.openSettings' => 'Настройки',
@@ -3450,9 +3452,9 @@ extension on TranslationsRu {
 			'sessionsPrivacyAndSecurity.lastSeenPreviewAll' => 'Так вас видят все',
 			'sessionsPrivacyAndSecurity.lastSeenPreviewContacts' => 'Так вас видят контакты',
 			'sessionsPrivacyAndSecurity.lastSeenPreviewOthers' => 'Так вас видят остальные',
-			'sessionsPrivacyAndSecurity.lastSeenReciprocityNote' => 'Если выбрано «Никто», вы тоже не будете видеть время захода и статус других.',
 			_ => null,
 		} ?? switch (path) {
+			'sessionsPrivacyAndSecurity.lastSeenReciprocityNote' => 'Если выбрано «Никто», вы тоже не будете видеть время захода и статус других.',
 			'sessionsPrivacyAndSecurity.messages' => 'Сообщения',
 			'sessionsPrivacyAndSecurity.whoCanMessage' => 'Кто может мне писать',
 			'sessionsPrivacyAndSecurity.messagesReplyNote' => 'Тем, кому вы написали сами, ответить можно всегда.',
@@ -3964,9 +3966,9 @@ extension on TranslationsRu {
 			'systemNotice.cloudPasswordChangedTitle' => 'Облачный пароль изменён',
 			'systemNotice.cloudPasswordChanged' => 'Облачный пароль вашего аккаунта изменён.',
 			'systemNotice.cloudPasswordDisabledTitle' => 'Облачный пароль выключен',
-			'systemNotice.cloudPasswordDisabled' => 'Двухэтапная проверка выключена: для входа облачный пароль больше не нужен.',
 			_ => null,
 		} ?? switch (path) {
+			'systemNotice.cloudPasswordDisabled' => 'Двухэтапная проверка выключена: для входа облачный пароль больше не нужен.',
 			'systemNotice.cloudPasswordResetTitle' => 'Облачный пароль сброшен',
 			'systemNotice.cloudPasswordReset' => 'Облачный пароль сброшен по коду из письма и задан заново.',
 			'systemNotice.cloudPasswordWrongTitle' => 'Неудачная попытка входа',

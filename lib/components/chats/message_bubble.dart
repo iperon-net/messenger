@@ -30,6 +30,7 @@ import 'message_double_tap.dart';
 import 'message_text.dart';
 import 'spoiler_dust.dart';
 import 'swipe_to_reply.dart';
+import 'voice_rate.dart';
 import '../../chats/animated_emoji.dart';
 import '../../chats/big_emoji.dart';
 
@@ -1864,6 +1865,13 @@ class _VoiceRow extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(_time(seconds), style: metaStyle),
+                    // Бейдж скорости (docs/plans/08-voice-playback-speed.md):
+                    // на текущем голосовом — всегда, на остальных — только
+                    // когда слушаем быстрее обычного, как в Telegram.
+                    if (current || player.rate != 1.0) ...[
+                      const SizedBox(width: 6),
+                      VoiceRateBadge(rate: player.rate, color: colors.link, style: metaStyle),
+                    ],
                     // Не прослушано (входящее — нами, исходящее — собеседником).
                     if (message.mediaUnread)
                       Container(
