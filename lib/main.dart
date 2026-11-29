@@ -194,7 +194,7 @@ Future<void> _initFirebase() async {
 
   PlatformDispatcher.instance.onError = (error, stack) {
     if (kDebugMode) return false;
-    if (_isConnectionDrop(error)) return true;
+    if (_isConnectionDrop(error) || _isUnsupportedFocusPoint(error)) return true;
     FirebaseCrashlytics.instance.recordError(error, stack, fatal: false);
     return true;
   };
@@ -222,7 +222,7 @@ void _initCrashReports() {
 
   PlatformDispatcher.instance.onError = (error, stack) {
     if (kDebugMode) return false;
-    if (_isConnectionDrop(error)) return true;
+    if (_isConnectionDrop(error) || _isUnsupportedFocusPoint(error)) return true;
     CrashReports.instance.record(error, stack);
     return true;
   };
@@ -235,3 +235,14 @@ void _initCrashReports() {
 /// terminated») мимо всех наших обработчиков. Сам стрим это видит в `onError`
 /// и переподключается (`API._scheduleReconnect`).
 bool _isConnectionDrop(Object error) => error is TransportConnectionException;
+
+/// Тап по видео в звонке — не сбой. livekit_client
+/// (`VideoTrackRenderer.onViewFinderTap`) на каждый тап зовёт
+/// `Helper.setFocusPoint` / `setExposurePoint`, не проверяя поддержку камеры и
+/// не дожидаясь Future. На камере без точки фокуса/экспозиции (фронтальная)
+/// flutter_webrtc возвращает PlatformException («Focus point of interest is
+/// not supported») — она необработанной уходит сюда, хотя эффекта у тапа и
+/// так нет; в Crashlytics это был самый частый non-fatal.
+bool _isUnsupportedFocusPoint(Object error) =>
+    error is PlatformException &&
+    (error.code == 'mediaStreamTrackSetFocusPointFailed' || error.code == 'mediaStreamTrackSetExposurePointFailed');
