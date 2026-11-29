@@ -511,6 +511,15 @@ class CDNManager {
   /// один и тот же результат без гонки и без двойной сетевой закачки.
   final Map<String, Future<File>> _inFlightDownloads = {};
 
+  /// Готовый файл переехал из media-кэша в avatars/ (persistent-скачивание
+  /// попало на строку, заведённую без флага): прежний путь недействителен.
+  /// Синхронный — держащие пути в памяти (`ChatsRemoteDataSource`) заменяют
+  /// их раньше, чем успеет перечитаться список.
+  final _relocated = StreamController<({Uint8List cdnID, String path})>.broadcast(sync: true);
+
+  /// Оповещение о переносе готового файла: cdnID и его новый путь.
+  Stream<({Uint8List cdnID, String path})> get relocated => _relocated.stream;
+
   /// Скачивает ciphertext файла [cdn] с CDN (докачка после обрыва + сетевые
   /// ретраи), проверяет целостность по `hashSumEncrypted`, расшифровывает
   /// локально ([Crypto.fileEncryptor]) и возвращает файл plaintext в кэше
@@ -578,7 +587,7 @@ class CDNManager {
         // persistent (аватар) — переносим в avatars/ (план 07): системная
         // чистка кэша не должна его терять.
         if (persistent && !state.persistent) {
-          state = await _migrateToPersistent(state);
+          state = await _toPersistent(state);
           onProgress?.call(state.cipherSize ?? 0, state.cipherSize ?? 0);
           await repositories.downloads.touch(cdn.cdnID);
           return File(state.targetPath!);
@@ -588,10 +597,21 @@ class CDNManager {
         onProgress?.call(size, size);
         return ready;
       }
-      // Расшифрованный файл кто-то удалил — качаем заново с нуля.
-      await repositories.downloads.delete(cdn.cdnID);
+      // Расшифрованный файл кто-то удалил (система почистила кэш) — качаем
+      // заново с нуля. Строку не удаляем, а сбрасываем: на неё ссылается
+      // внешний ключ аватаров с каскадом — вместе со строкой удалило бы профиль.
+      // Ссылку берём свежую — у сохранённой мог истечь токен.
+      await repositories.downloads.restart(cdnID: cdn.cdnID, url: cdn.url, persistent: persistent);
+      state = await _resolveDownloadState(cdn, chatID: chatID, persistent: persistent);
+    } else if (persistent && !state.persistent) {
+      // Строка заведена без флага (недокачанный обрыв до обновления) — дальше
+      // ведём как persistent; времянник в media больше не нужен (докачка с нуля).
+      await _removeFile(state.tmpPath);
+      await repositories.downloads.setPersistent(cdnID: cdn.cdnID, persistent: true);
       state = await _resolveDownloadState(cdn, chatID: chatID, persistent: persistent);
     }
+    // После сброса/смены каталога времянник мог переехать в ещё не созданный .part.
+    await Directory(p.dirname(state.tmpPath)).create(recursive: true);
     final traffic = trafficCategoryFor(cdn.contentType, fromChat: chatID.isNotEmpty);
 
     // 1. Закачка ciphertext с докачкой; сетевые обрывы — ретраим, устаревшую
@@ -862,8 +882,8 @@ class CDNManager {
 
   /// Готовый файл из media-кэша — в avatars/ (persistent-скачивание попало на
   /// cache-hit старой, non-persistent строки). Переносит файл, поднимает флаг и
-  /// пути в БД; возвращает обновлённое состояние.
-  Future<models.DownloadState> _migrateToPersistent(models.DownloadState state) async {
+  /// пути в БД, оповещает [relocated]; возвращает обновлённое состояние.
+  Future<models.DownloadState> _toPersistent(models.DownloadState state) async {
     final avatarsDir = await _filesDir(true);
     final target = File(p.join(avatarsDir.path, p.basename(state.targetPath!)));
     await target.parent.create(recursive: true);
@@ -878,7 +898,19 @@ class CDNManager {
     await repositories.downloads.setPaths(cdnID: state.cdnID, tmpPath: tmpPath, targetPath: target.path);
     await repositories.downloads.setPersistent(cdnID: state.cdnID, persistent: true);
     final migrated = await _downloadState(state.cdnID);
+    _relocated.add((cdnID: state.cdnID, path: target.path));
     return migrated ?? state;
+  }
+
+  /// Удалить файл, если он есть (ошибка — в лог: уборка не должна ломать
+  /// скачивание).
+  Future<void> _removeFile(String path) async {
+    try {
+      final file = File(path);
+      if (await file.exists()) await file.delete();
+    } catch (error, stackTrace) {
+      logger.handle(error, stackTrace);
+    }
   }
 
   /// Расширение файла (с точкой) по MIME contentType — чтобы системные

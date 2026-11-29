@@ -270,7 +270,11 @@ void main() {
     expect(cached.path, startsWith('${dir.path}/media'));
     expect(requests, 1);
 
+    // Держащие пути в памяти узнают о переносе.
+    final moved = <({Uint8List cdnID, String path})>[];
+    final subscription = manager.relocated.listen(moved.add);
     final migrated = await manager.download(cdn: data.cdn, persistent: true);
+    await subscription.cancel();
 
     // Перенос без сети: медиа-файл переехал, строка стала persistent.
     expect(requests, 1);
@@ -281,6 +285,77 @@ void main() {
     expect(row?.persistent, isTrue);
     expect(row?.targetPath, migrated.path);
     expect((await manager.cachedFile(data.cdn.cdnID))?.path, migrated.path);
+    expect(moved.single.cdnID, data.cdn.cdnID);
+    expect(moved.single.path, migrated.path);
+  });
+
+  test('пропавший из кэша файл качается заново сбросом строки, а не её удалением (иначе каскад FK стёр бы профиль)', () async {
+    // На строку `downloads` аватара профиль ссылается внешним ключом с
+    // каскадом (реальная схема, `Repositories`): удалив строку, старый код
+    // удалял бы вместе с ней профиль.
+    final data = await encrypted(contentType: 'image/jpeg');
+    var requests = 0;
+    handler = (request) async {
+      requests++;
+      request.response.add(data.cipher);
+      await request.response.close();
+    };
+    final file = await manager.download(cdn: data.cdn, persistent: true);
+    final createdAt = (await downloads.getByCdnID(data.cdn.cdnID))!.createdAt;
+
+    // Система почистила кэш — файла на диске больше нет.
+    await file.delete();
+
+    final again = await manager.download(cdn: data.cdn, persistent: true);
+
+    expect(await again.readAsBytes(), data.plain);
+    expect(again.path, file.path);
+    expect(requests, 2);
+    // Та же строка (не удалена и не создана заново) — снова готова.
+    final row = (await downloads.getByCdnID(data.cdn.cdnID))!;
+    expect(row.createdAt, createdAt);
+    expect(row.status, models.DownloadStatus.ready);
+    expect(row.persistent, isTrue);
+  });
+
+  test('недокачанная строка без флага при persistent-скачивании ведётся в avatars/ и с нуля', () async {
+    final data = await encrypted(contentType: 'image/jpeg');
+    final hex = data.cdn.cdnID.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+    final partDir = await Directory('${dir.path}/media/.part').create(recursive: true);
+    final stale = File('${partDir.path}/$hex.part');
+    await stale.writeAsBytes(data.cipher.sublist(0, 100));
+    await downloads.create(
+      models.DownloadState(
+        cdnID: data.cdn.cdnID,
+        url: data.cdn.url,
+        tmpPath: stale.path,
+        targetPath: null,
+        encryptionKey: data.cdn.encryptionKey,
+        hkdfSalt: data.cdn.hkdfSalt,
+        contentType: data.cdn.contentType,
+        hashSumEncrypted: data.cdn.hashSumEncrypted,
+        cipherSize: data.cipher.length,
+        receivedBytes: 100,
+        status: models.DownloadStatus.downloading,
+        createdAt: DateTime(2026),
+      ),
+    );
+    String? range;
+    handler = (request) async {
+      range = request.headers.value(HttpHeaders.rangeHeader);
+      request.response.statusCode = HttpStatus.ok;
+      request.response.add(data.cipher);
+      await request.response.close();
+    };
+
+    final file = await manager.download(cdn: data.cdn, persistent: true);
+
+    expect(await file.readAsBytes(), data.plain);
+    expect(file.path, startsWith('${dir.path}/avatars'));
+    // Времянник из media не подхвачен: качали целиком и убрали его.
+    expect(range, isNull);
+    expect(await stale.exists(), isFalse);
+    expect((await downloads.getByCdnID(data.cdn.cdnID))?.persistent, isTrue);
   });
 
   test('evict удаляет persistent-файл из avatars/', () async {

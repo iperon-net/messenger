@@ -270,6 +270,10 @@ class ChatsRemoteDataSource implements ChatsDataSource {
   /// изменение списка.
   final _avatarPaths = <String, String>{};
 
+  /// Скачанный файл переехал ([CDNManager.relocated]) — путь в [_avatarPaths]
+  /// устарел. Заводится с первым найденным путём (тогда `cdn` аккаунта доступен).
+  StreamSubscription<({Uint8List cdnID, String path})>? _relocated;
+
   Future<List<models.Chat>> _loadChats() async {
     if (!_auth.isAuthorized) return const [];
     final me = _sync.me;
@@ -663,6 +667,13 @@ class ChatsRemoteDataSource implements ChatsDataSource {
     final cached = _avatarPaths[key];
     if (cached != null) return cached;
     try {
+      _relocated ??= _scope.cdn.relocated.listen((event) {
+        // Файл перенесён из media-кэша в данные аккаунта (план 07): прежний
+        // путь недействителен — заменяем и перечитываем, иначе список рисовал
+        // бы несуществующий файл (заглушка вместо фото) до перезапуска.
+        _avatarPaths[idHex(event.cdnID)] = event.path;
+        _avatarsChanged.add(null);
+      });
       final file = await _scope.cdn.cachedFile(Uint8List.fromList(cdnID));
       if (file == null) return '';
       return _avatarPaths[key] = file.path;

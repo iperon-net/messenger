@@ -138,6 +138,19 @@ class Downloads {
     await db.execute("UPDATE downloads SET persistent = ? WHERE cdnID = ?;", [persistent ? 1 : 0, cdnID]);
   }
 
+  /// Расшифрованный файл исчез с диска (система почистила кэш) — скачивание
+  /// начинается заново. Строку сбрасываем, но не удаляем: на неё ссылается
+  /// внешний ключ аватаров (`profiles`/`myProfile.avatarCdnID`) с каскадом —
+  /// вместе со строкой удалило бы профиль. [url] — свежая ссылка (у
+  /// сохранённой мог истечь токен); [persistent] `true` поднимает флаг, `false`
+  /// оставляет как есть.
+  Future<void> restart({required Uint8List cdnID, required String url, required bool persistent}) async {
+    await db.execute(
+      "UPDATE downloads SET status = ?, url = ?, targetPath = NULL, cipherSize = NULL, receivedBytes = 0, persistent = COALESCE(?, persistent) WHERE cdnID = ?;",
+      [models.DownloadStatus.downloading.name, url, persistent ? 1 : null, cdnID],
+    );
+  }
+
   Future<void> markReady({required Uint8List cdnID, required String targetPath}) async {
     await db.execute("UPDATE downloads SET status = ?, targetPath = ?, accessedAt = ? WHERE cdnID = ?;", [
       models.DownloadStatus.ready.name,
