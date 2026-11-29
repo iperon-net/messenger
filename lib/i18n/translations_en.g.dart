@@ -2400,6 +2400,12 @@ class Translations$screenSettingsData$en {
 	/// en: 'Usage'
 	String get usage => 'Usage';
 
+	/// en: 'Playback'
+	String get playback => 'Playback';
+
+	/// en: 'Voice message speed'
+	String get voiceSpeed => 'Voice message speed';
+
 	/// en: 'Storage usage'
 	String get storageUsage => 'Storage usage';
 
@@ -6387,6 +6393,8 @@ extension on Translations {
 			'screenSettingsNotifications.retry' => 'Retry',
 			'screenSettingsData.dataAndStorage' => 'Data and storage',
 			'screenSettingsData.usage' => 'Usage',
+			'screenSettingsData.playback' => 'Playback',
+			'screenSettingsData.voiceSpeed' => 'Voice message speed',
 			'screenSettingsData.storageUsage' => 'Storage usage',
 			'screenSettingsData.networkUsage' => 'Network usage',
 			'screenSettingsData.storageNote' => 'How much space chat files take on this device and how much data Iperon has used.',
@@ -6686,10 +6694,10 @@ extension on Translations {
 			'sessionsPrivacyAndSecurity.lastSeen' => 'Last seen',
 			'sessionsPrivacyAndSecurity.whoCanSeeLastSeen' => 'Who can see my last seen',
 			'sessionsPrivacyAndSecurity.lastSeenPreviewAll' => 'How everyone sees you',
-			'sessionsPrivacyAndSecurity.lastSeenPreviewContacts' => 'How your contacts see you',
-			'sessionsPrivacyAndSecurity.lastSeenPreviewOthers' => 'How everyone else sees you',
 			_ => null,
 		} ?? switch (path) {
+			'sessionsPrivacyAndSecurity.lastSeenPreviewContacts' => 'How your contacts see you',
+			'sessionsPrivacyAndSecurity.lastSeenPreviewOthers' => 'How everyone else sees you',
 			'sessionsPrivacyAndSecurity.lastSeenReciprocityNote' => 'If you choose Nobody, you won\'t see others\' last seen or online status either.',
 			'sessionsPrivacyAndSecurity.messages' => 'Messages',
 			'sessionsPrivacyAndSecurity.whoCanMessage' => 'Who can message me',
@@ -7200,10 +7208,10 @@ extension on Translations {
 			'systemNotice.cloudPasswordSetTitle' => 'Cloud password enabled',
 			'systemNotice.cloudPasswordSet' => 'A cloud password is now required to log in to your account on a new device.',
 			'systemNotice.cloudPasswordChangedTitle' => 'Cloud password changed',
-			'systemNotice.cloudPasswordChanged' => 'The cloud password of your account has been changed.',
-			'systemNotice.cloudPasswordDisabledTitle' => 'Cloud password disabled',
 			_ => null,
 		} ?? switch (path) {
+			'systemNotice.cloudPasswordChanged' => 'The cloud password of your account has been changed.',
+			'systemNotice.cloudPasswordDisabledTitle' => 'Cloud password disabled',
 			'systemNotice.cloudPasswordDisabled' => 'Two-step verification is off: a cloud password is no longer required to log in.',
 			'systemNotice.cloudPasswordResetTitle' => 'Cloud password reset',
 			'systemNotice.cloudPasswordReset' => 'Your cloud password was reset with a code from the email and set again.',

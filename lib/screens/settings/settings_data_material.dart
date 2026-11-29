@@ -7,6 +7,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../chats/media_files.dart';
+import '../../components/chats/voice_rate.dart';
 import '../../cubit.dart';
 import '../../split_layout.dart';
 import '../../components.dart';
@@ -62,6 +63,14 @@ class SettingsDataMaterial extends StatelessWidget {
                 style: TextStyle(fontSize: AppFontSizes.caption, color: muted),
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+              child: Text(
+                t.playback,
+                style: TextStyle(fontSize: AppFontSizes.caption, color: muted),
+              ),
+            ),
+            const Card(margin: EdgeInsets.symmetric(horizontal: 12), child: _VoiceSpeedTile()),
             if (Platform.isMacOS) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
@@ -82,6 +91,29 @@ class SettingsDataMaterial extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// «Скорость голосовых»: стартовая скорость новых голосовых
+/// (docs/plans/08-voice-playback-speed.md). Скорость, выбранная бейджем на
+/// ходу, сюда не попадает. Выбор — нижний лист (Android) / меню у курсора
+/// (десктоп).
+class _VoiceSpeedTile extends StatelessWidget {
+  const _VoiceSpeedTile();
+
+  @override
+  Widget build(BuildContext context) {
+    final rate = context.select<CommonCubit, double>((cubit) => cubit.state.settingsDevice.voicePlaybackRate);
+    return MaterialListTileIcon(
+      title: Text(context.t.screenSettingsData.voiceSpeed),
+      color: const Color(0xFFFF9500),
+      icon: FontAwesomeIcons.gaugeHigh,
+      additionalInfo: Text(voiceRateLabel(rate, locale: Localizations.maybeLocaleOf(context)?.toLanguageTag())),
+      onTab: () async {
+        final value = await pickVoiceRateMaterial(context, rate);
+        if (value != null && context.mounted) await context.read<CommonCubit>().setVoicePlaybackRate(value);
+      },
     );
   }
 }

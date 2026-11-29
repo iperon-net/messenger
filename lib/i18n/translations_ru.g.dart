@@ -1012,6 +1012,8 @@ class _Translations$screenSettingsData$ru extends Translations$screenSettingsDat
 	// Translations
 	@override String get dataAndStorage => 'Данные и память';
 	@override String get usage => 'Использование';
+	@override String get playback => 'Воспроизведение';
+	@override String get voiceSpeed => 'Скорость голосовых';
 	@override String get storageUsage => 'Использование памяти';
 	@override String get networkUsage => 'Использование трафика';
 	@override String get storageNote => 'Сколько места занимают файлы чатов на этом устройстве и сколько трафика потратил Iperon.';
@@ -3151,6 +3153,8 @@ extension on TranslationsRu {
 			'screenSettingsNotifications.retry' => 'Повторить',
 			'screenSettingsData.dataAndStorage' => 'Данные и память',
 			'screenSettingsData.usage' => 'Использование',
+			'screenSettingsData.playback' => 'Воспроизведение',
+			'screenSettingsData.voiceSpeed' => 'Скорость голосовых',
 			'screenSettingsData.storageUsage' => 'Использование памяти',
 			'screenSettingsData.networkUsage' => 'Использование трафика',
 			'screenSettingsData.storageNote' => 'Сколько места занимают файлы чатов на этом устройстве и сколько трафика потратил Iperon.',
@@ -3450,10 +3454,10 @@ extension on TranslationsRu {
 			'sessionsPrivacyAndSecurity.lastSeen' => 'Время захода',
 			'sessionsPrivacyAndSecurity.whoCanSeeLastSeen' => 'Кто может видеть время моего захода',
 			'sessionsPrivacyAndSecurity.lastSeenPreviewAll' => 'Так вас видят все',
-			'sessionsPrivacyAndSecurity.lastSeenPreviewContacts' => 'Так вас видят контакты',
-			'sessionsPrivacyAndSecurity.lastSeenPreviewOthers' => 'Так вас видят остальные',
 			_ => null,
 		} ?? switch (path) {
+			'sessionsPrivacyAndSecurity.lastSeenPreviewContacts' => 'Так вас видят контакты',
+			'sessionsPrivacyAndSecurity.lastSeenPreviewOthers' => 'Так вас видят остальные',
 			'sessionsPrivacyAndSecurity.lastSeenReciprocityNote' => 'Если выбрано «Никто», вы тоже не будете видеть время захода и статус других.',
 			'sessionsPrivacyAndSecurity.messages' => 'Сообщения',
 			'sessionsPrivacyAndSecurity.whoCanMessage' => 'Кто может мне писать',
@@ -3964,10 +3968,10 @@ extension on TranslationsRu {
 			'systemNotice.cloudPasswordSetTitle' => 'Облачный пароль включён',
 			'systemNotice.cloudPasswordSet' => 'Теперь для входа в аккаунт на новом устройстве нужен облачный пароль.',
 			'systemNotice.cloudPasswordChangedTitle' => 'Облачный пароль изменён',
-			'systemNotice.cloudPasswordChanged' => 'Облачный пароль вашего аккаунта изменён.',
-			'systemNotice.cloudPasswordDisabledTitle' => 'Облачный пароль выключен',
 			_ => null,
 		} ?? switch (path) {
+			'systemNotice.cloudPasswordChanged' => 'Облачный пароль вашего аккаунта изменён.',
+			'systemNotice.cloudPasswordDisabledTitle' => 'Облачный пароль выключен',
 			'systemNotice.cloudPasswordDisabled' => 'Двухэтапная проверка выключена: для входа облачный пароль больше не нужен.',
 			'systemNotice.cloudPasswordResetTitle' => 'Облачный пароль сброшен',
 			'systemNotice.cloudPasswordReset' => 'Облачный пароль сброшен по коду из письма и задан заново.',

@@ -781,6 +781,8 @@
 "screenSettingsData":
   "dataAndStorage": "Data and storage"
   "usage": "Usage"
+  "playback": "Playback"
+  "voiceSpeed": "Voice message speed"
   "storageUsage": "Storage usage"
   "networkUsage": "Network usage"
   "storageNote": "How much space chat files take on this device and how much data Iperon has used."
