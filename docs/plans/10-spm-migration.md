@@ -1,6 +1,6 @@
 # 10-spm-migration — Миграция нативных зависимостей с CocoaPods на Swift Package Manager
 
-**Статус:** draft
+**Статус:** in progress (с 2026-11-30)
 
 ## Цель
 
@@ -55,9 +55,9 @@ Flutter перестаёт предупреждать о необходимос�
 
 ## Шаги
 
-- [ ] 1. iOS: подключить swift-protobuf через SPM в target NotificationService
+- [x] 1. iOS: подключить swift-protobuf через SPM в target NotificationService
   (upToNextMajor от 1.38) с комментарием о совместимости с protoc-gen-swift;
-  проверить сборку расширения.
+  проверить сборку расширения. (commit 9bb55bd)
 - [ ] 2. iOS: удалить остатки CocoaPods — Podfile, Podfile.lock, Pods/,[CP]-фазы
   и Pods_* ссылки из Runner.xcodeproj, Runner.xcworkspace; чистка поиска
   upload-symbols в `_deploy_testflight.yaml`.
