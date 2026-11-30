@@ -369,7 +369,9 @@ void main() {
     expect(api.responseStreams, hasLength(1));
   });
 
-  test('success без двухшаговой проверки завершает вход', () async {
+  /// Ответы завершения входа: ключ сервера (META_DATA_INFO) и сессия
+  /// (AUTH_CONFIRMATION).
+  void enqueueLoginResponses() {
     api.enqueueResponse(
       MessageType.META_DATA_INFO,
       Message(
@@ -395,23 +397,31 @@ void main() {
         ).writeToBuffer(),
       );
     });
+  }
+
+  // Фиксированные 100 мс на CI не гарантированы: login completer пишет
+  // сессию в БД асинхронно (createOrUpdate в FailingUsers ожидаемо роняется
+  // и логируется), редирект приходит позже — ждём фактического перехода с
+  // дедлайном, как awaitStream. Иначе тест флакает в полном сьюте и в CI.
+  Future<void> awaitRedirect(String uri) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 4));
+    while (cubit.state.redirectURI != uri) {
+      if (DateTime.now().isAfter(deadline)) {
+        fail('redirectURI did not reach $uri: "${cubit.state.redirectURI}" / error: "${cubit.state.error}"');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+  }
+
+  test('success без двухшаговой проверки завершает вход', () async {
+    enqueueLoginResponses();
     await pending.set(callPasswordSession: '0102ff', confirmationPhoneNumber: '+7 *** ***-**-44', timeout: 60);
     await initialize();
 
     respond(
       AuthCallPasswordConfirmation_Response(authCallPasswordStatus: AuthCallPasswordStatus.success, confirmationSession: [10, 11, 255]),
     );
-    // Фиксированные 100 мс на CI не гарантированы: login completer пишет
-    // сессию в БД асинхронно (createOrUpdate в FailingUsers ожидаемо роняется
-    // и логируется), редирект приходит позже — ждём фактического перехода с
-    // дедлайном, как awaitStream. Иначе тест флакает в полном сьюте и в CI.
-    final redirectDeadline = DateTime.now().add(const Duration(seconds: 4));
-    while (cubit.state.redirectURI != '/chats') {
-      if (DateTime.now().isAfter(redirectDeadline)) {
-        fail('redirectURI did not reach /chats: "${cubit.state.redirectURI}" / error: "${cubit.state.error}"');
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-    }
+    await awaitRedirect('/chats');
 
     expect(cubit.state.redirectURI, '/chats');
     expect(cubit.state.error, isEmpty);
@@ -419,6 +429,61 @@ void main() {
     expect(pending.session, isNull);
     final confirmation = AuthConfirmation_Request.fromBuffer(api.requests.last.message);
     expect(confirmation.confirmationSession, [10, 11, 255]);
+  });
+
+  test('success первым сообщением переподключённого стрима (timer = 0 от сервера) завершает вход, а не timeout', () async {
+    enqueueLoginResponses();
+    await pending.set(callPasswordSession: '0102ff', confirmationPhoneNumber: '+7 *** ***-**-44', timeout: 60);
+    await initialize();
+    await awaitStream(1);
+
+    // Звонок прошёл, пока стрим был разорван: свежий стрим сразу получает
+    // сохранённое success, а сервер ставит timer в каждое событие.
+    server(1).addError(GrpcError.unavailable('connectionLost'));
+    await awaitStream(2);
+    respond(
+      AuthCallPasswordConfirmation_Response(
+        authCallPasswordStatus: AuthCallPasswordStatus.success,
+        timer: Int64(0),
+        confirmationSession: [10, 11, 255],
+      ),
+      index: 2,
+    );
+    await awaitRedirect('/chats');
+
+    expect(cubit.state.result, AuthCallPasswordConfirmationResult.waiting);
+    expect(cubit.state.error, isEmpty);
+    expect(auth.refreshCount, 1);
+    expect(pending.session, isNull);
+  });
+
+  test('success с timer = 0 и двухшаговой проверкой ведёт на ввод облачного пароля', () async {
+    await pending.set(callPasswordSession: '0102ff', confirmationPhoneNumber: '+7 *** ***-**-44', timeout: 60);
+    await initialize();
+
+    respond(
+      AuthCallPasswordConfirmation_Response(
+        authCallPasswordStatus: AuthCallPasswordStatus.success,
+        timer: Int64(0),
+        hasTwoStepVerification: true,
+        confirmationSession: [10, 11, 255],
+      ),
+    );
+    await awaitRedirect('/auth/cloud_password?confirmationSession=0a0bff');
+
+    expect(pending.session, isNull);
+  });
+
+  test('healthcheck с нулевым остатком на свежем стриме — терминальный timeout', () async {
+    await pending.set(callPasswordSession: '0102ff', confirmationPhoneNumber: '+7 *** ***-**-44', timeout: 60);
+    await initialize();
+
+    respond(AuthCallPasswordConfirmation_Response(timer: Int64(0)));
+    await awaitRedirect('/auth');
+
+    expect(cubit.state.result, AuthCallPasswordConfirmationResult.timeout);
+    expect(cubit.state.tickerSecond, 0);
+    expect(pending.session, isNull);
   });
 }
 
