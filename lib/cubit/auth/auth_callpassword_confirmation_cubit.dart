@@ -215,8 +215,12 @@ class AuthCallpasswordConfirmationCubit extends Cubit<AuthCallpasswordConfirmati
     final response = AuthCallPasswordConfirmation_Response.fromBuffer(message.message);
 
     // Одноразово (на каждый стрим) выравниваем отсчёт по реальному серверному
-    // остатку (первый healthcheck с timer). Ноль — сессия на сервере истекла.
-    if (!_serverTimerSynced && response.hasTimer()) {
+    // остатку — только по healthcheck. success/error могут нести timer = 0
+    // (сервер ставил поле в каждое событие), а первое сообщение свежего стрима
+    // после звонка — как раз success (сохранённое событие): его ноль читали как
+    // истечение сессии и уводили на /auth, не начав вход. Ноль в healthcheck —
+    // сессия на сервере истекла.
+    if (!_serverTimerSynced && response.authCallPasswordStatus == AuthCallPasswordStatus.healthcheck && response.hasTimer()) {
       _serverTimerSynced = true;
       final serverSeconds = response.timer.toInt();
       if (serverSeconds <= 0) {
