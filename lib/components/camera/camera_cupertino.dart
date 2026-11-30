@@ -263,9 +263,11 @@ class _CameraScreenCupertinoState extends State<CameraScreenCupertino> with Widg
     if (_capturing || c == null || !c.value.isInitialized || c.value.isTakingPicture) return;
     setState(() => _capturing = true);
     try {
-      final shot = await c.takePicture();
+      // Фронталка: плагин зеркалит только превью — снимок отзеркаливается
+      // под него ([takePictureMatchingPreview] в camera.dart).
+      final shot = await takePictureMatchingPreview(c);
       if (!mounted) return;
-      await _leave(XFile(shot.path));
+      await _leave(shot);
     } catch (_) {
       if (mounted) setState(() => _capturing = false);
     }
@@ -410,7 +412,8 @@ class _CameraScreenCupertinoState extends State<CameraScreenCupertino> with Widg
   /// Превью «покрывает» экран. `CameraPreview` сам подбирает соотношение сторон
   /// и разворот под текущую ориентацию устройства, поэтому НЕ навязываем ему
   /// размер (иначе кадр растягивается): даём его собственное соотношение
-  /// сторон и вписываем через `BoxFit.cover`.
+  /// сторон и вписываем через `BoxFit.cover`. Превью фронталки зеркальное
+  /// (так делает плагин) и остаётся таким — снимок отзеркаливается под него.
   Widget _fullPreview(CameraController controller) {
     // Слушаем контроллер: при повороте устройства меняется
     // `deviceOrientation`, и превью нужно пересобрать с новым соотношением.
