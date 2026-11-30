@@ -86,18 +86,19 @@
 ## Шаги
 
 - [x] 1. `pubspec.yaml`: `image: ^4.13.1` как прямая зависимость, `flutter pub get` (в lock`е
-  изменился только статус `image`: transitive → direct main).
+  изменился только статус `image`: transitive → direct main). (commit 16bd0af)
 - [x] 2. `lib/components/camera/camera.dart`: чистая `mirrorJpeg` (декод → `bakeOrientation` →
   `flipHorizontal` → JPEG q95 4:2:0), `writeMirroredShot` (копия `<имя>-mirror.jpg` рядом,
   исходник не тронут) и `takePictureMatchingPreview` (фронталка — отзеркалить, ошибка —
-  `Logger.handle` и исходный файл).
+  `Logger.handle` и исходный файл). (commit 16bd0af)
 - [x] 3. `camera_cupertino.dart` и `camera_material.dart`: в `_capture()` —
   `takePictureMatchingPreview` вместо `c.takePicture()`; в доке `_fullPreview` — что превью
-  фронталки остаётся зеркальным.
+  фронталки остаётся зеркальным. (commit 16bd0af)
 - [x] 4. Тесты `test/components/camera_shot_test.dart` (5): зеркалирование асимметричного кадра;
   EXIF-ориентация 6 — запекается, тег снимается, порядок полос после поворота+флипа; не-JPEG —
   `null`; `writeMirroredShot` пишет копию рядом и не трогает исходник; не-JPEG — копия не
   пишется. Полосы в тестах — 16 px (блоки 4:2:0), иначе субдискретизация хромы смазывает цвета.
+  (commit ea3f8b9)
 - [ ] 5. Проверка на устройствах по чек-листу «Тестирование»: направление переворота, пауза
   после затвора, превью плитки и полноэкранного экрана. Если снимок на устройстве ведёт себя не
   так, как в «Что выяснено» (например, уже зеркальный), — остановиться и вернуться к «Открытым
