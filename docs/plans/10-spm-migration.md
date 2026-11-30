@@ -58,12 +58,16 @@ Flutter перестаёт предупреждать о необходимос�
 - [x] 1. iOS: подключить swift-protobuf через SPM в target NotificationService
   (upToNextMajor от 1.38) с комментарием о совместимости с protoc-gen-swift;
   проверить сборку расширения. (commit 9bb55bd)
-- [ ] 2. iOS: удалить остатки CocoaPods — Podfile, Podfile.lock, Pods/,[CP]-фазы
+- [x] 2. iOS: удалить остатки CocoaPods — Podfile, Podfile.lock, Pods/,[CP]-фазы
   и Pods_* ссылки из Runner.xcodeproj, Runner.xcworkspace; чистка поиска
-  upload-symbols в `_deploy_testflight.yaml`.
-- [ ] 3. iOS: локальная проверка — полный запуск на симуляторе (native-плагины
+  upload-symbols в `_deploy_testflight.yaml`. (commit 013c217; `warm_cache.yaml`
+  переключён на `-project ios/Runner.xcodeproj` — workspace был и там)
+- [x] 3. iOS: локальная проверка — полный запуск на симуляторе (native-плагины
   требуют полного прогона, не hot restart), сборка NotificationService без
-  Pods-линковки.
+  Pods-линковки. Проверено: `flutter build ios --debug --simulator` без
+  pod install (141 с против 216 с), запуск на iPhone 17e (iOS 26.5) — экран
+  логина отрисовался, логи без критичных ошибок, SwiftProtobuf вшит в appex
+  (6562 символа).
 - [ ] 4. macOS: подключить Sparkle через SPM в Runner (upToNextMajor от 2.9),
   удалить macOS Podfile, Podfile.lock, Pods/ и [CP]-фазы/ссылки.
 - [ ] 5. macOS: правка `scripts/macos_release.sh` — sign_update из релизного
@@ -76,10 +80,10 @@ Flutter перестаёт предупреждать о необходимос�
 
 ## Тестирование
 
-- [ ] `dart format lib` (без изменений), `flutter analyze` — чисто,
-  `flutter test` — зелёные.
-- [ ] Юнит-тесты: регрессий в Dart-коде быть не должно (изменения только
-  нативной сборки) — полный прогон как страховка.
+- [🤖] `dart format lib` (без изменений), `flutter analyze` — чисто,
+  `flutter test` — зелёные (прогон перед коммитами шагов 1–2).
+- [🤖] Юнит-тесты: регрессий в Dart-коде быть не должно (изменения только
+  нативной сборки) — полный прогон как страховка: 1551 passed, 5 skipped.
 - [ ] Ревью качества кода через Kimi (`task review` — `kimi -p`): найденные
   проблемы исправлены или отклонены с обоснованием.
 - [ ] e2e (устройства; TestFlight): release-сборка iOS на реальном устройстве —
