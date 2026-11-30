@@ -17,9 +17,17 @@ import 'auth_login_completer.dart';
 import 'auth_callpassword_confirmation_state.dart';
 
 class AuthCallpasswordConfirmationCubit extends Cubit<AuthCallpasswordConfirmationState> with WidgetsBindingObserver {
-  AuthCallpasswordConfirmationCubit() : super(AuthCallpasswordConfirmationState()) {
+  /// [maxReconnectAttempts] и [reconnectDelay] (задержка перед попыткой № n) —
+  /// политика переподключения; параметры — для тестов, по умолчанию
+  /// производственные.
+  AuthCallpasswordConfirmationCubit({this._maxReconnectAttempts = 15, Duration Function(int attempt)? reconnectDelay})
+    : _reconnectDelay = reconnectDelay ?? _defaultReconnectDelay,
+      super(AuthCallpasswordConfirmationState()) {
     WidgetsBinding.instance.addObserver(this);
   }
+
+  /// Backoff 1с, 2с, 4с, дальше 5с.
+  static Duration _defaultReconnectDelay(int attempt) => Duration(seconds: min(1 << (attempt - 1), 5));
 
   final logger = getIt.get<Logger>();
   final utils = getIt.get<Utils>();
@@ -51,10 +59,11 @@ class AuthCallpasswordConfirmationCubit extends Cubit<AuthCallpasswordConfirmati
   bool _completed = false;
 
   // Подряд сорвавшиеся переподключения без единого сообщения от сервера:
-  // выше предела считаем сессию неживой и уводим на /auth. Любое входящее
-  // сообщение сбрасывает счётчик.
+  // счётчик задаёт backoff, а на нуле отсчёта (финальная сверка) — предел
+  // попыток. Любое входящее сообщение сбрасывает счётчик.
   int _reconnectAttempt = 0;
-  static const _maxReconnectAttempts = 15;
+  final int _maxReconnectAttempts;
+  final Duration Function(int attempt) _reconnectDelay;
 
   Timer? _reconnectTimer;
 
@@ -94,6 +103,8 @@ class AuthCallpasswordConfirmationCubit extends Cubit<AuthCallpasswordConfirmati
       if (next <= 0) {
         _stop();
         emit(state.copyWith(tickerSecond: 0));
+        // Финальная сверка начинается с полного запаса попыток.
+        _reconnectAttempt = 0;
         _scheduleReconnect();
         return;
       }
@@ -105,15 +116,24 @@ class AuthCallpasswordConfirmationCubit extends Cubit<AuthCallpasswordConfirmati
   /// разрыв соединения во время звонка в звонилке — норма, а не ошибка.
   void _scheduleReconnect() {
     if (isClosed || _completed) return;
-    if (++_reconnectAttempt > _maxReconnectAttempts) {
+
+    // Предел попыток — только у финальной сверки (локальный отсчёт на нуле):
+    // сервер так и не ответил — сказать нечего, сдаёмся. Пока отсчёт идёт,
+    // сессия по нашему счёту жива, и переподключаемся, сколько нужно: иначе
+    // долгий обрыв сети вернул бы на /auth задолго до истечения серверной
+    // сессии, а терминальный timeout — только по вердикту сервера.
+    if (state.tickerSecond <= 0 && _reconnectAttempt >= _maxReconnectAttempts) {
       _timeoutOutcome();
       return;
     }
+
     _reconnectTimer?.cancel();
-    _reconnectTimer = Timer(Duration(seconds: min(1 << (_reconnectAttempt - 1), 5)), _openStream);
+    _reconnectAttempt = min(_reconnectAttempt + 1, _maxReconnectAttempts);
+    _reconnectTimer = Timer(_reconnectDelay(_reconnectAttempt), _openStream);
   }
 
-  /// Терминальный таймаут: сервер подтвердил, что сессии больше нет.
+  /// Терминальный таймаут: сервер подтвердил, что сессии больше нет, либо на
+  /// нуле отсчёта так и не ответил за предел попыток (см. [_scheduleReconnect]).
   void _timeoutOutcome() {
     _stop();
     _clearPending();
@@ -300,9 +320,15 @@ class AuthCallpasswordConfirmationCubit extends Cubit<AuthCallpasswordConfirmati
     // (iOS засыпает изолят, Android рвёт сеть) — переподключаемся сразу.
     // Остаток таймера снова выровняет первый healthcheck свежего стрима.
     if (state != AppLifecycleState.resumed) return;
-    if (isClosed || _completed || _outgoing != null) return;
+    if (isClosed || _completed) return;
+    if (this.state.result != AuthCallPasswordConfirmationResult.waiting || this.state.callPasswordSession.isEmpty) return;
+
+    // Стрим пересоздаём всегда, а не только известный мёртвый: «полумёртвый»
+    // (умер без onError/onDone) сам не восстановился бы — ждал бы keepalive
+    // канала (~35 с). Старый гасим первым, иначе свежий не откроется.
     _reconnectTimer?.cancel();
     _reconnectAttempt = 0;
+    _stopStream();
     _openStream();
   }
 
