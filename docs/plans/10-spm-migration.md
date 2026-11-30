@@ -68,13 +68,18 @@ Flutter перестаёт предупреждать о необходимос�
   pod install (141 с против 216 с), запуск на iPhone 17e (iOS 26.5) — экран
   логина отрисовался, логи без критичных ошибок, SwiftProtobuf вшит в appex
   (6562 символа).
-- [ ] 4. macOS: подключить Sparkle через SPM в Runner (upToNextMajor от 2.9),
+- [x] 4. macOS: подключить Sparkle через SPM в Runner (upToNextMajor от 2.9),
   удалить macOS Podfile, Podfile.lock, Pods/ и [CP]-фазы/ссылки.
-- [ ] 5. macOS: правка `scripts/macos_release.sh` — sign_update из релизного
+  (commit e24cb8d; разрешился Sparkle 2.10.1)
+- [x] 5. macOS: правка `scripts/macos_release.sh` — sign_update из релизного
   архива Sparkle (пин версии, локальный кэш); удаление шага «Pin CocoaPods» из
-  `_deploy_macos.yaml`.
-- [ ] 6. macOS: локальная release-сборка (`flutter build macos --release`),
-  запуск, проверка автообновления в собранном приложении.
+  `_deploy_macos.yaml`. (commit f538cc5)
+- [x] 6. macOS: локальная release-сборка (`flutter build macos --release`),
+  запуск, проверка автообновления в собранном приложении. Проверено: сборка
+  прошла (Sparkle.framework в Contents/Frameworks), приложение запустилось,
+  Sparkle загружен в процесс (lsof), механика скачивания/распаковки
+  sign_update из релизного архива 2.10.1 отработала по-настоящему. Полный цикл
+  автообновления (appcast → DMG → апдейт) — в e2e/приёмке.
 - [ ] 7. Прекоммиты (`dart format lib`, `flutter analyze`, `flutter test`),
   регенерация `INDEX.md` перед docs-коммитами.
 
