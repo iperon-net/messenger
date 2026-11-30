@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:fixnum/fixnum.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grpc/grpc.dart';
 import 'package:messenger/api.dart';
@@ -264,6 +265,108 @@ void main() {
     expect(cubit.state.tickerSecond, 0);
     expect(cubit.state.redirectURI, '/auth');
     expect(pending.session, isNull);
+  });
+
+  // Политика переподключения без ожидания: предел попыток виден за миллисекунды.
+  Future<void> useFastReconnect({int maxAttempts = 3}) async {
+    await cubit.close();
+    cubit = AuthCallpasswordConfirmationCubit(maxReconnectAttempts: maxAttempts, reconnectDelay: (_) => Duration.zero);
+  }
+
+  /// Рвёт последний открытый стрим и ждёт открытия следующего.
+  Future<void> failLatestStream() async {
+    final index = api.responseStreams.length;
+    server(index).addError(GrpcError.unavailable('connectionLost'));
+    await awaitStream(index + 1);
+  }
+
+  test('долгий обрыв сети при идущем отсчёте — переподключается и сверх предела, на /auth не уводит', () async {
+    await useFastReconnect();
+    await pending.set(callPasswordSession: '0102ff', confirmationPhoneNumber: '+7 *** ***-**-44', timeout: 60);
+    await initialize();
+    await awaitStream(1);
+
+    for (var attempt = 0; attempt < 5; attempt++) {
+      await failLatestStream();
+    }
+
+    expect(api.responseStreams, hasLength(6));
+    expect(cubit.state.result, AuthCallPasswordConfirmationResult.waiting);
+    expect(cubit.state.redirectURI, isEmpty);
+    expect(cubit.state.tickerSecond, greaterThan(0));
+    expect(pending.session, isNotNull);
+  });
+
+  test('после локального нуля — предел попыток, затем терминальный timeout', () async {
+    await useFastReconnect();
+    await pending.set(callPasswordSession: '0102ff', confirmationPhoneNumber: '+7 *** ***-**-44', timeout: 1);
+    await initialize(timeout: '1');
+
+    // Отсчёт дошёл до нуля — стрим финальной сверки (2-й) и ещё две попытки.
+    await awaitStream(2);
+    await failLatestStream();
+    await failLatestStream();
+    server(4).addError(GrpcError.unavailable('connectionLost')); // попытки исчерпаны
+
+    final timeoutDeadline = DateTime.now().add(const Duration(seconds: 4));
+    while (cubit.state.result != AuthCallPasswordConfirmationResult.timeout) {
+      if (DateTime.now().isAfter(timeoutDeadline)) fail('timeout state did not arrive: ${cubit.state.result}');
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+
+    expect(cubit.state.tickerSecond, 0);
+    expect(cubit.state.redirectURI, '/auth');
+    expect(pending.session, isNull);
+    // Сдались: новых стримов нет.
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(api.responseStreams, hasLength(4));
+  });
+
+  test('resumed пересоздаёт стрим, даже если тот не сообщил об обрыве', () async {
+    await initialize();
+    await awaitStream(1);
+
+    cubit.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await awaitStream(2);
+
+    // Та же сессия; старый стрим больше не слушается.
+    final request = AuthCallPasswordConfirmation_Request.fromBuffer(api.requests[1].message);
+    expect(request.callPasswordSession, [1, 2, 255]);
+    respond(AuthCallPasswordConfirmation_Response(timer: Int64(5)), index: 1);
+    await Future<void>.delayed(Duration.zero);
+    expect(cubit.state.tickerSecond, isNot(5));
+
+    // Остаток выравнивает первый healthcheck свежего стрима.
+    respond(AuthCallPasswordConfirmation_Response(timer: Int64(30)), index: 2);
+    await Future<void>.delayed(Duration.zero);
+    expect(cubit.state.tickerSecond, 30);
+  });
+
+  test('resumed после терминального исхода стрим не открывает', () async {
+    await pending.set(callPasswordSession: '0102ff', confirmationPhoneNumber: '+7 *** ***-**-44', timeout: 60);
+    await initialize();
+    await awaitStream(1);
+
+    server(1).addError(GrpcError.unknown('not found in redis'));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(cubit.state.result, AuthCallPasswordConfirmationResult.timeout);
+
+    cubit.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+
+    expect(api.responseStreams, hasLength(1));
+    expect(cubit.state.redirectURI, '/auth');
+  });
+
+  test('уход в фон (inactive, paused) стрим не трогает', () async {
+    await initialize();
+    await awaitStream(1);
+
+    cubit.didChangeAppLifecycleState(AppLifecycleState.inactive);
+    cubit.didChangeAppLifecycleState(AppLifecycleState.paused);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+
+    expect(api.responseStreams, hasLength(1));
   });
 
   test('success без двухшаговой проверки завершает вход', () async {
