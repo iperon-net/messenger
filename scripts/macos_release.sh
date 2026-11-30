@@ -49,7 +49,11 @@ APP="build/macos/Build/Products/Release/Iperon.app"
 OUT="build/macos/release"
 DMG="$OUT/Iperon-$BUILD_NAME.dmg"
 ENTITLEMENTS="macos/Runner/Release.entitlements"
-SPARKLE_BIN="macos/Pods/Sparkle/bin"
+# Sparkle пришёл в приложение через SPM (см. Package.resolved в
+# macos/Runner.xcodeproj), а его CLI-утилиты в SPM-пакет не входят — sign_update
+# берём из релизного архива. Пин версии: держать равным версии из Package.resolved.
+SPARKLE_VERSION="2.10.1"
+SPARKLE_DIR="build/sparkle/$SPARKLE_VERSION"
 DOWNLOAD_HOST="https://download.iperon.net"
 MIN_SYSTEM="14.0"
 
@@ -170,8 +174,21 @@ elif [ "${CI:-}" = "true" ]; then
   exit 0
 fi
 echo "==> Sparkle: подпись и appcast"
+if [ ! -x "$SPARKLE_DIR/bin/sign_update" ]; then
+  mkdir -p "$SPARKLE_DIR"
+  archive="$SPARKLE_DIR/Sparkle.tar.xz"
+  curl -fL --retry 3 -o "$archive" \
+    "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz"
+  tar -xJf "$archive" -C "$SPARKLE_DIR"
+  rm "$archive"
+  [ -x "$SPARKLE_DIR/bin/sign_update" ] || {
+    echo "==> sign_update не нашёлся в архиве Sparkle $SPARKLE_VERSION (распаковано в $SPARKLE_DIR):" >&2
+    ls "$SPARKLE_DIR" >&2 || true
+    exit 1
+  }
+fi
 # ${a[@]+…} — пустой массив под set -u в bash 3.2 (системный на macOS).
-SIGNATURE="$("$SPARKLE_BIN/sign_update" ${KEY_ARGS[@]+"${KEY_ARGS[@]}"} -p "$DMG")"
+SIGNATURE="$("$SPARKLE_DIR/bin/sign_update" ${KEY_ARGS[@]+"${KEY_ARGS[@]}"} -p "$DMG")"
 LENGTH="$(stat -f%z "$DMG")"
 DMG_URL="$DOWNLOAD_HOST/macos/$(basename "$DMG")"
 PUB_DATE="$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')"
