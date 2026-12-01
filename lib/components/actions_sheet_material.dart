@@ -30,7 +30,7 @@ Future<T?> showActionsMaterial<T>({required BuildContext context, required Widge
     requestFocus: false,
     transitionDuration: const Duration(milliseconds: 140),
     pageBuilder: (menuContext, _, _) => CustomSingleChildLayout(
-      delegate: _MenuLayout(at),
+      delegate: PointerLayout(at),
       child: _ContextMenu(child: builder(menuContext)),
     ),
     // Как системное меню: быстро проявляется и чуть «вырастает».
@@ -118,11 +118,11 @@ class _ContextMenu extends StatelessWidget {
 }
 
 /// У курсора: вправо-вниз от него, а не влезает — влево / вверх, с отступом от
-/// краёв окна.
-class _MenuLayout extends SingleChildLayoutDelegate {
+/// краёв окна (меню действий и окошко выбора эмодзи-реакции).
+class PointerLayout extends SingleChildLayoutDelegate {
   final Offset at;
 
-  const _MenuLayout(this.at);
+  const PointerLayout(this.at);
 
   static const _margin = 8.0;
   static const _cursorGap = 6.0;
@@ -144,5 +144,5 @@ class _MenuLayout extends SingleChildLayoutDelegate {
   }
 
   @override
-  bool shouldRelayout(_MenuLayout oldDelegate) => oldDelegate.at != at;
+  bool shouldRelayout(PointerLayout oldDelegate) => oldDelegate.at != at;
 }

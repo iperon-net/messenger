@@ -15,9 +15,6 @@ class DesktopEmojiButton extends StatefulWidget {
 
   const DesktopEmojiButton({super.key, required this.controller, required this.input, required this.style, required this.tooltip});
 
-  static const _width = 352.0;
-  static const _height = 380.0;
-
   @override
   State<DesktopEmojiButton> createState() => _DesktopEmojiButtonState();
 }
@@ -71,7 +68,7 @@ class _DesktopEmojiButtonState extends State<DesktopEmojiButton> {
                 // Клики по окошку — «внутри поля»: иначе поле ввода теряет
                 // фокус при каждом выборе эмодзи.
                 child: TextFieldTapRegion(
-                  child: _Popup(input: widget.input, style: widget.style),
+                  child: EmojiPickerPopup(input: widget.input, style: widget.style),
                 ),
               ),
             ),
@@ -91,11 +88,21 @@ class _DesktopEmojiButtonState extends State<DesktopEmojiButton> {
   }
 }
 
-class _Popup extends StatelessWidget {
-  final TextEditingController input;
+/// Окошко с клавиатурой эмодзи (десктоп): для поля ввода — вставляет в [input]
+/// у курсора; без него — выбор одного эмодзи ([onEmojiSelected]: лист реакции
+/// у курсора), [selected] подсвечены как выбранные. [header] — подпись над
+/// клавиатурой.
+class EmojiPickerPopup extends StatelessWidget {
+  final TextEditingController? input;
   final EmojiPanelStyle style;
+  final ValueChanged<String>? onEmojiSelected;
+  final Set<String> selected;
+  final Widget? header;
 
-  const _Popup({required this.input, required this.style});
+  const EmojiPickerPopup({super.key, this.input, required this.style, this.onEmojiSelected, this.selected = const {}, this.header});
+
+  static const width = 352.0;
+  static const height = 380.0;
 
   @override
   Widget build(BuildContext context) {
@@ -121,13 +128,29 @@ class _Popup extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: SizedBox(
-          width: DesktopEmojiButton._width,
-          height: DesktopEmojiButton._height,
-          // Окошко не у низа экрана — отступ «над полоской домой» не нужен.
-          child: MediaQuery.removePadding(
-            context: context,
-            removeBottom: true,
-            child: emojiPickerView(context, input: input, style: style, height: DesktopEmojiButton._height, columns: 8),
+          width: width,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ?header,
+              SizedBox(
+                height: height,
+                // Окошко не у низа экрана — отступ «над полоской домой» не нужен.
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeBottom: true,
+                  child: emojiPickerView(
+                    context,
+                    input: input,
+                    style: style,
+                    height: height,
+                    columns: 8,
+                    onEmojiSelected: onEmojiSelected,
+                    selected: selected,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

@@ -191,14 +191,21 @@ class EmojiPanel extends StatelessWidget {
   Widget _picker(BuildContext context, double height) => emojiPickerView(context, input: input, style: style, height: height);
 }
 
+/// Высота листа выбора эмодзи (реакция, быстрая реакция) без поиска.
+const emojiSheetHeight = 300.0;
+
 /// Сетка эмодзи с группами, поиском и «стереть»; вставляет в [input] у
-/// курсора. [columns] — столбцов (по умолчанию по ширине экрана, не меньше 8).
+/// курсора. Без [input] — только выбор: тап по эмодзи — [onEmojiSelected]
+/// (лист реакции), кнопки «стереть» тогда нет. [selected] — подсвечены, как
+/// выбранные. [columns] — столбцов (по умолчанию по ширине экрана, не меньше 8).
 Widget emojiPickerView(
   BuildContext context, {
-  required TextEditingController input,
+  TextEditingController? input,
   required EmojiPanelStyle style,
   required double height,
   int? columns,
+  ValueChanged<String>? onEmojiSelected,
+  Set<String> selected = const {},
 }) {
   final locale = LocaleSettings.currentLocale.languageCode;
   // Значки групп в полосе — помельче (полоса ниже).
@@ -206,8 +213,9 @@ Widget emojiPickerView(
     data: const IconThemeData(size: 21),
     child: EmojiPicker(
       textEditingController: input,
+      onEmojiSelected: onEmojiSelected == null ? null : (_, emoji) => onEmojiSelected(emoji.emoji),
       // Своя сетка: отклик на нажатие и предпросмотр по удержанию.
-      customWidget: (config, state, showSearchBar) => _PanelEmojiView(config, state, showSearchBar, style: style),
+      customWidget: (config, state, showSearchBar) => _PanelEmojiView(config, state, showSearchBar, style: style, selected: selected),
       onBackspacePressed: () => HapticFeedback.selectionClick(),
       config: Config(
         height: height,
@@ -250,7 +258,8 @@ Widget emojiPickerView(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   SearchButton(config, showSearchView, style.icon),
-                  BackspaceButton(config, state.onBackspacePressed, state.onBackspaceLongPressed, style.icon),
+                  // «Стереть» — только когда есть поле ввода.
+                  if (input != null) BackspaceButton(config, state.onBackspacePressed, state.onBackspaceLongPressed, style.icon),
                 ],
               ),
             ),
@@ -342,7 +351,10 @@ class _PanelSearchViewState extends SearchViewState<_PanelSearchView> {
 class _PanelEmojiView extends EmojiPickerView {
   final EmojiPanelStyle style;
 
-  const _PanelEmojiView(super.config, super.state, super.showSearchBar, {required this.style});
+  /// Выбранные — подсвечены (мои реакции в листе реакции).
+  final Set<String> selected;
+
+  const _PanelEmojiView(super.config, super.state, super.showSearchBar, {required this.style, required this.selected});
 
   @override
   State<_PanelEmojiView> createState() => _PanelEmojiViewState();
@@ -361,8 +373,14 @@ class _PanelEmojiViewState extends State<_PanelEmojiView> with SingleTickerProvi
   @override
   void initState() {
     final target = widget.state.currentCategory ?? widget.config.categoryViewConfig.initCategory;
-    final index = math.max(0, widget.state.categoryEmoji.indexWhere((e) => e.category == target));
-    _tabController = TabController(initialIndex: index, length: widget.state.categoryEmoji.length, vsync: this);
+    final categories = widget.state.categoryEmoji;
+    var index = math.max(0, categories.indexWhere((e) => e.category == target));
+    // «Недавние» пусты (ещё не пользовались) — первая непустая группа, иначе
+    // открывается пустая страница.
+    if (index < categories.length && categories[index].emoji.isEmpty) {
+      index = math.max(0, categories.indexWhere((e) => e.emoji.isNotEmpty));
+    }
+    _tabController = TabController(initialIndex: index, length: categories.length, vsync: this);
     _pageController = PageController(initialPage: index)..addListener(closeSkinToneOverlay);
     _scrollController.addListener(closeSkinToneOverlay);
     widget.state.categoryNavigationNotifier.addListener(_onCategoryNavigation);
@@ -449,6 +467,7 @@ class _PanelEmojiViewState extends State<_PanelEmojiView> with SingleTickerProvi
             emojiSize: emojiSize,
             boxSize: boxSize,
             style: widget.style,
+            selected: widget.selected.contains(emoji.emoji),
             skinToneIndicator: tones ? config.skinToneConfig.indicatorColor : null,
             onSelected: () => _select(category.category, emoji),
             scrolling: _scrolling,
@@ -500,6 +519,9 @@ class _PanelEmojiCell extends StatefulWidget {
   final VoidCallback onSelected;
   final void Function(Offset position)? onSkinTones;
 
+  /// Выбранная (моя реакция) — в кружке, как в полосе реакций меню сообщения.
+  final bool selected;
+
   /// Сетка прокручивается.
   final ValueListenable<bool> scrolling;
 
@@ -513,6 +535,7 @@ class _PanelEmojiCell extends StatefulWidget {
     required this.skinToneIndicator,
     required this.onSelected,
     required this.onSkinTones,
+    this.selected = false,
   });
 
   @override
@@ -635,6 +658,13 @@ class _PanelEmojiCellState extends State<_PanelEmojiCell> with TickerProviderSta
             textScaler: TextScaler.noScaling,
             style: DefaultEmojiTextStyle.copyWith(fontSize: widget.emojiSize, inherit: true),
           );
+    // Выбранная (моя реакция) — в кружке, как в полосе реакций меню сообщения.
+    final Widget glyph = widget.selected
+        ? DecoratedBox(
+            decoration: BoxDecoration(shape: BoxShape.circle, color: widget.style.accent.withValues(alpha: 0.18)),
+            child: Padding(padding: const EdgeInsets.all(4), child: text),
+          )
+        : text;
     final indicator = widget.skinToneIndicator;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -652,10 +682,10 @@ class _PanelEmojiCellState extends State<_PanelEmojiCell> with TickerProviderSta
             child: FittedBox(
               fit: BoxFit.scaleDown,
               child: indicator == null
-                  ? text
+                  ? glyph
                   : DecoratedBox(
                       decoration: TriangleDecoration(color: indicator, size: 8),
-                      child: text,
+                      child: glyph,
                     ),
             ),
           ),
