@@ -256,7 +256,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: build/ios/SourcePackages
-          key: spm-${{ runner.os }}-${{ inputs.flutter_version }}-${{ hashFiles('pubspec.lock') }}
+          key: spm-${{ runner.os }}-${{ inputs.flutter_version }}-${{ hashFiles('pubspec.lock', 'ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
             spm-${{ runner.os }}-${{ inputs.flutter_version }}-
             spm-${{ runner.os }}-
