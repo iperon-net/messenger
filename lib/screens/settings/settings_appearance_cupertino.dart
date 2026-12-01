@@ -7,7 +7,7 @@ import '../../components.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
-import '../../chats/reactions.dart';
+import '../../components/chats/reaction_emoji_picker.dart';
 import '../../cubit.dart';
 import '../../i18n/translations.g.dart';
 import '../../models/constants.dart';
@@ -23,46 +23,37 @@ class SettingsAppearanceCupertino extends StatefulWidget {
 }
 
 class _SettingsAppearanceCupertino extends State<SettingsAppearanceCupertino> {
-  /// «Быстрая реакция»: сетка всех реакций, выбранная — в кружке.
+  /// «Быстрая реакция»: любой эмодзи — лист (план 14-reactions-any-emoji);
+  /// текущая подсвечена.
   Future<void> _pickQuickReaction(BuildContext context, String current) async {
-    final cubit = context.read<CommonCubit>();
-    final primary = CupertinoTheme.of(context).primaryColor;
-    final emoji = await showCupertinoModalPopup<String>(
-      context: context,
-      builder: (popupContext) => CupertinoActionSheet(
-        title: Text(context.t.screenSettingsAppearance.quickReaction),
-        message: Text(context.t.screenSettingsAppearance.quickReactionDescription),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final emoji in allChatReactions)
-                  GestureDetector(
-                    onTap: () => Navigator.of(popupContext).pop(emoji),
-                    child: Container(
-                      width: 46,
-                      height: 46,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: emoji == current ? primary.withValues(alpha: 0.2) : null,
-                        border: emoji == current ? Border.all(color: primary, width: 1.5) : null,
-                      ),
-                      child: Text(emoji, style: const TextStyle(fontSize: 26)),
-                    ),
-                  ),
-              ],
+    final t = context.t.screenSettingsAppearance;
+    final emoji = await showReactionEmojiPicker(
+      context,
+      selected: {current},
+      header: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              t.quickReaction,
+              style: TextStyle(
+                fontSize: AppFontSizes.value,
+                fontWeight: FontWeight.w600,
+                color: CupertinoColors.label.resolveFrom(context),
+              ),
             ),
-          ),
-        ],
-        cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.of(popupContext).pop(), child: Text(context.t.common.cancel)),
+            const SizedBox(height: 4),
+            Text(
+              t.quickReactionDescription,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: AppFontSizes.caption, color: CupertinoColors.secondaryLabel.resolveFrom(context)),
+            ),
+          ],
+        ),
       ),
     );
-    if (emoji != null && emoji != current) await cubit.setQuickReaction(emoji);
+    if (emoji != null && emoji != current && context.mounted) await context.read<CommonCubit>().setQuickReaction(emoji);
   }
 
   /// Цвета миниатюры темы — как у пузырей окна чата (`ChatCupertino.bubbleStyle`):

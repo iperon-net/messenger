@@ -3,13 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../split_layout.dart';
-import '../../chats/reactions.dart';
 import '../../cubit.dart';
 import '../../i18n/translations.g.dart';
 import '../../platform.dart';
 import '../../models/constants.dart';
 import '../../themes.dart';
 import '../../components.dart';
+import '../../components/chats/reaction_emoji_picker.dart';
 import '../chats/chat_material.dart';
 import 'settings_chat_themes_common.dart';
 import 'settings_color_theme_common.dart';
@@ -22,47 +22,28 @@ class SettingsAppearanceMaterial extends StatefulWidget {
 }
 
 class _SettingsAppearanceMaterial extends State<SettingsAppearanceMaterial> {
-  /// «Быстрая реакция»: сетка всех реакций, выбранная — в кружке.
+  /// «Быстрая реакция»: любой эмодзи — лист (план 14-reactions-any-emoji);
+  /// текущая подсвечена.
   Future<void> _pickQuickReaction(BuildContext context, String current) async {
-    final cubit = context.read<CommonCubit>();
-    final scheme = Theme.of(context).colorScheme;
-    final emoji = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(context.t.screenSettingsAppearance.quickReaction, style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 4),
-              Text(context.t.screenSettingsAppearance.quickReactionDescription, style: TextStyle(color: scheme.onSurfaceVariant)),
-              const SizedBox(height: 12),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final emoji in allChatReactions)
-                    InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: () => Navigator.of(sheetContext).pop(emoji),
-                      child: Ink(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(shape: BoxShape.circle, color: emoji == current ? scheme.secondaryContainer : null),
-                        child: Center(child: Text(emoji, style: const TextStyle(fontSize: 26))),
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          ),
+    final t = context.t.screenSettingsAppearance;
+    final theme = Theme.of(context);
+    final emoji = await showReactionEmojiPicker(
+      context,
+      selected: {current},
+      header: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(t.quickReaction, style: theme.textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text(t.quickReactionDescription, style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
+          ],
         ),
       ),
     );
-    if (emoji != null && emoji != current) await cubit.setQuickReaction(emoji);
+    if (emoji != null && emoji != current && context.mounted) await context.read<CommonCubit>().setQuickReaction(emoji);
   }
 
   static final _schemes = <(ColorThemeModel, Brightness), ColorScheme>{};
