@@ -341,6 +341,14 @@ class AuthCallpasswordConfirmationCubit extends Cubit<AuthCallpasswordConfirmati
     _reconnectTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _stop();
+    // Ушли с экрана без терминального исхода — «назад», вход другим способом:
+    // незавершённая сессия больше не нужна. Без этого запись жила бы в device.db
+    // до конца таймаута, и Routers._redirect возвращал бы на «позвоните» уже
+    // после входа через другой способ (docs/plans/12-callpassword-leave-screen.md).
+    // Смерть процесса сюда не попадает — close() не вызывается, восстановление
+    // после рестарта (план 06) работает как раньше. Кубит без сессии запись не
+    // трогает: она не его.
+    if (state.callPasswordSession.isNotEmpty) _clearPending();
     return super.close();
   }
 }
