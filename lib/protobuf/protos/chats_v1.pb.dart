@@ -8863,8 +8863,8 @@ class Chats_CreateGroupResult extends $pb.GeneratedMessage {
 ///
 /// Подэтап 3.4 (право changeInfo): slowMode — только из ChatInfo.slowMode,
 /// newcomerMediaDelay ≥ 0 (≤ 7 суток), membersHidden, reactions — режим и
-/// набор (SOME — 1..allChatReactions, без повторов, только из общего набора;
-/// иначе INVALID_ARGUMENT).
+/// набор (SOME — 1..24 разных, любой одиночный эмодзи; иначе
+/// INVALID_ARGUMENT).
 ///
 /// noForwards (право changeInfo) — защита содержимого группы, без запросов
 /// «разрешить» (они только в личных, Chats.SetNoForwards).
@@ -15699,8 +15699,8 @@ class Messages_PinnedResult extends $pb.GeneratedMessage {
 
 /// Мои реакции на сообщение — весь набор целиком (как sendReaction в
 /// Telegram): пусто — снять все. Порядок — порядок постановки; не больше
-/// трёх разных, только из разрешённых в чате (личный чат — фиксированный
-/// набор). Новые нельзя, если собеседник ограничил, кто может ему писать
+/// трёх разных, каждый — один эмодзи (любой; иначе INVALID_ARGUMENT). Новые
+/// нельзя, если собеседник ограничил, кто может ему писать
 /// (PERMISSION_DENIED «privacyRestricted»); снять свои можно всегда.
 /// Служебные сообщения реакций не принимают. Группа — любой участник (и
 /// READER), только из разрешённых ChatInfo.reactionsMode / reactions (иначе

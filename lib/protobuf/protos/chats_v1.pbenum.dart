@@ -109,10 +109,9 @@ class ChatJoinMode extends $pb.ProtobufEnum {
   const ChatJoinMode._(super.value, super.name);
 }
 
-/// Какие реакции можно ставить в группе (подэтап 3.4): все из общего набора
-/// (allChatReactions клиента = chatAllReactions сервера, общий
-/// all_chat_reactions.json), только выбранные (ChatInfo.reactions) или никаких.
-/// Смена режима не трогает уже поставленные.
+/// Какие реакции можно ставить в группе (подэтап 3.4): любые эмодзи, только
+/// выбранные админом (ChatInfo.reactions, до 24) или никаких. Смена режима не
+/// трогает уже поставленные.
 class ChatReactionsMode extends $pb.ProtobufEnum {
   static const ChatReactionsMode CHAT_REACTIONS_ALL = ChatReactionsMode._(0, _omitEnumNames ? '' : 'CHAT_REACTIONS_ALL');
   static const ChatReactionsMode CHAT_REACTIONS_SOME = ChatReactionsMode._(1, _omitEnumNames ? '' : 'CHAT_REACTIONS_SOME');
