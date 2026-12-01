@@ -639,24 +639,34 @@ class ChatCubit extends Cubit<ChatState> with MessageDust<ChatState> {
   }
 
   /// Реакция: тап по своей — снять, по другой — добавить (до
-  /// [maxReactionsPerUser], сверх — вытесняется самая ранняя наша). На
-  /// служебные (звонок, «закрепил») реакций нет; собеседник ограничил, кто
-  /// может ему писать, — новые нельзя, снять свои можно.
-  Future<void> toggleReaction(models.Message message, String emoji) async {
+  /// [maxReactionsPerUser], сверх — вытесняется самая ранняя наша). Любой
+  /// эмодзи — из полосы или из листа за «+» (reactionAllowed). На служебные
+  /// (звонок, «закрепил») реакций нет; собеседник ограничил, кто может ему
+  /// писать, — новые нельзя, снять свои можно.
+  Future<void> toggleReaction(models.Message snapshot, String emoji) async {
     final chat = state.chat;
-    if (chat == null || message.service || message.phoneCall != null) return;
+    if (chat == null || snapshot.service || snapshot.phoneCall != null) return;
     // Канал без подписки (4.4): реакции — только подписчикам.
     if (chat.type == models.ChatType.channel && !chat.isMember) {
       _failed(const ChatsRequestException(subscribeRequiredError, StatusCode.failedPrecondition));
       return;
     }
+    // Набор отправляется целиком — от актуального сообщения ленты, а не от
+    // снимка на момент открытия меню или листа эмодзи.
+    final message = freshMessage(snapshot);
     final mine = message.myReactions;
     final adds = !mine.contains(emoji);
-    if (adds && (_writeRestricted || _peerBlocked || !availableReactions(chat, message: message).contains(emoji))) return;
+    if (adds && (_writeRestricted || _peerBlocked || !reactionAllowed(chat, emoji, message: message))) return;
     // Поставили — в плашке её эмодзи проиграется анимацией.
     if (adds) ReactionAnimations.mark(message.id, emoji);
     await _source?.setReactions(_chatID, message.id, toggleMyReaction(mine, emoji));
   }
+
+  /// Актуальное [models.Message] ленты с тем же id, что у снимка [message]
+  /// (меню сообщения, лист эмодзи), или сам снимок, если сообщения в ленте уже
+  /// нет. Пока был открыт лист, мои реакции могли измениться (другое
+  /// устройство), а на сервер уходит весь набор целиком.
+  models.Message freshMessage(models.Message message) => state.messages.where((m) => m.id == message.id).firstOrNull ?? message;
 
   // --- просмотры постов канала (подэтап 4.2) ---
 

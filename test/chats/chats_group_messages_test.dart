@@ -10,7 +10,6 @@ import 'package:messenger/auth.dart';
 import 'package:messenger/chats/chats_mapping.dart';
 import 'package:messenger/chats/chats_sync.dart';
 import 'package:messenger/chats/newcomer.dart';
-import 'package:messenger/chats/reactions.dart';
 import 'package:messenger/di.dart';
 import 'package:messenger/logger.dart';
 import 'package:messenger/models.dart' as models;
@@ -19,22 +18,17 @@ import 'package:messenger/protobuf/protos/v1.pb.dart' show MessageType;
 import 'package:messenger/repositories/repositories.dart';
 import 'package:sqlite_async/sqlite_async.dart';
 
-// Сообщения в группе (подэтап 3.4): общие таблицы с сервером
-// (all_chat_reactions.json, newcomer_link_cases.json — байт-в-байт в
-// iperon/internal/services/testdata/), маппинг реакций группы (счётчики +
-// кто изменил), опросов (скрытый верный ответ, свой выбор), медленный режим,
-// кэш упоминаний / итогов опроса (миграция 38) и ветки ChatsSync.
+// Сообщения в группе (подэтап 3.4): общая с сервером таблица
+// (newcomer_link_cases.json — байт-в-байт в iperon/internal/services/testdata/),
+// маппинг реакций группы (счётчики + кто изменил), опросов (скрытый верный
+// ответ, свой выбор), медленный режим, кэш упоминаний / итогов опроса
+// (миграция 38) и ветки ChatsSync.
 void main() {
   final me = List<int>.filled(12, 1);
   final peer = List<int>.filled(12, 2);
   final groupChat = List<int>.filled(12, 9);
 
   group('общие таблицы', () {
-    test('«Все реакции» группы — как на сервере', () {
-      final shared = (jsonDecode(File('test/chats/fixtures/all_chat_reactions.json').readAsStringSync()) as List).cast<String>();
-      expect(allChatReactions, shared);
-    });
-
     test('«новички»: текст без ссылок — как на сервере', () {
       final cases = (jsonDecode(File('test/chats/fixtures/newcomer_link_cases.json').readAsStringSync()) as List)
           .cast<Map<String, dynamic>>();

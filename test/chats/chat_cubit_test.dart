@@ -83,4 +83,23 @@ void main() {
     expect(cubit.state.searching, isFalse);
     expect(cubit.state.searchResults, isEmpty);
   });
+
+  test('реакция переключается на актуальном сообщении, а не на снимке', () async {
+    final cubit = await openChat();
+    // Снимок на момент открытия меню / листа эмодзи: моих реакций ещё нет.
+    final snapshot = cubit.state.messages.firstWhere((message) => !message.service && message.phoneCall == null);
+    bool chosen(String emoji) => cubit.state.messages.any((message) => message.id == snapshot.id && message.myReactions.contains(emoji));
+    // Демо обновляет ленту сразу — подписываемся до действия.
+    Future<void> until(bool Function() done) => cubit.stream.firstWhere((_) => done()).timeout(const Duration(seconds: 5));
+
+    final set = until(() => chosen('🐳'));
+    await cubit.toggleReaction(snapshot, '🐳');
+    await set;
+
+    // Тот же снимок (реакций «нет»), тот же эмодзи: по снимку — поставить,
+    // по актуальному сообщению — снять.
+    final removed = until(() => !chosen('🐳'));
+    await cubit.toggleReaction(snapshot, '🐳');
+    await removed;
+  });
 }

@@ -77,8 +77,9 @@ class MessageCall with MessageCallMappable {
 }
 
 /// Какие реакции разрешены в группе/канале (настраивает админ, см.
-/// docs/plans/chats-groups-channels.md, «Реакции»). В личных чатах — всегда
-/// фиксированный набор.
+/// docs/plans/chats-groups-channels.md, «Реакции»): любые эмодзи, только
+/// выбранные админом или никаких. В личных чатах — любой эмодзи (полоса
+/// быстрых реакций в меню сообщения — фиксированная).
 @MappableEnum()
 enum ChatReactionsMode { all, some, none }
 
