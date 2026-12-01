@@ -1618,6 +1618,9 @@ class Translations$screenChat$en {
 	/// en: 'Retry'
 	String get reactionsListRetry => 'Retry';
 
+	/// en: 'More reactions'
+	String get reactionMore => 'More reactions';
+
 	/// en: 'Read'
 	String get read => 'Read';
 
@@ -2942,6 +2945,12 @@ class Translations$screenChatInfo$en {
 
 	/// en: 'Available reactions'
 	String get reactionsPick => 'Available reactions';
+
+	/// en: 'Add'
+	String get reactionsPickAdd => 'Add';
+
+	/// en: 'Up to {n} reactions can be allowed'
+	String reactionsPickLimit({required Object n}) => 'Up to ${n} reactions can be allowed';
 
 	/// en: 'Maximum reactions per post'
 	String get maxReactions => 'Maximum reactions per post';
@@ -6133,6 +6142,7 @@ extension on Translations {
 			'screenChat.reactionsListOffline' => 'No connection — the list didn\'t load.',
 			'screenChat.reactionsListFailed' => 'Couldn\'t load the list.',
 			'screenChat.reactionsListRetry' => 'Retry',
+			'screenChat.reactionMore' => 'More reactions',
 			'screenChat.read' => 'Read',
 			'screenChat.readAt' => ({required Object date}) => 'Read ${date}',
 			'screenChat.readBy' => ({required Object count}) => 'Seen by ${count}',
@@ -6182,9 +6192,9 @@ extension on Translations {
 			'screenChat.unmute' => 'Unmute',
 			'screenChat.photo' => _root.screenChats.photo,
 			'screenChat.video' => _root.screenChats.video,
-			'screenChat.file' => _root.screenChats.file,
 			_ => null,
 		} ?? switch (path) {
+			'screenChat.file' => _root.screenChats.file,
 			'screenChat.voice' => _root.screenChats.voice,
 			'screenChat.selected' => ({required Object n}) => 'Selected: ${n}',
 			'screenChat.search' => 'Search',
@@ -6568,6 +6578,8 @@ extension on Translations {
 			'screenChatInfo.reactionsNoneShort' => 'Off',
 			'screenChatInfo.reactionsFooter' => 'Which reactions members can add to messages. Existing reactions stay.',
 			'screenChatInfo.reactionsPick' => 'Available reactions',
+			'screenChatInfo.reactionsPickAdd' => 'Add',
+			'screenChatInfo.reactionsPickLimit' => ({required Object n}) => 'Up to ${n} reactions can be allowed',
 			'screenChatInfo.maxReactions' => 'Maximum reactions per post',
 			'screenChatInfo.maxReactionsFooter' => 'How many different reactions a post can have, including already published posts. Once the limit is reached, only reactions already on the post can be added.',
 			'screenChatInfo.slowMode' => 'Slow mode',
@@ -6694,11 +6706,11 @@ extension on Translations {
 			'sessionsPrivacyAndSecurity.aboutMePreviewHidden' => 'About me is hidden',
 			'sessionsPrivacyAndSecurity.aboutMePreviewSample' => 'I love mountains and good coffee ☕',
 			'sessionsPrivacyAndSecurity.whoCanSeeAboutMe' => 'Who can see my About me',
+			_ => null,
+		} ?? switch (path) {
 			'sessionsPrivacyAndSecurity.lastSeen' => 'Last seen',
 			'sessionsPrivacyAndSecurity.whoCanSeeLastSeen' => 'Who can see my last seen',
 			'sessionsPrivacyAndSecurity.lastSeenPreviewAll' => 'How everyone sees you',
-			_ => null,
-		} ?? switch (path) {
 			'sessionsPrivacyAndSecurity.lastSeenPreviewContacts' => 'How your contacts see you',
 			'sessionsPrivacyAndSecurity.lastSeenPreviewOthers' => 'How everyone else sees you',
 			'sessionsPrivacyAndSecurity.lastSeenReciprocityNote' => 'If you choose Nobody, you won\'t see others\' last seen or online status either.',
@@ -7208,11 +7220,11 @@ extension on Translations {
 			'systemNotice.methodPasskey' => 'passkey',
 			'systemNotice.methodYandex' => 'Yandex ID',
 			'systemNotice.methodVk' => 'VK ID',
+			_ => null,
+		} ?? switch (path) {
 			'systemNotice.notMeHint' => 'If this wasn\'t you, tap “Not me” to end that session, and turn on a cloud password.',
 			'systemNotice.cloudPasswordSetTitle' => 'Cloud password enabled',
 			'systemNotice.cloudPasswordSet' => 'A cloud password is now required to log in to your account on a new device.',
-			_ => null,
-		} ?? switch (path) {
 			'systemNotice.cloudPasswordChangedTitle' => 'Cloud password changed',
 			'systemNotice.cloudPasswordChanged' => 'The cloud password of your account has been changed.',
 			'systemNotice.cloudPasswordDisabledTitle' => 'Cloud password disabled',

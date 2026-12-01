@@ -707,6 +707,7 @@ class _Translations$screenChat$ru extends Translations$screenChat$en {
 	@override String get reactionsListOffline => 'Нет соединения — список не загрузился.';
 	@override String get reactionsListFailed => 'Не удалось загрузить список.';
 	@override String get reactionsListRetry => 'Повторить';
+	@override String get reactionMore => 'Ещё реакции';
 	@override String get read => 'Прочитано';
 	@override String readAt({required Object date}) => 'Прочитано ${date}';
 	@override String readBy({required Object count}) => 'Прочитали: ${count}';
@@ -1211,6 +1212,8 @@ class _Translations$screenChatInfo$ru extends Translations$screenChatInfo$en {
 	@override String get reactionsNoneShort => 'Выкл.';
 	@override String get reactionsFooter => 'Какие реакции участники могут ставить на сообщения. Уже поставленные реакции останутся.';
 	@override String get reactionsPick => 'Разрешённые реакции';
+	@override String get reactionsPickAdd => 'Добавить';
+	@override String reactionsPickLimit({required Object n}) => 'Можно разрешить не больше ${n} реакций';
 	@override String get maxReactions => 'Максимум реакций под постом';
 	@override String get maxReactionsFooter => 'Сколько разных реакций может быть под одним постом, в том числе под уже опубликованными. Когда лимит набран, можно ставить только те реакции, что уже есть под постом.';
 	@override String get slowMode => 'Медленный режим';
@@ -2891,6 +2894,7 @@ extension on TranslationsRu {
 			'screenChat.reactionsListOffline' => 'Нет соединения — список не загрузился.',
 			'screenChat.reactionsListFailed' => 'Не удалось загрузить список.',
 			'screenChat.reactionsListRetry' => 'Повторить',
+			'screenChat.reactionMore' => 'Ещё реакции',
 			'screenChat.read' => 'Прочитано',
 			'screenChat.readAt' => ({required Object date}) => 'Прочитано ${date}',
 			'screenChat.readBy' => ({required Object count}) => 'Прочитали: ${count}',
@@ -2940,9 +2944,9 @@ extension on TranslationsRu {
 			'screenChat.unmute' => 'Включить звук',
 			'screenChat.photo' => _root.screenChats.photo,
 			'screenChat.video' => _root.screenChats.video,
-			'screenChat.file' => _root.screenChats.file,
 			_ => null,
 		} ?? switch (path) {
+			'screenChat.file' => _root.screenChats.file,
 			'screenChat.voice' => _root.screenChats.voice,
 			'screenChat.selected' => ({required Object n}) => 'Выбрано: ${n}',
 			'screenChat.search' => 'Поиск',
@@ -3326,6 +3330,8 @@ extension on TranslationsRu {
 			'screenChatInfo.reactionsNoneShort' => 'Выкл.',
 			'screenChatInfo.reactionsFooter' => 'Какие реакции участники могут ставить на сообщения. Уже поставленные реакции останутся.',
 			'screenChatInfo.reactionsPick' => 'Разрешённые реакции',
+			'screenChatInfo.reactionsPickAdd' => 'Добавить',
+			'screenChatInfo.reactionsPickLimit' => ({required Object n}) => 'Можно разрешить не больше ${n} реакций',
 			'screenChatInfo.maxReactions' => 'Максимум реакций под постом',
 			'screenChatInfo.maxReactionsFooter' => 'Сколько разных реакций может быть под одним постом, в том числе под уже опубликованными. Когда лимит набран, можно ставить только те реакции, что уже есть под постом.',
 			'screenChatInfo.slowMode' => 'Медленный режим',
@@ -3452,11 +3458,11 @@ extension on TranslationsRu {
 			'sessionsPrivacyAndSecurity.aboutMePreviewHidden' => '«О себе» не видно',
 			'sessionsPrivacyAndSecurity.aboutMePreviewSample' => 'Люблю горы и хороший кофе ☕',
 			'sessionsPrivacyAndSecurity.whoCanSeeAboutMe' => 'Кто может видеть моё «О себе»',
+			_ => null,
+		} ?? switch (path) {
 			'sessionsPrivacyAndSecurity.lastSeen' => 'Время захода',
 			'sessionsPrivacyAndSecurity.whoCanSeeLastSeen' => 'Кто может видеть время моего захода',
 			'sessionsPrivacyAndSecurity.lastSeenPreviewAll' => 'Так вас видят все',
-			_ => null,
-		} ?? switch (path) {
 			'sessionsPrivacyAndSecurity.lastSeenPreviewContacts' => 'Так вас видят контакты',
 			'sessionsPrivacyAndSecurity.lastSeenPreviewOthers' => 'Так вас видят остальные',
 			'sessionsPrivacyAndSecurity.lastSeenReciprocityNote' => 'Если выбрано «Никто», вы тоже не будете видеть время захода и статус других.',
@@ -3966,11 +3972,11 @@ extension on TranslationsRu {
 			'systemNotice.methodPasskey' => 'ключ доступа',
 			'systemNotice.methodYandex' => 'Яндекс ID',
 			'systemNotice.methodVk' => 'VK ID',
+			_ => null,
+		} ?? switch (path) {
 			'systemNotice.notMeHint' => 'Если это были не вы, нажмите «Это не я», чтобы завершить сеанс, и включите облачный пароль.',
 			'systemNotice.cloudPasswordSetTitle' => 'Облачный пароль включён',
 			'systemNotice.cloudPasswordSet' => 'Теперь для входа в аккаунт на новом устройстве нужен облачный пароль.',
-			_ => null,
-		} ?? switch (path) {
 			'systemNotice.cloudPasswordChangedTitle' => 'Облачный пароль изменён',
 			'systemNotice.cloudPasswordChanged' => 'Облачный пароль вашего аккаунта изменён.',
 			'systemNotice.cloudPasswordDisabledTitle' => 'Облачный пароль выключен',

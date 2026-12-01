@@ -14,6 +14,7 @@ import '../../chats/media_files.dart';
 import '../../chats/message_quote.dart';
 import '../../components/chats/desktop_emoji_button.dart';
 import '../../components/chats/emoji_panel.dart';
+import '../../components/chats/reaction_emoji_picker.dart';
 import '../../chats/reactions.dart';
 import '../../chats/read_receipts.dart';
 import '../../chats/voice_player.dart';
@@ -977,6 +978,8 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
     final error = Theme.of(context).colorScheme.error;
     final features = _cubit.features;
     final reactions = features.reactions ? availableReactions(chat, message: message) : const <String>[];
+    // Любая реакция — «+» (лист эмодзи), кроме поста канала с набранным лимитом.
+    final more = features.reactions && canPickMore(chat, message: message);
     // Сверху — текст сообщения, его можно выделить: «Копировать | Цитировать»
     // (ответ на фрагмент, как в Telegram).
     // Защита содержимого — ни выделения текста, ни копирования, сохранения и пересылки.
@@ -1013,6 +1016,8 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
                   selected: message.myReactions,
                   selectedBackground: Theme.of(sheetContext).colorScheme.secondaryContainer,
                   onSelected: (emoji) => Navigator.of(sheetContext).pop('react:$emoji'),
+                  onMore: more ? () => Navigator.of(sheetContext).pop('more') : null,
+                  moreLabel: t.reactionMore,
                 ),
                 const Divider(),
               ],
@@ -1202,6 +1207,8 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
         await showMessageReaders(context, readers);
       case 'reactions':
         await showReactionsList(context, _cubit, message);
+      case 'more':
+        await _pickReaction(message);
       case 'select':
         _cubit.startSelection(message);
       case 'report':
@@ -1213,6 +1220,13 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
           await deleteWithDust(context, _cubit, [message.id], _keyFor, () => _cubit.delete(message, forEveryone: forEveryone));
         }
     }
+  }
+
+  /// Любая реакция: «+» в меню сообщения → лист эмодзи (мои подсвечены); тап —
+  /// поставить / снять, лист закрывается.
+  Future<void> _pickReaction(models.Message message) async {
+    final emoji = await showReactionEmojiPicker(context, selected: {...message.myReactions});
+    if (emoji != null && context.mounted) await _cubit.toggleReaction(message, emoji);
   }
 }
 

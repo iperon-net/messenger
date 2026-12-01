@@ -11,6 +11,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../../split_layout.dart';
 import '../../chats/edit_media.dart';
 import '../../components/chats/emoji_panel.dart';
+import '../../components/chats/reaction_emoji_picker.dart';
 import '../../chats/reactions.dart';
 import '../../chats/read_receipts.dart';
 import '../../chats/voice_player.dart';
@@ -894,12 +895,21 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
     );
   }
 
+  /// Любая реакция: «+» в меню сообщения → лист эмодзи (мои подсвечены); тап —
+  /// поставить / снять, лист закрывается.
+  Future<void> _pickReaction(models.Message message) async {
+    final emoji = await showReactionEmojiPicker(context, selected: {...message.myReactions});
+    if (emoji != null && mounted) await _cubit.toggleReaction(message, emoji);
+  }
+
   List<Widget> _menuActions(BuildContext context, models.Chat chat, models.Message message, ScopeAsk ask) {
     final t = context.t.screenChat;
     final canWrite = chat.canPost && !_cubit.state.commentsBlocked;
     final commentsClosed = _cubit.state.commentsClosedIDs.contains(message.id);
     final features = _cubit.features;
     final reactions = features.reactions ? availableReactions(chat, message: message) : const <String>[];
+    // Любая реакция — «+» (лист эмодзи), кроме поста канала с набранным лимитом.
+    final more = features.reactions && canPickMore(chat, message: message);
 
     // Меню — маршрут корневого навигатора: сначала закрываем его, потом
     // действие (иначе превью «мигнёт» уже изменённым пузырём).
@@ -942,6 +952,13 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
             close();
             _cubit.toggleReaction(message, emoji);
           },
+          onMore: more
+              ? () {
+                  close();
+                  _pickReaction(message);
+                }
+              : null,
+          moreLabel: t.reactionMore,
         ),
       // Кто / когда прочитал (как в Telegram): в группе — тап открывает список.
       if (readReceiptsApply(chat, message))

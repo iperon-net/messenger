@@ -2047,7 +2047,9 @@ class _ReactionChip extends StatelessWidget {
   }
 }
 
-/// Полоса реакций в меню сообщения (long-press): тап — поставить/снять.
+/// Полоса реакций в меню сообщения (long-press): тап — поставить/снять. С
+/// [onMore] — «+» у правого края (закреплён: полоса прокручивается, «+» всегда
+/// виден) открывает лист любого эмодзи (план 14-reactions-any-emoji).
 class ReactionPicker extends StatelessWidget {
   final List<String> emojis;
 
@@ -2056,19 +2058,29 @@ class ReactionPicker extends StatelessWidget {
   final Color selectedBackground;
   final ValueChanged<String> onSelected;
 
+  /// «+»: лист эмодзи. Нет — только полоса.
+  final VoidCallback? onMore;
+
+  /// Подпись «+» для скринридера.
+  final String? moreLabel;
+
   const ReactionPicker({
     super.key,
     required this.emojis,
     this.selected = const [],
     required this.selectedBackground,
     required this.onSelected,
+    this.onMore,
+    this.moreLabel,
   });
+
+  static double get _size => AppPlatform.isDesktop ? 34 : 44;
 
   @override
   Widget build(BuildContext context) {
     // SingleChildScrollView, а не ListView: в меню iOS полоса стоит внутри
     // IntrinsicHeight, а вьюпорт ListView интринсики не поддерживает.
-    return SingleChildScrollView(
+    final strip = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       child: Row(
@@ -2081,8 +2093,8 @@ class ReactionPicker extends StatelessWidget {
               },
               child: Container(
                 // Десктоп: полоса в компактном меню у курсора.
-                width: AppPlatform.isDesktop ? 34 : 44,
-                height: AppPlatform.isDesktop ? 34 : 44,
+                width: _size,
+                height: _size,
                 margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(color: selected.contains(emoji) ? selectedBackground : null, shape: BoxShape.circle),
@@ -2091,6 +2103,35 @@ class ReactionPicker extends StatelessWidget {
             ),
         ],
       ),
+    );
+    final more = onMore;
+    if (more == null) return strip;
+    return Row(
+      children: [
+        Expanded(child: strip),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(2, 2, 8, 2),
+          child: Semantics(
+            button: true,
+            label: moreLabel,
+            excludeSemantics: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                HapticFeedback.selectionClick();
+                more();
+              },
+              child: Container(
+                width: _size,
+                height: _size,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: selectedBackground, shape: BoxShape.circle),
+                child: Icon(mi.Icons.add, size: AppPlatform.isDesktop ? 18 : 22),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
