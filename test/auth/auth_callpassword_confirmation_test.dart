@@ -413,6 +413,30 @@ void main() {
     }
   }
 
+  // Уход с экрана подтверждения (docs/plans/12-callpassword-leave-screen.md):
+  // «назад» закрывает кубит без терминального исхода — запись незавершённой
+  // сессии должна уйти вместе с экраном.
+  test('уход с экрана подтверждения («назад») чистит незавершённую сессию', () async {
+    await pending.set(callPasswordSession: '0102ff', confirmationPhoneNumber: '+7 *** ***-**-44', timeout: 60);
+    await initialize();
+    await awaitStream(1);
+
+    await cubit.close();
+    cubit = AuthCallpasswordConfirmationCubit();
+
+    expect(cubit.state.result, AuthCallPasswordConfirmationResult.waiting);
+    expect(pending.session, isNull);
+  });
+
+  test('закрытие кубита без сессии чужую запись не трогает', () async {
+    await pending.set(callPasswordSession: '0102ff', confirmationPhoneNumber: '+7 *** ***-**-44', timeout: 60);
+
+    await cubit.close();
+    cubit = AuthCallpasswordConfirmationCubit();
+
+    expect(pending.session, isNotNull);
+  });
+
   test('success без двухшаговой проверки завершает вход', () async {
     enqueueLoginResponses();
     await pending.set(callPasswordSession: '0102ff', confirmationPhoneNumber: '+7 *** ***-**-44', timeout: 60);
