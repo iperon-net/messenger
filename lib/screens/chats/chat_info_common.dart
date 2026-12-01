@@ -13,6 +13,8 @@ import '../../chats/group_rights.dart';
 import '../../chats/message_formatting.dart';
 import '../../chats/reactions.dart';
 import '../../components.dart';
+import '../../components/chats/reaction_emoji_picker.dart';
+import '../../cubit.dart';
 import '../../di.dart';
 import '../../i18n/translations.g.dart';
 import '../../models.dart' as models;
@@ -790,14 +792,17 @@ String reactionsSummary(Translations t, models.Chat chat) => switch (chat.reacti
   models.ChatReactionsMode.some => chat.reactions.isEmpty ? t.screenChatInfo.reactionsNoneShort : '${chat.reactions.length}',
 };
 
-/// Сетка всех реакций с отметкой выбранных (настройка «Некоторые»):
-/// выбранные — в кружке, остальные — бледнее.
-class ReactionsGrid extends StatelessWidget {
+/// Разрешённые реакции режима «Некоторые» (план 14-reactions-any-emoji):
+/// выбранные — плашки в порядке добавления (тап — убрать), за ними «Добавить» —
+/// лист любого эмодзи ([onAdd]; нет — лимит набран).
+class ReactionsChips extends StatelessWidget {
   final List<String> selected;
   final Color highlight;
-  final ValueChanged<String> onToggle;
+  final ValueChanged<String> onRemove;
+  final VoidCallback? onAdd;
+  final String? addLabel;
 
-  const ReactionsGrid({super.key, required this.selected, required this.highlight, required this.onToggle});
+  const ReactionsChips({super.key, required this.selected, required this.highlight, required this.onRemove, this.onAdd, this.addLabel});
 
   @override
   Widget build(BuildContext context) {
@@ -806,28 +811,63 @@ class ReactionsGrid extends StatelessWidget {
       spacing: 6,
       runSpacing: 6,
       children: [
-        for (final emoji in allChatReactions)
-          GestureDetector(
-            onTap: () => onToggle(emoji),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
-              width: 46,
-              height: 46,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: selected.contains(emoji) ? highlight.withValues(alpha: 0.18) : null,
-                border: Border.all(color: selected.contains(emoji) ? highlight : const Color(0x00000000), width: 1.5),
-              ),
-              child: Opacity(
-                opacity: selected.contains(emoji) ? 1 : 0.35,
+        for (final emoji in selected)
+          Semantics(
+            button: true,
+            child: GestureDetector(
+              onTap: () => onRemove(emoji),
+              child: Container(
+                width: 46,
+                height: 46,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: highlight.withValues(alpha: 0.18),
+                  border: Border.all(color: highlight, width: 1.5),
+                ),
                 child: Text(emoji, style: const TextStyle(fontSize: 26)),
+              ),
+            ),
+          ),
+        if (onAdd case final onAdd?)
+          Semantics(
+            button: true,
+            label: addLabel,
+            child: GestureDetector(
+              onTap: onAdd,
+              child: Container(
+                width: 46,
+                height: 46,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: highlight, width: 1.5),
+                ),
+                child: FaIcon(FontAwesomeIcons.plus, size: 18, color: highlight),
               ),
             ),
           ),
       ],
     );
   }
+}
+
+/// «Некоторые»: реакция [emoji] после тапа (плашка или лист) — на сервер:
+/// выбранная снимается, новая идёт в конец набора.
+Future<void> setSomeReaction(ChatCubit cubit, List<String> selected, String emoji) =>
+    cubit.setChatReactions(models.ChatReactionsMode.some, toggleSomeReaction(selected, emoji));
+
+/// «Некоторые»: любая реакция — лист эмодзи (выбранные подсвечены); тап по
+/// эмодзи ставит / снимает её.
+Future<void> pickSomeReaction(BuildContext context, ChatCubit cubit, List<String> selected) async {
+  final emoji = await showReactionEmojiPicker(context, selected: {...selected});
+  if (emoji == null || !context.mounted) return;
+  // Пока лист был открыт, набор мог измениться (другой админ, моё другое
+  // устройство): отправляется весь список — переключаем в актуальном, а не в
+  // снимке на момент открытия; режим уже не «Некоторые» — снимок.
+  final chat = cubit.state.chat;
+  final current = chat != null && chat.reactionsMode == models.ChatReactionsMode.some ? chat.reactions : selected;
+  await setSomeReaction(cubit, current, emoji);
 }
 
 /// Интервал медленного режима: «Выкл.» / «30 с» / «5 мин» / «1 ч».

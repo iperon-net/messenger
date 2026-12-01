@@ -831,6 +831,7 @@ class ChatReactionsSettingsMaterial extends StatelessWidget {
         final cubit = context.read<ChatCubit>();
         final mode = chat?.reactionsMode ?? models.ChatReactionsMode.all;
         final selected = chat?.reactions ?? const <String>[];
+        final atLimit = selected.length >= maxSomeReactions;
         void setMode(models.ChatReactionsMode? value) {
           if (value == null) return;
           // «Некоторые» впервые — начинаем с набора личных чатов.
@@ -875,24 +876,24 @@ class ChatReactionsSettingsMaterial extends StatelessWidget {
                   color: card,
                   child: Padding(
                     padding: const EdgeInsets.all(12),
-                    child: ReactionsGrid(
+                    child: ReactionsChips(
                       selected: selected,
                       highlight: scheme.primary,
-                      onToggle: (emoji) => cubit.setChatReactions(
-                        models.ChatReactionsMode.some,
-                        selected.contains(emoji)
-                            ? [
-                                for (final e in selected)
-                                  if (e != emoji) e,
-                              ]
-                            : [
-                                for (final e in allChatReactions)
-                                  if (selected.contains(e) || e == emoji) e,
-                              ],
-                      ),
+                      addLabel: t.reactionsPickAdd,
+                      onRemove: (emoji) => setSomeReaction(cubit, selected, emoji),
+                      onAdd: atLimit ? null : () => pickSomeReaction(context, cubit, selected),
                     ),
                   ),
                 ),
+                // Лимит набран — вместо «Добавить» подпись о нём.
+                if (atLimit)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+                    child: Text(
+                      t.reactionsPickLimit(n: maxSomeReactions),
+                      style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+                    ),
+                  ),
               ],
               if (chat?.type == models.ChatType.channel && mode != models.ChatReactionsMode.none) ...[
                 Padding(

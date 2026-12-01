@@ -937,6 +937,7 @@ class ChatReactionsSettingsCupertino extends StatelessWidget {
         final cubit = context.read<ChatCubit>();
         final mode = chat?.reactionsMode ?? models.ChatReactionsMode.all;
         final selected = chat?.reactions ?? const <String>[];
+        final atLimit = selected.length >= maxSomeReactions;
         void setMode(models.ChatReactionsMode value) {
           HapticFeedback.selectionClick();
           // «Некоторые» впервые — начинаем с набора личных чатов.
@@ -976,32 +977,25 @@ class ChatReactionsSettingsCupertino extends StatelessWidget {
                   CupertinoListSection.insetGrouped(
                     backgroundColor: background,
                     decoration: BoxDecoration(color: card, borderRadius: const BorderRadius.all(Radius.circular(10))),
-                    // Заголовок — как у секций настроек (по умолчанию 20 bold).
+                    // Заголовок — как у секций настроек (по умолчанию 20 bold);
+                    // лимит набран — вместо «Добавить» подпись о нём.
                     header: createHeaderCupertino(t.reactionsPick),
+                    footer: atLimit ? createNoteCupertino(t.reactionsPickLimit(n: maxSomeReactions)) : null,
                     children: [
                       // Во всю ширину секции — как блок выше (иначе карточка
                       // ужимается по сетке эмодзи).
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.all(12),
-                        child: ReactionsGrid(
+                        child: ReactionsChips(
                           selected: selected,
                           highlight: primary,
-                          onToggle: (emoji) {
+                          addLabel: t.reactionsPickAdd,
+                          onRemove: (emoji) {
                             HapticFeedback.selectionClick();
-                            cubit.setChatReactions(
-                              models.ChatReactionsMode.some,
-                              selected.contains(emoji)
-                                  ? [
-                                      for (final e in selected)
-                                        if (e != emoji) e,
-                                    ]
-                                  : [
-                                      for (final e in allChatReactions)
-                                        if (selected.contains(e) || e == emoji) e,
-                                    ],
-                            );
+                            setSomeReaction(cubit, selected, emoji);
                           },
+                          onAdd: atLimit ? null : () => pickSomeReaction(context, cubit, selected),
                         ),
                       ),
                     ],
