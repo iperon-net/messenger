@@ -16,7 +16,9 @@ import 'settings_tickets_cupertino.dart';
 
 /// «Новое обращение» (iOS, план 15): тип, тема, описание, вложения, чекбокс
 /// журнала; отправка — галочка в навбаре. При отказе (нет сети, лимит, ошибка
-/// загрузки) форма остаётся заполненной.
+/// загрузки) форма остаётся заполненной. Поля — как в редактировании моего
+/// профиля: подпись поля — placeholder, длинное поле — отдельной секцией с
+/// заголовком и счётчиком.
 class SettingsTicketCreateCupertino extends StatefulWidget {
   const SettingsTicketCreateCupertino({super.key});
 
@@ -28,6 +30,9 @@ class _SettingsTicketCreateCupertinoState extends State<SettingsTicketCreateCupe
   final _formKey = GlobalKey<FormState>();
   final _subject = TextEditingController();
   final _description = TextEditingController();
+
+  /// Знаков в описании — для счётчика в подвале секции, как у «О себе» в профиле.
+  int _descriptionLength = 0;
 
   @override
   void dispose() {
@@ -58,6 +63,10 @@ class _SettingsTicketCreateCupertinoState extends State<SettingsTicketCreateCupe
   Widget build(BuildContext context) {
     final t = context.t.screenTickets.create;
     final e = context.t.screenTickets.error;
+    final background = ThemesCupertino.groupedBackground.resolveFrom(context);
+    // Карточки формы — как в редактировании профиля: радиус 18.
+    final card = ThemesCupertino.groupedCard.resolveFrom(context);
+    BoxDecoration decoration() => BoxDecoration(color: card, borderRadius: const BorderRadius.all(Radius.circular(18)));
     return BlocConsumer<TicketCreateCubit, TicketCreateState>(
       listenWhen: (previous, current) =>
           current.errorNotice > previous.errorNotice || (current.createdID != null && previous.createdID == null),
@@ -91,41 +100,42 @@ class _SettingsTicketCreateCupertinoState extends State<SettingsTicketCreateCupe
               child: ListView(
                 children: [
                   if (state.sending) _progress(context, state.progress),
+                  const SizedBox(height: 20),
                   // Тип.
                   CupertinoFormSection.insetGrouped(
-                    backgroundColor: ThemesCupertino.groupedBackground,
-                    decoration: BoxDecoration(
-                      color: ThemesCupertino.groupedCard.resolveFrom(context),
-                      borderRadius: const BorderRadius.all(Radius.circular(10)),
-                    ),
+                    clipBehavior: Clip.antiAlias,
+                    backgroundColor: background,
+                    decoration: decoration(),
                     children: [
-                      // Пока отправляется — форма заблокирована: ушло то, что
-                      // было на момент отправки.
-                      IgnorePointer(
-                        ignoring: state.sending,
-                        child: CupertinoSlidingSegmentedControl<Ticket_Category>(
-                          groupValue: state.category,
-                          onValueChanged: (category) {
-                            if (category != null) context.read<TicketCreateCubit>().setCategory(category);
-                          },
-                          children: {
-                            for (final category in const [
-                              Ticket_Category.CATEGORY_BUG,
-                              Ticket_Category.CATEGORY_FEATURE,
-                              Ticket_Category.CATEGORY_QUESTION,
-                            ])
-                              category: Text(ticketCategoryText(context.t, category)),
-                          },
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        // Пока отправляется — форма заблокирована: ушло то, что
+                        // было на момент отправки.
+                        child: IgnorePointer(
+                          ignoring: state.sending,
+                          child: CupertinoSlidingSegmentedControl<Ticket_Category>(
+                            groupValue: state.category,
+                            onValueChanged: (category) {
+                              if (category != null) context.read<TicketCreateCubit>().setCategory(category);
+                            },
+                            children: {
+                              for (final category in const [
+                                Ticket_Category.CATEGORY_BUG,
+                                Ticket_Category.CATEGORY_FEATURE,
+                                Ticket_Category.CATEGORY_QUESTION,
+                              ])
+                                category: Text(ticketCategoryText(context.t, category)),
+                            },
+                          ),
                         ),
                       ),
                     ],
                   ),
+                  // Тема — как имя в профиле: подпись поля — placeholder.
                   CupertinoFormSection.insetGrouped(
-                    backgroundColor: ThemesCupertino.groupedBackground,
-                    decoration: BoxDecoration(
-                      color: ThemesCupertino.groupedCard.resolveFrom(context),
-                      borderRadius: const BorderRadius.all(Radius.circular(10)),
-                    ),
+                    clipBehavior: Clip.antiAlias,
+                    backgroundColor: background,
+                    decoration: decoration(),
                     children: [
                       CupertinoTextFormFieldRow(
                         key: ObjectKey(_subject),
@@ -136,10 +146,20 @@ class _SettingsTicketCreateCupertinoState extends State<SettingsTicketCreateCupe
                         textInputAction: TextInputAction.next,
                         textCapitalization: TextCapitalization.sentences,
                         maxLength: ticketSubjectMaxRunes,
-                        prefix: Text(t.subject),
-                        placeholder: t.subjectPlaceholder,
+                        placeholder: t.subject,
                         validator: (value) => value == null || value.trim().isEmpty ? e.subject(count: ticketSubjectMaxRunes) : null,
                       ),
+                    ],
+                  ),
+                  // Описание — как «О себе» в профиле: заголовок секции, подсказка
+                  // в placeholder и счётчик знаков в подвале.
+                  CupertinoFormSection.insetGrouped(
+                    header: Text(t.description.toUpperCase()),
+                    footer: _descriptionLength > 0 ? Text('$_descriptionLength/$ticketDescriptionMaxRunes') : null,
+                    clipBehavior: Clip.antiAlias,
+                    backgroundColor: background,
+                    decoration: decoration(),
+                    children: [
                       CupertinoTextFormFieldRow(
                         key: ObjectKey(_description),
                         controller: _description,
@@ -149,23 +169,18 @@ class _SettingsTicketCreateCupertinoState extends State<SettingsTicketCreateCupe
                         minLines: 6,
                         maxLines: 14,
                         maxLength: ticketDescriptionMaxRunes,
-                        prefix: Padding(
-                          padding: const EdgeInsets.only(top: 10, bottom: 10),
-                          child: Text(t.description, style: TextStyle(color: CupertinoColors.label.resolveFrom(context))),
-                        ),
                         placeholder: t.descriptionPlaceholder,
                         validator: (value) =>
                             value == null || value.trim().isEmpty ? e.description(count: ticketDescriptionMaxRunes) : null,
+                        onChanged: (value) => setState(() => _descriptionLength = value.runes.length),
                       ),
                     ],
                   ),
                   // Вложения.
                   CupertinoFormSection.insetGrouped(
-                    backgroundColor: ThemesCupertino.groupedBackground,
-                    decoration: BoxDecoration(
-                      color: ThemesCupertino.groupedCard.resolveFrom(context),
-                      borderRadius: const BorderRadius.all(Radius.circular(10)),
-                    ),
+                    clipBehavior: Clip.antiAlias,
+                    backgroundColor: background,
+                    decoration: decoration(),
                     footer: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
                       child: Text(
@@ -199,11 +214,9 @@ class _SettingsTicketCreateCupertinoState extends State<SettingsTicketCreateCupe
                   ),
                   // Журнал приложения и сведения об устройстве.
                   CupertinoFormSection.insetGrouped(
-                    backgroundColor: ThemesCupertino.groupedBackground,
-                    decoration: BoxDecoration(
-                      color: ThemesCupertino.groupedCard.resolveFrom(context),
-                      borderRadius: const BorderRadius.all(Radius.circular(10)),
-                    ),
+                    clipBehavior: Clip.antiAlias,
+                    backgroundColor: background,
+                    decoration: decoration(),
                     footer: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
                       child: Text(

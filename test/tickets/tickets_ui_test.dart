@@ -30,6 +30,7 @@ import 'package:messenger/screens/settings/settings_tickets_cupertino.dart';
 import 'package:messenger/screens/settings/settings_tickets_material.dart';
 import 'package:messenger/settings.dart';
 import 'package:messenger/tickets/ticket_error.dart';
+import 'package:messenger/tickets/ticket_files.dart';
 import 'package:sqlite_async/sqlite_async.dart';
 
 import '../support/fake_api.dart';
@@ -233,6 +234,33 @@ void main() {
         await tester.tap(material ? find.byTooltip(t.screenTickets.create.send) : button(NavBarAction.done));
         await tester.pumpAndSettle();
       }
+
+      testWidgets('$platform: поля как в редактировании профиля — «Тема» подписью поля, описание отдельным блоком', (tester) async {
+        await pump(
+          tester,
+          BlocProvider.value(value: cubit, child: material ? const SettingsTicketCreateMaterial() : const SettingsTicketCreateCupertino()),
+          material: material,
+        );
+        final create = t.screenTickets.create;
+
+        // Подпись темы — в самом поле: лейбл с подсказкой на Material, placeholder на iOS.
+        if (material) {
+          final subject = tester.widget<m.TextField>(find.byType(m.TextField).at(0));
+          expect(subject.decoration!.labelText, create.subject);
+          expect(subject.decoration!.hintText, create.subjectPlaceholder);
+        } else {
+          final subject = tester.widget<c.CupertinoTextField>(find.byType(c.CupertinoTextField).at(0));
+          expect(subject.prefix, isNull, reason: 'без подписи слева от поля — она ломала многострочный placeholder');
+          expect(subject.placeholder, create.subject);
+          expect(find.text(create.description.toUpperCase()), findsOneWidget, reason: 'заголовок блока описания');
+        }
+
+        const description = 'Не открывается чат';
+        await fill(tester, subject: 'Чат', description: description);
+        // Счётчик знаков описания: на Material — у самого поля (maxLength), на iOS —
+        // в подвале блока, как у «О себе» в профиле.
+        expect(find.text('${description.runes.length}/$ticketDescriptionMaxRunes'), findsOneWidget);
+      });
 
       testWidgets('$platform: пустая тема — ошибка валидации, без запроса; подпись об устройстве', (tester) async {
         await pump(
