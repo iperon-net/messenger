@@ -23,13 +23,15 @@ const CdnKind$json = {
     {'1': 'CDN_KIND_MEDIA', '2': 1},
     {'1': 'CDN_KIND_THUMB', '2': 2},
     {'1': 'CDN_KIND_AVATAR', '2': 3},
+    {'1': 'CDN_KIND_TICKET', '2': 4},
   ],
 };
 
 /// Descriptor for `CdnKind`. Decode as a `google.protobuf.EnumDescriptorProto`.
 final $typed_data.Uint8List cdnKindDescriptor =
     $convert.base64Decode('CgdDZG5LaW5kEhgKFENETl9LSU5EX1VOU1BFQ0lGSUVEEAASEgoOQ0ROX0tJTkRfTUVESUEQAR'
-        'ISCg5DRE5fS0lORF9USFVNQhACEhMKD0NETl9LSU5EX0FWQVRBUhAD');
+        'ISCg5DRE5fS0lORF9USFVNQhACEhMKD0NETl9LSU5EX0FWQVRBUhADEhMKD0NETl9LSU5EX1RJ'
+        'Q0tFVBAE');
 
 @$core.Deprecated('Use uploadConfirmDescriptor instead')
 const UploadConfirm$json = {

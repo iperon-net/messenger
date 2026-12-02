@@ -232,6 +232,17 @@ class MessageType extends $pb.ProtobufEnum {
   /// vk_v1.proto.
   static const MessageType AUTH_VK = MessageType._(113, _omitEnumNames ? '' : 'AUTH_VK');
 
+  /// Обращения в поддержку («Обратная связь»): список, создание, карточка,
+  /// комментарий, закрытие — зашифрованные unary; TICKET_UPDATE — пуш по
+  /// стриму на все сессии пользователя при любом изменении обращения. См.
+  /// tickets_v1.proto.
+  static const MessageType TICKETS = MessageType._(114, _omitEnumNames ? '' : 'TICKETS');
+  static const MessageType TICKET_CREATE = MessageType._(115, _omitEnumNames ? '' : 'TICKET_CREATE');
+  static const MessageType TICKET_GET = MessageType._(116, _omitEnumNames ? '' : 'TICKET_GET');
+  static const MessageType TICKET_COMMENT_ADD = MessageType._(117, _omitEnumNames ? '' : 'TICKET_COMMENT_ADD');
+  static const MessageType TICKET_CLOSE = MessageType._(118, _omitEnumNames ? '' : 'TICKET_CLOSE');
+  static const MessageType TICKET_UPDATE = MessageType._(119, _omitEnumNames ? '' : 'TICKET_UPDATE');
+
   static const $core.List<MessageType> values = <MessageType>[
     HEALTHCHECK,
     META_DATA_INFO,
@@ -340,9 +351,15 @@ class MessageType extends $pb.ProtobufEnum {
     ACCOUNT_DELETION_STATUS,
     ACCOUNT_ACTIVITY,
     AUTH_VK,
+    TICKETS,
+    TICKET_CREATE,
+    TICKET_GET,
+    TICKET_COMMENT_ADD,
+    TICKET_CLOSE,
+    TICKET_UPDATE,
   ];
 
-  static final $core.List<MessageType?> _byValue = $pb.ProtobufEnum.$_initByValueList(values, 113);
+  static final $core.List<MessageType?> _byValue = $pb.ProtobufEnum.$_initByValueList(values, 119);
   static MessageType? valueOf($core.int value) => value < 0 || value >= _byValue.length ? null : _byValue[value];
 
   const MessageType._(super.value, super.name);

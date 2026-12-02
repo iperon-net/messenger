@@ -36,6 +36,12 @@ message PushPayload {
     // устройство: args[0] — имя MessageSystemNotice.Kind («NEW_LOGIN», …),
     // args[1] — устройство, args[2] / args[3] — место (en / ru).
     SYSTEM_NOTICE = 15;
+    // Ответ поддержки или смена статуса обращения («Обратная связь»): title и
+    // body пустые — текст собирает устройство («Поддержка Iperon», «Новый
+    // ответ по обращению …»); args[0] — номер обращения, args[1] — событие
+    // («comment» / «status»), args[2] — id обращения (ObjectID, hex) — тап
+    // открывает его карточку. Текста ответа в пуше нет.
+    TICKET_UPDATE = 16;
     // Входящий звонок (бывший открытый call-пуш, см. ServicePush.SendCallPush):
     // callID / video / fromUserID; title — имя звонящего (titleFromContact,
     // senderPhone — как у сообщений). iOS — VoIP-пуш (PushKit → CallKit),

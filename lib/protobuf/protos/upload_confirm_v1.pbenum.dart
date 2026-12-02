@@ -15,22 +15,25 @@ import 'dart:core' as $core;
 import 'package:protobuf/protobuf.dart' as $pb;
 
 /// Назначение файла — пишется в запись cdn (отчёты по месту, сборщик). Клиент
-/// указывает его для папки «chats» (вложение или превью); аватары и файлы
-/// секретных чатов сервер определяет сам по папке / opaque.
+/// указывает его для папки «chats» (вложение или превью); аватары, файлы
+/// секретных чатов и вложения обращений сервер определяет сам по папке /
+/// opaque.
 class CdnKind extends $pb.ProtobufEnum {
   static const CdnKind CDN_KIND_UNSPECIFIED = CdnKind._(0, _omitEnumNames ? '' : 'CDN_KIND_UNSPECIFIED');
   static const CdnKind CDN_KIND_MEDIA = CdnKind._(1, _omitEnumNames ? '' : 'CDN_KIND_MEDIA');
   static const CdnKind CDN_KIND_THUMB = CdnKind._(2, _omitEnumNames ? '' : 'CDN_KIND_THUMB');
   static const CdnKind CDN_KIND_AVATAR = CdnKind._(3, _omitEnumNames ? '' : 'CDN_KIND_AVATAR');
+  static const CdnKind CDN_KIND_TICKET = CdnKind._(4, _omitEnumNames ? '' : 'CDN_KIND_TICKET');
 
   static const $core.List<CdnKind> values = <CdnKind>[
     CDN_KIND_UNSPECIFIED,
     CDN_KIND_MEDIA,
     CDN_KIND_THUMB,
     CDN_KIND_AVATAR,
+    CDN_KIND_TICKET,
   ];
 
-  static final $core.List<CdnKind?> _byValue = $pb.ProtobufEnum.$_initByValueList(values, 3);
+  static final $core.List<CdnKind?> _byValue = $pb.ProtobufEnum.$_initByValueList(values, 4);
   static CdnKind? valueOf($core.int value) => value < 0 || value >= _byValue.length ? null : _byValue[value];
 
   const CdnKind._(super.value, super.name);

@@ -1,0 +1,194 @@
+syntax = "proto3";
+
+package iperon.v1;
+option go_package = "internal/api/v1";
+
+import "google/protobuf/timestamp.proto";
+import "protos/models.proto";
+
+// Обращение в поддержку («Обратная связь» в настройках приложения; план
+// docs/plans/15-feedback-tickets.md клиента). Пользователь заводит обращение
+// об ошибке / предложении / вопросе с вложениями, сведениями об устройстве и
+// журналом приложения, поддержка разбирает его в админке (/admin/tickets).
+//
+// Всё — зашифрованные unary на сессии пользователя (TICKETS, TICKET_CREATE,
+// TICKET_GET, TICKET_COMMENT_ADD, TICKET_CLOSE). Любое изменение обращения
+// (действие пользователя на другом устройстве или администрации) приходит
+// пушем TICKET_UPDATE по стриму на все сессии пользователя; пользователь
+// комментирует только пока обращение не закрыто и не выполнено.
+message Ticket {
+  enum Status {
+    STATUS_UNKNOWN = 0;
+    STATUS_NEW = 1; // Новый — завёл пользователь.
+    STATUS_IN_PROGRESS = 2; // В обработке — админ взял в работу.
+    STATUS_CLOSED = 3; // Закрыт — действие не выполнено (окончательный).
+    STATUS_DONE = 4; // Выполнено — исправлено (окончательный).
+  }
+
+  enum Category {
+    CATEGORY_UNKNOWN = 0;
+    CATEGORY_BUG = 1; // Ошибка.
+    CATEGORY_FEATURE = 2; // Предложение.
+    CATEGORY_QUESTION = 3; // Вопрос.
+  }
+
+  // Сведения об устройстве — клиент собирает их при создании обращения.
+  message Device {
+    string kind = 1; // phone / tablet / computer.
+    string platform = 2; // ios / android / macos / windows.
+    string model = 3; // Маркетинговое имя («iPhone 15 Pro»).
+    string osVersion = 4;
+    string appVersion = 5;
+    string appBuildNumber = 6;
+    string locale = 7; // Язык приложения (ru / en).
+    bool isPhysicalDevice = 8;
+  }
+
+  // Файл обращения. Клиент шифрует файл и грузит его в CDN (папка «tickets»,
+  // CdnKind.CDN_KIND_TICKET) до запроса: в запрос уходит cdnID, имя, тип,
+  // размер открытого файла и ключ с солью — по ним админка расшифровывает.
+  // Сервер проверяет, что файл загружен этим пользователем, и прикрепляет
+  // его к обращению (повторно тот же файл прикрепить нельзя). В ответах
+  // сервер заполняет cdn — свежее описание файла (ссылка) для скачивания.
+  message Attachment {
+    bytes cdnID = 1;
+    string fileName = 2;
+    string contentType = 3;
+    int64 size = 4; // Открытый файл, байты.
+    bytes encryptionKey = 5;
+    bytes hkdfSalt = 6;
+    CDN cdn = 7;
+  }
+
+  // Комментарий в переписке. Пользователю ответы администрации показываются
+  // от «Поддержка Iperon» (byAdmin), без имени админа.
+  message Comment {
+    bytes id = 1;
+    bool byAdmin = 2;
+    string text = 3;
+    repeated Attachment attachments = 4;
+    // Статус, в который обращение перевёл этот комментарий администрации
+    // (0 — статус не менялся; у комментариев пользователя всегда 0).
+    Status statusAfter = 5;
+    google.protobuf.Timestamp createdAt = 6;
+  }
+
+  bytes id = 1;
+  // Номер для людей («IPR-K7M2Q9»): 6 символов алфавита Crockford Base32,
+  // диктуется по телефону для поиска в админке. В API обращение адресуется
+  // по id.
+  string number = 2;
+  Status status = 3;
+  Category category = 4;
+  string subject = 5;
+  string description = 6; // Только в карточке (Ticket / TicketGet).
+  Device device = 7;
+  repeated Attachment attachments = 8;
+  // Журнал приложения (gzip) — может не быть: пользователь отключил чекбокс.
+  Attachment log = 9;
+  // «Исправлено в версии» — заполняет админ (обычно вместе с «Выполнено»).
+  string fixedInVersion = 10;
+  google.protobuf.Timestamp createdAt = 11;
+  google.protobuf.Timestamp updatedAt = 12;
+  // Последнее действие пользователя (комментарий) и администрации
+  // (комментарий, смена статуса). Непрочитанное на клиенте:
+  // supportActivityAt позже момента, когда пользователь открыл обращение.
+  google.protobuf.Timestamp userActivityAt = 13;
+  google.protobuf.Timestamp supportActivityAt = 14;
+  int32 commentsCount = 15;
+}
+
+// Список моих обращений — по последней активности, новые сверху.
+message Tickets {
+  message Request {
+    int32 offset = 1;
+    int32 limit = 2; // По умолчанию 50, не больше 100.
+  }
+
+  // Строка списка: без описания, переписки и ключей вложений.
+  message Item {
+    bytes id = 1;
+    string number = 2;
+    Ticket.Status status = 3;
+    Ticket.Category category = 4;
+    string subject = 5;
+    bool hasLog = 6;
+    int32 commentsCount = 7;
+    google.protobuf.Timestamp createdAt = 8;
+    google.protobuf.Timestamp updatedAt = 9;
+    google.protobuf.Timestamp userActivityAt = 10;
+    google.protobuf.Timestamp supportActivityAt = 11;
+  }
+
+  message Response {
+    repeated Item items = 1;
+    int32 total = 2;
+  }
+}
+
+// Завести обращение. Лимиты: тема 1–100 символов, описание 1–5000, до 5
+// вложений по 20 МБ, не больше 10 открытых обращений, флуд-лимит.
+message TicketCreate {
+  message Request {
+    Ticket.Category category = 1;
+    string subject = 2;
+    string description = 3;
+    Ticket.Device device = 4;
+    repeated Ticket.Attachment attachments = 5;
+    Ticket.Attachment log = 6;
+    // Случайное число запроса: повтор того же запроса (рваная сеть) не
+    // заводит второе обращение, а возвращает уже созданное.
+    int64 randomID = 7;
+  }
+
+  message Response {
+    Ticket ticket = 1;
+  }
+}
+
+// Карточка обращения со всей перепиской.
+message TicketGet {
+  message Request {
+    bytes id = 1;
+  }
+
+  message Response {
+    Ticket ticket = 1;
+    repeated Ticket.Comment comments = 2; // По времени, старые сверху.
+  }
+}
+
+// Комментарий пользователя — только пока обращение не закрыто и не
+// выполнено (иначе FAILED_PRECONDITION ticket.closed). До 5 вложений.
+message TicketCommentAdd {
+  message Request {
+    bytes id = 1;
+    string text = 2; // 1–2000 символов.
+    repeated Ticket.Attachment attachments = 3;
+  }
+
+  message Response {
+    Ticket ticket = 1;
+    Ticket.Comment comment = 2;
+  }
+}
+
+// Закрыть своё обращение (проблема отпала) — только на «Новом» и «В
+// обработке». «Закрыт» и «Выполнено» окончательны.
+message TicketClose {
+  message Request {
+    bytes id = 1;
+  }
+
+  message Response {
+    Ticket ticket = 1;
+  }
+}
+
+// Пуш по стриму на все сессии пользователя: обращение изменилось. comments —
+// только что добавленные комментарии (пусто, если сменился только статус);
+// клиент обновляет карточку и добавляет комментарии по id.
+message TicketUpdate {
+  Ticket ticket = 1;
+  repeated Ticket.Comment comments = 2;
+}

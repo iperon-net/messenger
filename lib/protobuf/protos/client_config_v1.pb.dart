@@ -60,6 +60,7 @@ class ClientConfig_Response extends $pb.GeneratedMessage {
     $core.String? yandexClientId,
     $core.String? minimalVersion,
     $core.int? chatEditWindowHours,
+    $core.bool? ticketsDisabled,
   }) {
     final result = create();
     if (secretChatsEnabled != null) result.secretChatsEnabled = secretChatsEnabled;
@@ -72,6 +73,7 @@ class ClientConfig_Response extends $pb.GeneratedMessage {
     if (yandexClientId != null) result.yandexClientId = yandexClientId;
     if (minimalVersion != null) result.minimalVersion = minimalVersion;
     if (chatEditWindowHours != null) result.chatEditWindowHours = chatEditWindowHours;
+    if (ticketsDisabled != null) result.ticketsDisabled = ticketsDisabled;
     return result;
   }
 
@@ -94,6 +96,7 @@ class ClientConfig_Response extends $pb.GeneratedMessage {
     ..aOS(8, _omitFieldNames ? '' : 'yandexClientId', protoName: 'yandexClientId')
     ..aOS(9, _omitFieldNames ? '' : 'minimalVersion', protoName: 'minimalVersion')
     ..aI(10, _omitFieldNames ? '' : 'chatEditWindowHours', protoName: 'chatEditWindowHours')
+    ..aOB(11, _omitFieldNames ? '' : 'ticketsDisabled', protoName: 'ticketsDisabled')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -212,6 +215,19 @@ class ClientConfig_Response extends $pb.GeneratedMessage {
   $core.bool hasChatEditWindowHours() => $_has(9);
   @$pb.TagNumber(10)
   void clearChatEditWindowHours() => $_clearField(10);
+
+  /// tickets.disabled — выключатель секции «Обратная связь» в настройках
+  /// (обращения об ошибках) на случай проблем с поддержкой. true — секция
+  /// скрыта; 0 и старые серверы без поля — включено (поэтому флаг
+  /// инвертирован: «не задано» здесь значит «включено»).
+  @$pb.TagNumber(11)
+  $core.bool get ticketsDisabled => $_getBF(10);
+  @$pb.TagNumber(11)
+  set ticketsDisabled($core.bool value) => $_setBool(10, value);
+  @$pb.TagNumber(11)
+  $core.bool hasTicketsDisabled() => $_has(10);
+  @$pb.TagNumber(11)
+  void clearTicketsDisabled() => $_clearField(11);
 }
 
 /// Настройки приложения с сервера (админка → «Настройки», этап 5б плана

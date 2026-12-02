@@ -198,6 +198,16 @@ enum MessageType {
   // подтверждённый телефон → confirmationSession для AUTH_CONFIRMATION. См.
   // vk_v1.proto.
   AUTH_VK = 113;
+  // Обращения в поддержку («Обратная связь»): список, создание, карточка,
+  // комментарий, закрытие — зашифрованные unary; TICKET_UPDATE — пуш по
+  // стриму на все сессии пользователя при любом изменении обращения. См.
+  // tickets_v1.proto.
+  TICKETS = 114;
+  TICKET_CREATE = 115;
+  TICKET_GET = 116;
+  TICKET_COMMENT_ADD = 117;
+  TICKET_CLOSE = 118;
+  TICKET_UPDATE = 119;
 }
 
 service Iperon {

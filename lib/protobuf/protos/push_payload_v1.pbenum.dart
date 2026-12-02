@@ -38,6 +38,13 @@ class PushPayload_Kind extends $pb.ProtobufEnum {
   /// args[1] — устройство, args[2] / args[3] — место (en / ru).
   static const PushPayload_Kind SYSTEM_NOTICE = PushPayload_Kind._(15, _omitEnumNames ? '' : 'SYSTEM_NOTICE');
 
+  /// Ответ поддержки или смена статуса обращения («Обратная связь»): title и
+  /// body пустые — текст собирает устройство («Поддержка Iperon», «Новый
+  /// ответ по обращению …»); args[0] — номер обращения, args[1] — событие
+  /// («comment» / «status»), args[2] — id обращения (ObjectID, hex) — тап
+  /// открывает его карточку. Текста ответа в пуше нет.
+  static const PushPayload_Kind TICKET_UPDATE = PushPayload_Kind._(16, _omitEnumNames ? '' : 'TICKET_UPDATE');
+
   /// Входящий звонок (бывший открытый call-пуш, см. ServicePush.SendCallPush):
   /// callID / video / fromUserID; title — имя звонящего (titleFromContact,
   /// senderPhone — как у сообщений). iOS — VoIP-пуш (PushKit → CallKit),
@@ -60,6 +67,7 @@ class PushPayload_Kind extends $pb.ProtobufEnum {
     MESSAGE_REACTION,
     SECRET_MESSAGE,
     SYSTEM_NOTICE,
+    TICKET_UPDATE,
     CALL_INCOMING,
     CALL_CANCEL,
   ];
