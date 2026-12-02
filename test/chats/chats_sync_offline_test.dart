@@ -1048,6 +1048,62 @@ void main() {
     expect(emissions, hasLength(3), reason: 'updates и явное уведомление ответа запускают независимые перечитывания');
     expect((await store.group(userID: me, chatID: chat))?.pendingRequests, 1);
   });
+
+  test('remote: админы заменяют известных — ушедший владелец уходит из кэша', () async {
+    final group = List<int>.filled(12, 11);
+    final ghost = List<int>.filled(12, 3); // владелец, чей аккаунт удалён
+    final admin = List<int>.filled(12, 4);
+    final groupHex = idHex(group);
+    await store.upsertDialog(
+      userID: me,
+      dialog: pb.Dialog(chatID: group, type: pb.ChatType.CHAT_TYPE_GROUP),
+    );
+    await store.upsertGroup(
+      userID: me,
+      dialog: pb.Dialog(
+        chatID: group,
+        type: pb.ChatType.CHAT_TYPE_GROUP,
+        role: pb.ChatRole.CHAT_ROLE_OWNER,
+        chat: pb.ChatInfo(chatID: group, type: pb.ChatType.CHAT_TYPE_GROUP, title: 'Группа', membersCount: 2, ownerUserID: me),
+      ),
+    );
+    // В кэше — устаревшие: удалённый владелец и снятый админ.
+    await store.upsertGroupMembers(
+      userID: me,
+      chatID: group,
+      members: [
+        pb.ChatMember(userID: ghost, role: pb.ChatRole.CHAT_ROLE_OWNER, joinedAt: Int64(1)),
+        pb.ChatMember(userID: admin, role: pb.ChatRole.CHAT_ROLE_ADMIN, joinedAt: Int64(2)),
+        pb.ChatMember(userID: me, role: pb.ChatRole.CHAT_ROLE_WRITER, joinedAt: Int64(3)),
+      ],
+    );
+    utils.network = true;
+    api.enqueueUnaryResponse(
+      MessageType.CHATS,
+      pb.Chats_Response(
+        members: pb.Chats_MembersResult(
+          members: [
+            pb.ChatMember(userID: me, role: pb.ChatRole.CHAT_ROLE_OWNER, joinedAt: Int64(3)),
+            pb.ChatMember(userID: admin, role: pb.ChatRole.CHAT_ROLE_WRITER, joinedAt: Int64(2)),
+          ],
+          total: 2,
+        ),
+      ).writeToBuffer(),
+    );
+    final source = ChatsRemoteDataSource.instance;
+
+    final changed = await source.refreshAdmins(groupHex);
+
+    expect(changed, isTrue);
+    final request = pb.Chats_Request.fromBuffer(api.unaryCalls.last.payload);
+    expect(request.members.chatID, group);
+    expect(request.members.admins, isTrue);
+    final members = await store.groupMembers(userID: me, chatID: group);
+    // Ушедший владелец и роль снятого админа заменены ответом сервера
+    // (кэш — по дате вступления).
+    expect([for (final m in members) idHex(m.userID)], [idHex(admin), idHex(me)]);
+    expect([for (final m in members) m.role], [pb.ChatRole.CHAT_ROLE_WRITER, pb.ChatRole.CHAT_ROLE_OWNER]);
+  });
 }
 
 final class GatedFakeApi extends FakeApi {

@@ -1770,7 +1770,19 @@ class ChatsRemoteDataSource implements ChatsDataSource {
         await api.cacheProfile(profile, waitAvatar: false);
       }
       if (page.members.isEmpty) return false;
-      await _store.transaction((tx) => tx.upsertGroupMembers(userID: me, chatID: chat, members: page.members));
+      // Админы и владелец — ровно как на сервере: ушедших (вышел, аккаунт
+      // удалён) из кэша убираем, а не дополняем — иначе удалённый владелец
+      // так и остался бы «владельцем» в списке участников.
+      final known = {for (final m in page.members) idHex(m.userID)};
+      final gone = [
+        for (final r in await _store.groupMembers(userID: me, chatID: chat))
+          if (!known.contains(idHex(r.userID)) && (r.role == pb.ChatRole.CHAT_ROLE_OWNER || r.role == pb.ChatRole.CHAT_ROLE_ADMIN))
+            r.userID,
+      ];
+      await _store.transaction((tx) async {
+        if (gone.isNotEmpty) await tx.removeGroupMembers(userID: me, chatID: chat, memberUserIDs: gone);
+        await tx.upsertGroupMembers(userID: me, chatID: chat, members: page.members);
+      });
       final after = {for (final r in await _store.groupMembers(userID: me, chatID: chat)) _memberKey(r)};
       if (setEquals(before, after)) return false;
       _sync.notifyMembersChanged(chatID);
