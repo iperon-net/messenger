@@ -2179,11 +2179,8 @@ class Translations$screenSettings$en {
 	/// en: 'About the application'
 	String get aboutApplication => 'About the application';
 
-	/// en: 'My tickets'
-	String get ticketsMy => 'My tickets';
-
-	/// en: 'Export logs'
-	String get ticketsExportLogs => 'Export logs';
+	/// en: 'Support'
+	String get ticketsMy => 'Support';
 
 	/// en: 'Licenses'
 	String get licenses => 'Licenses';
@@ -6640,8 +6637,7 @@ extension on Translations {
 			'screenSettings.dataAndStorage' => _root.screenSettingsData.dataAndStorage,
 			'screenSettings.privacyAndSecurity' => 'Privacy and security',
 			'screenSettings.aboutApplication' => 'About the application',
-			'screenSettings.ticketsMy' => 'My tickets',
-			'screenSettings.ticketsExportLogs' => 'Export logs',
+			'screenSettings.ticketsMy' => 'Support',
 			'screenSettings.licenses' => 'Licenses',
 			'screenSettings.logs' => 'Logs',
 			'screenSettings.logout' => 'Logout',
@@ -7006,9 +7002,9 @@ extension on Translations {
 			'screenTickets.card.you' => 'You',
 			'screenTickets.card.statusChanged' => ({required Object status}) => 'Status changed to “${status}”',
 			'screenTickets.card.inputPlaceholder' => 'Message to support',
+			'screenTickets.card.send' => 'Send',
 			_ => null,
 		} ?? switch (path) {
-			'screenTickets.card.send' => 'Send',
 			'screenTickets.card.finishedNote' => 'The ticket is closed. Support won\'t reply to it anymore — open a new one if needed.',
 			'screenTickets.card.closeTicket' => 'Close ticket',
 			'screenTickets.card.closeTitle' => 'Close the ticket?',
@@ -7520,9 +7516,9 @@ extension on Translations {
 			'chatTtl.done' => 'Done',
 			'chatTtl.days' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} day', other: '${n} days', ), 
 			'chatTtl.weeks' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} week', other: '${n} weeks', ), 
+			'chatTtl.months' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} month', other: '${n} months', ), 
 			_ => null,
 		} ?? switch (path) {
-			'chatTtl.months' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} month', other: '${n} months', ), 
 			'chatTtl.years' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} year', other: '${n} years', ), 
 			'chatTtl.chatFooter' => 'New messages in this chat will be deleted for you and the other person after the selected time.',
 			'chatTtl.defaultFooter' => 'In chats you start, new messages will be deleted after the selected time. Existing chats are not affected.',

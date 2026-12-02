@@ -921,8 +921,7 @@ class _Translations$screenSettings$ru extends Translations$screenSettings$en {
 	@override String get dataAndStorage => _root.screenSettingsData.dataAndStorage;
 	@override String get privacyAndSecurity => 'Конфиденциальность';
 	@override String get aboutApplication => 'О приложении';
-	@override String get ticketsMy => 'Мои обращения';
-	@override String get ticketsExportLogs => 'Экспорт логов';
+	@override String get ticketsMy => 'Служба поддержки';
 	@override String get licenses => 'Лицензии';
 	@override String get logs => 'Логи';
 	@override String get logout => 'Выйти';
@@ -3241,8 +3240,7 @@ extension on TranslationsRu {
 			'screenSettings.dataAndStorage' => _root.screenSettingsData.dataAndStorage,
 			'screenSettings.privacyAndSecurity' => 'Конфиденциальность',
 			'screenSettings.aboutApplication' => 'О приложении',
-			'screenSettings.ticketsMy' => 'Мои обращения',
-			'screenSettings.ticketsExportLogs' => 'Экспорт логов',
+			'screenSettings.ticketsMy' => 'Служба поддержки',
 			'screenSettings.licenses' => 'Лицензии',
 			'screenSettings.logs' => 'Логи',
 			'screenSettings.logout' => 'Выйти',
@@ -3607,9 +3605,9 @@ extension on TranslationsRu {
 			'screenTickets.card.you' => 'Вы',
 			'screenTickets.card.statusChanged' => ({required Object status}) => 'Статус изменён на «${status}»',
 			'screenTickets.card.inputPlaceholder' => 'Сообщение поддержке',
+			'screenTickets.card.send' => 'Отправить',
 			_ => null,
 		} ?? switch (path) {
-			'screenTickets.card.send' => 'Отправить',
 			'screenTickets.card.finishedNote' => 'Обращение закрыто. Поддержка больше не ответит по нему — при необходимости заведите новое.',
 			'screenTickets.card.closeTicket' => 'Закрыть обращение',
 			'screenTickets.card.closeTitle' => 'Закрыть обращение?',
@@ -4121,9 +4119,9 @@ extension on TranslationsRu {
 			'chatTtl.done' => 'Готово',
 			'chatTtl.days' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} день', few: '${n} дня', many: '${n} дней', other: '${n} дня', ), 
 			'chatTtl.weeks' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} неделя', few: '${n} недели', many: '${n} недель', other: '${n} недели', ), 
+			'chatTtl.months' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} месяц', few: '${n} месяца', many: '${n} месяцев', other: '${n} месяца', ), 
 			_ => null,
 		} ?? switch (path) {
-			'chatTtl.months' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} месяц', few: '${n} месяца', many: '${n} месяцев', other: '${n} месяца', ), 
 			'chatTtl.years' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} год', few: '${n} года', many: '${n} лет', other: '${n} года', ), 
 			'chatTtl.chatFooter' => 'Новые сообщения в этом чате будут удаляться у вас и у собеседника через выбранное время после отправки.',
 			'chatTtl.defaultFooter' => 'В чатах, которые вы начинаете, новые сообщения будут удаляться через выбранное время после отправки. Существующие чаты не меняются.',

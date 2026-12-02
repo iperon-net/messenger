@@ -11,6 +11,8 @@ import 'package:grpc/grpc.dart' show StatusCode;
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart' as m;
 import 'package:messenger/api.dart';
+import 'package:messenger/components/cupertino_list_tile_icon.dart';
+import 'package:messenger/components/material_list_tile_icon.dart';
 import 'package:messenger/components/nav_bar_button_cupertino.dart';
 import 'package:messenger/cubit.dart';
 import 'package:messenger/di.dart';
@@ -77,7 +79,7 @@ void main() {
     for (final material in [false, true]) {
       final platform = material ? 'Material' : 'Cupertino';
 
-      testWidgets('$platform: «Мои обращения» с бейджем и «Экспорт логов»; скрыта, когда обращения выключены', (tester) async {
+      testWidgets('$platform: «Служба поддержки» с бейджем; скрыта, когда обращения выключены', (tester) async {
         await pump(
           tester,
           material ? const SettingsTicketsSectionMaterial(unread: 3) : const SettingsTicketsSectionCupertino(unread: 3),
@@ -85,19 +87,15 @@ void main() {
         );
 
         expect(find.text(t.screenSettings.ticketsMy), findsOneWidget);
-        expect(find.text(t.screenSettings.ticketsExportLogs), findsOneWidget);
         expect(find.text('3'), findsOneWidget, reason: 'бейдж непрочитанных');
-        expect(
-          tester.getCenter(find.text(t.screenSettings.ticketsMy)).dy,
-          lessThan(tester.getCenter(find.text(t.screenSettings.ticketsExportLogs)).dy),
-        );
+        // Плитки «Экспорт логов» в меню нет: журнал уходит с обращением.
+        expect(find.byType(material ? MaterialListTileIcon : CupertinoListTileIcon), findsOneWidget);
 
         // Сервер выключил обращения — секция исчезает без перезапуска экрана.
         settings.disabled = true;
         settings.notifyListeners();
         await tester.pump();
         expect(find.text(t.screenSettings.ticketsMy), findsNothing);
-        expect(find.text(t.screenSettings.ticketsExportLogs), findsNothing);
       });
     }
   });

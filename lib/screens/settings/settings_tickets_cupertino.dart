@@ -15,12 +15,12 @@ import '../../settings.dart';
 import '../../split_layout.dart';
 import '../../themes.dart';
 import '../../tickets/ticket_files.dart';
-import 'developer_export_logs.dart';
 import 'settings_tickets_common.dart';
 
-/// Секция «Обратная связь» в настройках (iOS): «Мои обращения» с бейджем
-/// непрочитанных ответов и «Экспорт логов». Скрыта, когда обращения выключены
-/// на сервере.
+/// Секция «Обратная связь» в настройках (iOS): «Служба поддержки» с бейджем
+/// непрочитанных ответов. Скрыта, когда обращения выключены на сервере.
+/// Отдельной плитки «Экспорт логов» нет: журнал уходит вместе с обращением
+/// (чекбокс в форме), экспорт для разработки — на экране разработчика.
 class SettingsTicketsSectionCupertino extends StatelessWidget {
   const SettingsTicketsSectionCupertino({super.key, required this.unread});
 
@@ -44,13 +44,6 @@ class SettingsTicketsSectionCupertino extends StatelessWidget {
             onTab: () async => context.go('/settings/tickets'),
             backgroundColor: splitSelectedBackground(context, 'tickets', base: card),
             additionalInfo: unread > 0 ? TicketCountBadgeCupertino(count: unread) : null,
-            isTrailing: true,
-          ),
-          CupertinoListTileIcon(
-            title: Text(context.t.screenSettings.ticketsExportLogs),
-            color: const Color(0xFF8E8E93),
-            icon: FontAwesomeIcons.fileExport,
-            onTab: () async => exportDeviceLogs(),
             isTrailing: true,
           ),
         ],
