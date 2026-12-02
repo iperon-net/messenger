@@ -10,6 +10,7 @@ import '../../cubit.dart';
 import '../../components.dart';
 import '../chats/chat_folders_material.dart';
 import 'settings_accounts_material.dart';
+import 'settings_tickets_material.dart';
 
 class SettingsMaterial extends StatefulWidget {
   const SettingsMaterial({super.key});
@@ -130,6 +131,9 @@ class _SettingsMaterial extends State<SettingsMaterial> {
                     isTrailing: true,
                   ),
                 ]),
+                const SizedBox(height: 6),
+                // «Обратная связь» — своя группа (план 15): обращения в поддержку и экспорт логов.
+                SettingsTicketsSectionMaterial(unread: state.ticketsUnread),
                 const SizedBox(height: 6),
                 // Отдельной группой: версии приложения, Flutter, Dart и лицензии библиотек.
                 _group(context, [

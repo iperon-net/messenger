@@ -12,10 +12,11 @@ import '../i18n/translations.g.dart';
 ///
 /// Платформенное ветвление как во всём scaffolding (см. `main.dart`): iOS —
 /// `CupertinoAlertDialog`, Android — нижняя плашка `showModalBottomSheet`.
-Future<void> showNoConnectionAlert(BuildContext context) {
+/// [cupertino] — какой дизайн показать; по умолчанию — по платформе.
+Future<void> showNoConnectionAlert(BuildContext context, {bool? cupertino}) {
   final t = context.t.common;
 
-  if (Platform.isIOS) {
+  if (cupertino ?? Platform.isIOS) {
     return showCupertinoDialog<void>(
       context: context,
       builder: (dialogContext) => CupertinoAlertDialog(

@@ -962,6 +962,48 @@ class Routers {
             context: context,
           ),
         ),
+        // «Обратная связь» (план 15): список обращений, карточка, новое
+        // обращение (на планшете — лист по центру, как «Новое» в чатах).
+        GoRoute(
+          path: "tickets",
+          parentNavigatorKey: pane,
+          pageBuilder: (context, state) => _page(
+            state,
+            BlocProvider<TicketsCubit>(create: (_) => TicketsCubit()..initialization(), child: const SettingsTicketsCupertino()),
+            pane: split,
+            context: context,
+          ),
+          routes: [
+            GoRoute(
+              path: "create",
+              parentNavigatorKey: rootNavigatorKey,
+              pageBuilder: (context, state) => _sheetOrPage(
+                state,
+                BlocProvider<TicketCreateCubit>(
+                  create: (_) =>
+                      TicketCreateCubit()
+                        ..initialization(locale: context.read<CommonCubit>().state.settingsDevice.locale?.languageCode ?? ''),
+                  child: const SettingsTicketCreateCupertino(),
+                ),
+                split: split,
+                first: true,
+              ),
+            ),
+            GoRoute(
+              path: ":id",
+              parentNavigatorKey: pane,
+              pageBuilder: (context, state) => _page(
+                state,
+                BlocProvider<TicketCubit>(
+                  create: (_) => TicketCubit(id: state.pathParameters['id'] ?? '')..initialization(),
+                  child: const SettingsTicketCupertino(),
+                ),
+                pane: split,
+                context: context,
+              ),
+            ),
+          ],
+        ),
         GoRoute(
           path: "about",
           parentNavigatorKey: pane,
@@ -2167,6 +2209,48 @@ class Routers {
             pane: split,
             context: context,
           ),
+        ),
+        // «Обратная связь» (план 15): список обращений, карточка, новое
+        // обращение (на планшете — лист по центру, как «Новое» в чатах).
+        GoRoute(
+          path: "tickets",
+          parentNavigatorKey: pane,
+          pageBuilder: (context, state) => _pageMaterial(
+            state,
+            BlocProvider<TicketsCubit>(create: (_) => TicketsCubit()..initialization(), child: const SettingsTicketsMaterial()),
+            pane: split,
+            context: context,
+          ),
+          routes: [
+            GoRoute(
+              path: "create",
+              parentNavigatorKey: rootNavigatorKey,
+              pageBuilder: (context, state) => _sheetOrPageMaterial(
+                state,
+                BlocProvider<TicketCreateCubit>(
+                  create: (_) =>
+                      TicketCreateCubit()
+                        ..initialization(locale: context.read<CommonCubit>().state.settingsDevice.locale?.languageCode ?? ''),
+                  child: const SettingsTicketCreateMaterial(),
+                ),
+                split: split,
+                first: true,
+              ),
+            ),
+            GoRoute(
+              path: ":id",
+              parentNavigatorKey: pane,
+              pageBuilder: (context, state) => _pageMaterial(
+                state,
+                BlocProvider<TicketCubit>(
+                  create: (_) => TicketCubit(id: state.pathParameters['id'] ?? '')..initialization(),
+                  child: const SettingsTicketMaterial(),
+                ),
+                pane: split,
+                context: context,
+              ),
+            ),
+          ],
         ),
         GoRoute(
           path: "about",

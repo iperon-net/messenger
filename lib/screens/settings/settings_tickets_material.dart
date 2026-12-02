@@ -1,0 +1,337 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../components.dart';
+import '../../constants.dart';
+import '../../cubit.dart';
+import '../../di.dart';
+import '../../extensions.dart';
+import '../../i18n/translations.g.dart';
+import '../../protobuf.dart';
+import '../../repositories.dart';
+import '../../settings.dart';
+import '../../split_layout.dart';
+import '../../themes.dart';
+import '../../tickets/ticket_files.dart';
+import 'developer_export_logs.dart';
+import 'settings_tickets_common.dart';
+
+/// Секция «Обратная связь» в настройках (Android и десктоп): «Мои обращения» с
+/// бейджем непрочитанных ответов и «Экспорт логов». Скрыта, когда обращения
+/// выключены на сервере.
+class SettingsTicketsSectionMaterial extends StatelessWidget {
+  const SettingsTicketsSectionMaterial({super.key, required this.unread});
+
+  final int unread;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: getIt.get<Settings>(),
+    builder: (context, _) {
+      if (getIt.get<Settings>().ticketsDisabled) return const SizedBox.shrink();
+      return Card(
+        child: Column(
+          children: [
+            MaterialListTileIcon(
+              title: Text(context.t.screenSettings.ticketsMy),
+              color: const Color(0xFF5856D6),
+              icon: FontAwesomeIcons.headset,
+              onTab: () async => context.go('/settings/tickets'),
+              selected: SplitSelection.of(context) == 'tickets',
+              additionalInfo: unread > 0 ? TicketCountBadgeMaterial(count: unread) : null,
+              isTrailing: true,
+            ),
+            MaterialListTileIcon(
+              title: Text(context.t.screenSettings.ticketsExportLogs),
+              color: const Color(0xFF8E8E93),
+              icon: FontAwesomeIcons.fileExport,
+              onTab: () async => exportDeviceLogs(),
+              isTrailing: true,
+            ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+/// Бейдж счётчика на плитке настроек: красный круг с числом непрочитанных.
+class TicketCountBadgeMaterial extends StatelessWidget {
+  const TicketCountBadgeMaterial({super.key, required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      constraints: const BoxConstraints(minWidth: 20),
+      height: 20,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: scheme.error, borderRadius: BorderRadius.circular(10)),
+      child: Text(
+        count > 99 ? '99+' : count.toString(),
+        style: TextStyle(fontSize: AppFontSizes.badge, fontWeight: FontWeight.w600, color: scheme.onError),
+      ),
+    );
+  }
+}
+
+/// Плашка статуса обращения: цвет по [ticketStatusTone].
+class TicketStatusPillMaterial extends StatelessWidget {
+  const TicketStatusPillMaterial({super.key, required this.status});
+
+  final Ticket_Status status;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final (color, foreground) = switch (ticketStatusTone(status)) {
+      TicketStatusTone.accent => (scheme.primary, scheme.primary),
+      TicketStatusTone.warning => (Colors.orange, Colors.orange.shade800),
+      TicketStatusTone.success => (Colors.green, Colors.green.shade800),
+      TicketStatusTone.neutral => (scheme.outline, scheme.onSurfaceVariant),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(8)),
+      child: Text(
+        ticketStatusText(context.t, status),
+        style: TextStyle(fontSize: AppFontSizes.badge, fontWeight: FontWeight.w600, color: foreground),
+      ),
+    );
+  }
+}
+
+/// Значок типа обращения в цветном квадрате (жук / лампочка / знак вопроса).
+class TicketCategoryIconMaterial extends StatelessWidget {
+  const TicketCategoryIconMaterial({super.key, required this.category});
+
+  final Ticket_Category category;
+
+  @override
+  Widget build(BuildContext context) {
+    final (icon, color) = ticketCategoryStyle(category);
+    return Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(9)),
+      child: Center(child: FaIcon(icon, size: 16, color: Colors.white)),
+    );
+  }
+}
+
+/// «Мои обращения» (Android и десктоп): список из кэша, при открытии — свежий
+/// с сервера (pull-to-refresh); тап — карточка, «+» — новое обращение.
+class SettingsTicketsMaterial extends StatelessWidget {
+  const SettingsTicketsMaterial({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.t.screenTickets;
+    return BlocBuilder<TicketsCubit, TicketsState>(
+      builder: (context, state) => Scaffold(
+        appBar: AppBar(
+          automaticallyImplyLeading: !context.isSplitPaneRoot,
+          title: Text(t.title),
+          actions: [
+            IconButton(tooltip: t.newTicket, onPressed: () => context.push('/settings/tickets/create'), icon: const Icon(Icons.add)),
+          ],
+        ),
+        backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
+        body: SafeArea(
+          child: state.status != Status.success
+              ? const Center(child: CircularProgressIndicator())
+              : RefreshIndicator(
+                  onRefresh: () => context.read<TicketsCubit>().refresh(),
+                  child: state.items.isEmpty
+                      // Чтобы pull-to-refresh работал и на пустом списке.
+                      ? ListView(
+                          children: [
+                            SizedBox(
+                              height: MediaQuery.sizeOf(context).height * 0.6,
+                              child: ticketEmptyStateMaterial(
+                                context,
+                                failed: state.failed && !state.refreshing,
+                                onRetry: () => context.read<TicketsCubit>().refresh(),
+                                onNew: () => context.push('/settings/tickets/create'),
+                              ),
+                            ),
+                          ],
+                        )
+                      : ListView(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+                          children: [
+                            // Не удалось обновить, а кэш не пуст: список
+                            // остаётся, сверху — заметка (тап — повтор).
+                            if (state.failed && !state.refreshing)
+                              TicketStaleNoticeMaterial(onRetry: () => context.read<TicketsCubit>().refresh()),
+                            Card(
+                              clipBehavior: Clip.antiAlias,
+                              child: Column(
+                                children: [
+                                  for (final item in state.items)
+                                    _ticketRow(context, item, unread: state.unread.contains(TicketsRepository.idHex(item.id))),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                ),
+        ),
+      ),
+    );
+  }
+
+  /// Строка обращения: тип значком, тема, номер · комментарии · дата, статус
+  /// плашкой; новый ответ поддержки — точкой и жирной темой.
+  Widget _ticketRow(BuildContext context, Tickets_Item item, {required bool unread}) {
+    final t = context.t.screenTickets;
+    final date = item.updatedAt.toDateTime().relativeFormat(context.t);
+    final id = TicketsRepository.idHex(item.id);
+    return ListTile(
+      contentPadding: const EdgeInsetsDirectional.only(start: 12, end: 12, top: 4, bottom: 4),
+      leading: TicketCategoryIconMaterial(category: item.category),
+      title: Text(
+        item.subject,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(fontWeight: unread ? FontWeight.w600 : FontWeight.w400),
+      ),
+      subtitle: Text(
+        [item.number, if (item.commentsCount > 0) t.comments(n: item.commentsCount), date].join(' · '),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 6,
+        children: [
+          if (unread) Icon(Icons.circle, size: 8, color: Theme.of(context).colorScheme.primary),
+          TicketStatusPillMaterial(status: item.status),
+        ],
+      ),
+      selected: SplitSelection.of(context) == id,
+      onTap: () => openFromList(context, '/settings/tickets/$id'),
+    );
+  }
+}
+
+/// Пустое состояние (обращений ещё нет) или ошибка загрузки, когда в кэше
+/// ничего нет: «Повторить» и «Новое обращение».
+Widget ticketEmptyStateMaterial(BuildContext context, {required bool failed, required VoidCallback onRetry, required VoidCallback onNew}) {
+  final t = context.t.screenTickets;
+  final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+  return Padding(
+    padding: const EdgeInsets.all(24),
+    child: Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      spacing: 12,
+      children: [
+        FaIcon(FontAwesomeIcons.headset, size: 40, color: muted),
+        Text(
+          failed ? t.loadFailed : t.empty,
+          textAlign: TextAlign.center,
+          style: TextStyle(color: muted),
+        ),
+        if (failed) TextButton(onPressed: onRetry, child: Text(t.retry)),
+        FilledButton(onPressed: onNew, child: Text(t.newTicket)),
+      ],
+    ),
+  );
+}
+
+/// Выбранный файл: превью для картинки, иначе значок типа; снять — крестиком.
+class TicketFileChipMaterial extends StatelessWidget {
+  const TicketFileChipMaterial({required this.file, required this.onRemove, super.key});
+
+  final TicketFile file;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final image = file.contentType.startsWith('image/');
+    final scheme = Theme.of(context).colorScheme;
+    final muted = scheme.onSurfaceVariant;
+    return SizedBox(
+      width: 72,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  width: 56,
+                  height: 56,
+                  color: scheme.surfaceContainerHighest,
+                  child: image
+                      ? Image.file(
+                          file.file,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, error, stackTrace) => Center(child: FaIcon(imageOrFileIcon(file.contentType), color: muted)),
+                        )
+                      : Center(child: FaIcon(imageOrFileIcon(file.contentType), color: muted)),
+                ),
+              ),
+              if (onRemove != null)
+                Positioned(
+                  top: -6,
+                  right: -10,
+                  child: IconButton(
+                    tooltip: context.t.screenTickets.create.removeAttachment,
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(width: 22, height: 22),
+                    onPressed: onRemove,
+                    icon: Container(
+                      width: 20,
+                      height: 20,
+                      decoration: BoxDecoration(color: scheme.outline, shape: BoxShape.circle),
+                      child: Center(child: FaIcon(FontAwesomeIcons.xmark, size: 10, color: scheme.surface)),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            file.name,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: AppFontSizes.badge, color: muted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Заметка над кэшированным списком: обновить не удалось, показаны
+/// сохранённые обращения; тап — повтор.
+class TicketStaleNoticeMaterial extends StatelessWidget {
+  const TicketStaleNoticeMaterial({super.key, required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+      dense: true,
+      leading: FaIcon(FontAwesomeIcons.circleExclamation, size: 15, color: muted),
+      title: Text(
+        context.t.screenTickets.stale,
+        style: TextStyle(fontSize: AppFontSizes.caption, color: muted),
+      ),
+      onTap: onRetry,
+    );
+  }
+}

@@ -60,6 +60,7 @@ class TranslationsRu extends Translations with BaseTranslations<AppLocale, Trans
 	@override late final _Translations$screenChatInfo$ru screenChatInfo = _Translations$screenChatInfo$ru._(_root);
 	@override late final _Translations$screenChatThemes$ru screenChatThemes = _Translations$screenChatThemes$ru._(_root);
 	@override late final _Translations$screenSettingsDevices$ru screenSettingsDevices = _Translations$screenSettingsDevices$ru._(_root);
+	@override late final _Translations$screenTickets$ru screenTickets = _Translations$screenTickets$ru._(_root);
 	@override late final _Translations$screenSettingsAboutApplication$ru screenSettingsAboutApplication = _Translations$screenSettingsAboutApplication$ru._(_root);
 	@override late final _Translations$screenSettingsLanguage$ru screenSettingsLanguage = _Translations$screenSettingsLanguage$ru._(_root);
 	@override late final _Translations$screenSettingsPasscode$ru screenSettingsPasscode = _Translations$screenSettingsPasscode$ru._(_root);
@@ -920,6 +921,8 @@ class _Translations$screenSettings$ru extends Translations$screenSettings$en {
 	@override String get dataAndStorage => _root.screenSettingsData.dataAndStorage;
 	@override String get privacyAndSecurity => 'Конфиденциальность';
 	@override String get aboutApplication => 'О приложении';
+	@override String get ticketsMy => 'Мои обращения';
+	@override String get ticketsExportLogs => 'Экспорт логов';
 	@override String get licenses => 'Лицензии';
 	@override String get logs => 'Логи';
 	@override String get logout => 'Выйти';
@@ -1298,6 +1301,39 @@ class _Translations$screenSettingsDevices$ru extends Translations$screenSettings
 	@override String get cancel => _root.common.cancel;
 	@override String get online => _root.common.online;
 	@override String get terminate => 'Завершить';
+}
+
+// Path: screenTickets
+class _Translations$screenTickets$ru extends Translations$screenTickets$en {
+	_Translations$screenTickets$ru._(TranslationsRu root) : this._root = root, super.internal(root);
+
+	final TranslationsRu _root; // ignore: unused_field
+
+	// Translations
+	@override String get title => 'Мои обращения';
+	@override String get newTicket => 'Новое обращение';
+	@override String get empty => 'Сообщите об ошибке или предложите идею — поддержка ответит здесь.';
+	@override String get loadFailed => 'Не удалось загрузить обращения';
+	@override String get retry => 'Повторить';
+	@override String get stale => 'Не удалось обновить — показаны сохранённые обращения. Нажмите, чтобы повторить.';
+	@override String get statusNew => 'Новый';
+	@override String get statusInProgress => 'В обработке';
+	@override String get statusClosed => 'Закрыт';
+	@override String get statusDone => 'Выполнено';
+	@override String get categoryBug => 'Ошибка';
+	@override String get categoryFeature => 'Предложение';
+	@override String get categoryQuestion => 'Вопрос';
+	@override String get newAnswer => 'Новый ответ';
+	@override String comments({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n,
+		one: '${n} комментарий',
+		few: '${n} комментария',
+		many: '${n} комментариев',
+		other: '${n} комментария',
+	);
+	@override late final _Translations$screenTickets$wait$ru wait = _Translations$screenTickets$wait$ru._(_root);
+	@override late final _Translations$screenTickets$create$ru create = _Translations$screenTickets$create$ru._(_root);
+	@override late final _Translations$screenTickets$card$ru card = _Translations$screenTickets$card$ru._(_root);
+	@override late final _Translations$screenTickets$error$ru error = _Translations$screenTickets$error$ru._(_root);
 }
 
 // Path: screenSettingsAboutApplication
@@ -2392,6 +2428,119 @@ class _Translations$screenChat$textMenu$ru extends Translations$screenChat$textM
 	@override String get stopSpeaking => 'Прекратить говорить';
 }
 
+// Path: screenTickets.wait
+class _Translations$screenTickets$wait$ru extends Translations$screenTickets$wait$en {
+	_Translations$screenTickets$wait$ru._(TranslationsRu root) : this._root = root, super.internal(root);
+
+	final TranslationsRu _root; // ignore: unused_field
+
+	// Translations
+	@override String hours({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n,
+		one: '${n} час',
+		few: '${n} часа',
+		many: '${n} часов',
+		other: '${n} часа',
+	);
+	@override String minutes({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n,
+		one: '${n} минута',
+		few: '${n} минуты',
+		many: '${n} минут',
+		other: '${n} минуты',
+	);
+	@override String seconds({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n,
+		one: '${n} секунда',
+		few: '${n} секунды',
+		many: '${n} секунд',
+		other: '${n} секунды',
+	);
+}
+
+// Path: screenTickets.create
+class _Translations$screenTickets$create$ru extends Translations$screenTickets$create$en {
+	_Translations$screenTickets$create$ru._(TranslationsRu root) : this._root = root, super.internal(root);
+
+	final TranslationsRu _root; // ignore: unused_field
+
+	// Translations
+	@override String get title => 'Новое обращение';
+	@override String get category => 'Тип';
+	@override String get subject => 'Тема';
+	@override String get subjectPlaceholder => 'Коротко: что случилось';
+	@override String get description => 'Описание';
+	@override String get descriptionPlaceholder => 'Что вы делали, что ожидали и что получилось';
+	@override String get attachments => 'Вложения';
+	@override String attachmentsHint({required Object count, required Object size}) => 'До ${count} файлов по ${size} МБ — скриншоты, фото или любой файл.';
+	@override String get addAttachment => 'Добавить файл';
+	@override String get removeAttachment => 'Убрать файл';
+	@override String get attachLog => 'Приложить журнал приложения';
+	@override String get attachLogHint => 'Технические данные о работе приложения на этом устройстве: версии, ошибки, соединение. Может содержать номера телефонов. Помогает найти причину ошибки.';
+	@override String deviceCaption({required Object device, required Object os, required Object version, required Object build}) => 'Сведения об устройстве будут отправлены автоматически: ${device}, ${os}, Iperon ${version} (${build}).';
+	@override String get send => 'Отправить обращение';
+	@override String sending({required Object percent}) => 'Отправка… ${percent}%';
+}
+
+// Path: screenTickets.card
+class _Translations$screenTickets$card$ru extends Translations$screenTickets$card$en {
+	_Translations$screenTickets$card$ru._(TranslationsRu root) : this._root = root, super.internal(root);
+
+	final TranslationsRu _root; // ignore: unused_field
+
+	// Translations
+	@override String get number => 'Номер обращения';
+	@override String get copyNumber => 'Скопировать номер';
+	@override String get numberCopied => 'Номер обращения скопирован';
+	@override String created({required Object date}) => 'Создано ${date}';
+	@override String get category => 'Тип';
+	@override String get description => 'Описание';
+	@override String get attachments => 'Вложения';
+	@override String get openFile => 'Открыть';
+	@override String get downloading => 'Загрузка…';
+	@override String get device => 'Сведения об устройстве';
+	@override String deviceValue({required Object kind, required Object os, required Object app}) => '${kind}, ${os}, Iperon ${app}';
+	@override String get devicePhone => 'Телефон';
+	@override String get deviceTablet => 'Планшет';
+	@override String get deviceComputer => 'Компьютер';
+	@override String get log => 'Журнал приложения';
+	@override String get deviceModel => 'Модель';
+	@override String get deviceSystem => 'Система';
+	@override String get deviceApp => 'Приложение';
+	@override String get deviceLocale => 'Язык';
+	@override String get deviceEmulator => 'Эмулятор (не физическое устройство)';
+	@override String fixedIn({required Object version}) => 'Исправлено в версии ${version}';
+	@override String get support => 'Поддержка Iperon';
+	@override String get you => 'Вы';
+	@override String statusChanged({required Object status}) => 'Статус изменён на «${status}»';
+	@override String get inputPlaceholder => 'Сообщение поддержке';
+	@override String get send => 'Отправить';
+	@override String get finishedNote => 'Обращение закрыто. Поддержка больше не ответит по нему — при необходимости заведите новое.';
+	@override String get closeTicket => 'Закрыть обращение';
+	@override String get closeTitle => 'Закрыть обращение?';
+	@override String get closeMessage => 'Поддержка больше не ответит по этому обращению. Отменить закрытие нельзя.';
+}
+
+// Path: screenTickets.error
+class _Translations$screenTickets$error$ru extends Translations$screenTickets$error$en {
+	_Translations$screenTickets$error$ru._(TranslationsRu root) : this._root = root, super.internal(root);
+
+	final TranslationsRu _root; // ignore: unused_field
+
+	// Translations
+	@override String subject({required Object count}) => 'Укажите тему — до ${count} символов.';
+	@override String description({required Object count}) => 'Укажите описание — до ${count} символов.';
+	@override String commentTooLong({required Object count}) => 'Сообщение слишком длинное — до ${count} символов.';
+	@override String tooManyFiles({required Object count}) => 'Можно прикрепить не больше ${count} файлов.';
+	@override String fileTooLarge({required Object size}) => 'Файл больше ${size} МБ прикрепить нельзя.';
+	@override String get upload => 'Файл не загрузился. Проверьте соединение и попробуйте ещё раз.';
+	@override String get closed => 'Обращение уже закрыто — написать поддержке по нему нельзя.';
+	@override String get limit => 'У вас слишком много открытых обращений. Дождитесь ответа поддержки или закройте лишние.';
+	@override String get invalid => 'Сервер отклонил обращение. Проверьте тему, описание и вложения.';
+	@override String get notFound => 'Обращение не найдено.';
+	@override String get disabled => 'Обращения в поддержку временно отключены.';
+	@override String flood({required Object time}) => 'Слишком много действий подряд. Попробуйте через ${time}.';
+	@override String get unknown => 'Не получилось. Попробуйте ещё раз.';
+	@override String get download => 'Файл не загрузился. Проверьте соединение и попробуйте ещё раз.';
+}
+
 // Path: screenAuthBlocked.reasons
 class _Translations$screenAuthBlocked$reasons$ru extends Translations$screenAuthBlocked$reasons$en {
 	_Translations$screenAuthBlocked$reasons$ru._(TranslationsRu root) : this._root = root, super.internal(root);
@@ -3092,6 +3241,8 @@ extension on TranslationsRu {
 			'screenSettings.dataAndStorage' => _root.screenSettingsData.dataAndStorage,
 			'screenSettings.privacyAndSecurity' => 'Конфиденциальность',
 			'screenSettings.aboutApplication' => 'О приложении',
+			'screenSettings.ticketsMy' => 'Мои обращения',
+			'screenSettings.ticketsExportLogs' => 'Экспорт логов',
 			'screenSettings.licenses' => 'Лицензии',
 			'screenSettings.logs' => 'Логи',
 			'screenSettings.logout' => 'Выйти',
@@ -3398,6 +3549,85 @@ extension on TranslationsRu {
 			'screenSettingsDevices.cancel' => _root.common.cancel,
 			'screenSettingsDevices.online' => _root.common.online,
 			'screenSettingsDevices.terminate' => 'Завершить',
+			'screenTickets.title' => 'Мои обращения',
+			'screenTickets.newTicket' => 'Новое обращение',
+			'screenTickets.empty' => 'Сообщите об ошибке или предложите идею — поддержка ответит здесь.',
+			'screenTickets.loadFailed' => 'Не удалось загрузить обращения',
+			'screenTickets.retry' => 'Повторить',
+			'screenTickets.stale' => 'Не удалось обновить — показаны сохранённые обращения. Нажмите, чтобы повторить.',
+			'screenTickets.statusNew' => 'Новый',
+			'screenTickets.statusInProgress' => 'В обработке',
+			'screenTickets.statusClosed' => 'Закрыт',
+			'screenTickets.statusDone' => 'Выполнено',
+			'screenTickets.categoryBug' => 'Ошибка',
+			'screenTickets.categoryFeature' => 'Предложение',
+			'screenTickets.categoryQuestion' => 'Вопрос',
+			'screenTickets.newAnswer' => 'Новый ответ',
+			'screenTickets.comments' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} комментарий', few: '${n} комментария', many: '${n} комментариев', other: '${n} комментария', ), 
+			'screenTickets.wait.hours' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} час', few: '${n} часа', many: '${n} часов', other: '${n} часа', ), 
+			'screenTickets.wait.minutes' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} минута', few: '${n} минуты', many: '${n} минут', other: '${n} минуты', ), 
+			'screenTickets.wait.seconds' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} секунда', few: '${n} секунды', many: '${n} секунд', other: '${n} секунды', ), 
+			'screenTickets.create.title' => 'Новое обращение',
+			'screenTickets.create.category' => 'Тип',
+			'screenTickets.create.subject' => 'Тема',
+			'screenTickets.create.subjectPlaceholder' => 'Коротко: что случилось',
+			'screenTickets.create.description' => 'Описание',
+			'screenTickets.create.descriptionPlaceholder' => 'Что вы делали, что ожидали и что получилось',
+			'screenTickets.create.attachments' => 'Вложения',
+			'screenTickets.create.attachmentsHint' => ({required Object count, required Object size}) => 'До ${count} файлов по ${size} МБ — скриншоты, фото или любой файл.',
+			'screenTickets.create.addAttachment' => 'Добавить файл',
+			'screenTickets.create.removeAttachment' => 'Убрать файл',
+			'screenTickets.create.attachLog' => 'Приложить журнал приложения',
+			'screenTickets.create.attachLogHint' => 'Технические данные о работе приложения на этом устройстве: версии, ошибки, соединение. Может содержать номера телефонов. Помогает найти причину ошибки.',
+			'screenTickets.create.deviceCaption' => ({required Object device, required Object os, required Object version, required Object build}) => 'Сведения об устройстве будут отправлены автоматически: ${device}, ${os}, Iperon ${version} (${build}).',
+			'screenTickets.create.send' => 'Отправить обращение',
+			'screenTickets.create.sending' => ({required Object percent}) => 'Отправка… ${percent}%',
+			'screenTickets.card.number' => 'Номер обращения',
+			'screenTickets.card.copyNumber' => 'Скопировать номер',
+			'screenTickets.card.numberCopied' => 'Номер обращения скопирован',
+			'screenTickets.card.created' => ({required Object date}) => 'Создано ${date}',
+			'screenTickets.card.category' => 'Тип',
+			'screenTickets.card.description' => 'Описание',
+			'screenTickets.card.attachments' => 'Вложения',
+			'screenTickets.card.openFile' => 'Открыть',
+			'screenTickets.card.downloading' => 'Загрузка…',
+			'screenTickets.card.device' => 'Сведения об устройстве',
+			'screenTickets.card.deviceValue' => ({required Object kind, required Object os, required Object app}) => '${kind}, ${os}, Iperon ${app}',
+			'screenTickets.card.devicePhone' => 'Телефон',
+			'screenTickets.card.deviceTablet' => 'Планшет',
+			'screenTickets.card.deviceComputer' => 'Компьютер',
+			'screenTickets.card.log' => 'Журнал приложения',
+			'screenTickets.card.deviceModel' => 'Модель',
+			'screenTickets.card.deviceSystem' => 'Система',
+			'screenTickets.card.deviceApp' => 'Приложение',
+			'screenTickets.card.deviceLocale' => 'Язык',
+			'screenTickets.card.deviceEmulator' => 'Эмулятор (не физическое устройство)',
+			'screenTickets.card.fixedIn' => ({required Object version}) => 'Исправлено в версии ${version}',
+			'screenTickets.card.support' => 'Поддержка Iperon',
+			'screenTickets.card.you' => 'Вы',
+			'screenTickets.card.statusChanged' => ({required Object status}) => 'Статус изменён на «${status}»',
+			'screenTickets.card.inputPlaceholder' => 'Сообщение поддержке',
+			_ => null,
+		} ?? switch (path) {
+			'screenTickets.card.send' => 'Отправить',
+			'screenTickets.card.finishedNote' => 'Обращение закрыто. Поддержка больше не ответит по нему — при необходимости заведите новое.',
+			'screenTickets.card.closeTicket' => 'Закрыть обращение',
+			'screenTickets.card.closeTitle' => 'Закрыть обращение?',
+			'screenTickets.card.closeMessage' => 'Поддержка больше не ответит по этому обращению. Отменить закрытие нельзя.',
+			'screenTickets.error.subject' => ({required Object count}) => 'Укажите тему — до ${count} символов.',
+			'screenTickets.error.description' => ({required Object count}) => 'Укажите описание — до ${count} символов.',
+			'screenTickets.error.commentTooLong' => ({required Object count}) => 'Сообщение слишком длинное — до ${count} символов.',
+			'screenTickets.error.tooManyFiles' => ({required Object count}) => 'Можно прикрепить не больше ${count} файлов.',
+			'screenTickets.error.fileTooLarge' => ({required Object size}) => 'Файл больше ${size} МБ прикрепить нельзя.',
+			'screenTickets.error.upload' => 'Файл не загрузился. Проверьте соединение и попробуйте ещё раз.',
+			'screenTickets.error.closed' => 'Обращение уже закрыто — написать поддержке по нему нельзя.',
+			'screenTickets.error.limit' => 'У вас слишком много открытых обращений. Дождитесь ответа поддержки или закройте лишние.',
+			'screenTickets.error.invalid' => 'Сервер отклонил обращение. Проверьте тему, описание и вложения.',
+			'screenTickets.error.notFound' => 'Обращение не найдено.',
+			'screenTickets.error.disabled' => 'Обращения в поддержку временно отключены.',
+			'screenTickets.error.flood' => ({required Object time}) => 'Слишком много действий подряд. Попробуйте через ${time}.',
+			'screenTickets.error.unknown' => 'Не получилось. Попробуйте ещё раз.',
+			'screenTickets.error.download' => 'Файл не загрузился. Проверьте соединение и попробуйте ещё раз.',
 			'screenSettingsAboutApplication.aboutApplication' => _root.screenSettings.aboutApplication,
 			'screenSettingsAboutApplication.version' => ({required Object version, required Object build}) => 'Версия ${version} (${build})',
 			'screenSettingsAboutApplication.licenses' => 'Лицензии',
@@ -3458,8 +3688,6 @@ extension on TranslationsRu {
 			'sessionsPrivacyAndSecurity.aboutMePreviewHidden' => '«О себе» не видно',
 			'sessionsPrivacyAndSecurity.aboutMePreviewSample' => 'Люблю горы и хороший кофе ☕',
 			'sessionsPrivacyAndSecurity.whoCanSeeAboutMe' => 'Кто может видеть моё «О себе»',
-			_ => null,
-		} ?? switch (path) {
 			'sessionsPrivacyAndSecurity.lastSeen' => 'Время захода',
 			'sessionsPrivacyAndSecurity.whoCanSeeLastSeen' => 'Кто может видеть время моего захода',
 			'sessionsPrivacyAndSecurity.lastSeenPreviewAll' => 'Так вас видят все',
@@ -3893,6 +4121,8 @@ extension on TranslationsRu {
 			'chatTtl.done' => 'Готово',
 			'chatTtl.days' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} день', few: '${n} дня', many: '${n} дней', other: '${n} дня', ), 
 			'chatTtl.weeks' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} неделя', few: '${n} недели', many: '${n} недель', other: '${n} недели', ), 
+			_ => null,
+		} ?? switch (path) {
 			'chatTtl.months' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} месяц', few: '${n} месяца', many: '${n} месяцев', other: '${n} месяца', ), 
 			'chatTtl.years' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} год', few: '${n} года', many: '${n} лет', other: '${n} года', ), 
 			'chatTtl.chatFooter' => 'Новые сообщения в этом чате будут удаляться у вас и у собеседника через выбранное время после отправки.',
@@ -3972,8 +4202,6 @@ extension on TranslationsRu {
 			'systemNotice.methodPasskey' => 'ключ доступа',
 			'systemNotice.methodYandex' => 'Яндекс ID',
 			'systemNotice.methodVk' => 'VK ID',
-			_ => null,
-		} ?? switch (path) {
 			'systemNotice.notMeHint' => 'Если это были не вы, нажмите «Это не я», чтобы завершить сеанс, и включите облачный пароль.',
 			'systemNotice.cloudPasswordSetTitle' => 'Облачный пароль включён',
 			'systemNotice.cloudPasswordSet' => 'Теперь для входа в аккаунт на новом устройстве нужен облачный пароль.',

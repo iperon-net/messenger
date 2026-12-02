@@ -10,6 +10,7 @@ import '../../cubit.dart';
 import '../../components.dart';
 import '../chats/chat_folders_cupertino.dart';
 import 'settings_accounts_cupertino.dart';
+import 'settings_tickets_cupertino.dart';
 
 class SettingsCupertino extends StatefulWidget {
   const SettingsCupertino({super.key});
@@ -157,6 +158,8 @@ class _SettingsCupertino extends State<SettingsCupertino> {
                     ),
                   ],
                 ),
+                // «Обратная связь» — своя группа (план 15): обращения в поддержку и экспорт логов.
+                SettingsTicketsSectionCupertino(unread: state.ticketsUnread),
                 // Отдельной группой: версии приложения, Flutter, Dart и лицензии библиотек.
                 CupertinoListSection.insetGrouped(
                   backgroundColor: ThemesCupertino.groupedBackground.resolveFrom(context),

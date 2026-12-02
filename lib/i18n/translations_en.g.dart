@@ -62,6 +62,7 @@ class Translations with BaseTranslations<AppLocale, Translations> {
 	late final Translations$screenChatInfo$en screenChatInfo = Translations$screenChatInfo$en.internal(_root);
 	late final Translations$screenChatThemes$en screenChatThemes = Translations$screenChatThemes$en.internal(_root);
 	late final Translations$screenSettingsDevices$en screenSettingsDevices = Translations$screenSettingsDevices$en.internal(_root);
+	late final Translations$screenTickets$en screenTickets = Translations$screenTickets$en.internal(_root);
 	late final Translations$screenSettingsAboutApplication$en screenSettingsAboutApplication = Translations$screenSettingsAboutApplication$en.internal(_root);
 	late final Translations$screenSettingsLanguage$en screenSettingsLanguage = Translations$screenSettingsLanguage$en.internal(_root);
 	late final Translations$screenSettingsPasscode$en screenSettingsPasscode = Translations$screenSettingsPasscode$en.internal(_root);
@@ -2178,6 +2179,12 @@ class Translations$screenSettings$en {
 	/// en: 'About the application'
 	String get aboutApplication => 'About the application';
 
+	/// en: 'My tickets'
+	String get ticketsMy => 'My tickets';
+
+	/// en: 'Export logs'
+	String get ticketsExportLogs => 'Export logs';
+
 	/// en: 'Licenses'
 	String get licenses => 'Licenses';
 
@@ -3167,6 +3174,68 @@ class Translations$screenSettingsDevices$en {
 
 	/// en: 'Terminate'
 	String get terminate => 'Terminate';
+}
+
+// Path: screenTickets
+class Translations$screenTickets$en {
+	Translations$screenTickets$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'My tickets'
+	String get title => 'My tickets';
+
+	/// en: 'New ticket'
+	String get newTicket => 'New ticket';
+
+	/// en: 'Report a bug or suggest an idea — support will reply here.'
+	String get empty => 'Report a bug or suggest an idea — support will reply here.';
+
+	/// en: 'Couldn't load tickets'
+	String get loadFailed => 'Couldn\'t load tickets';
+
+	/// en: 'Retry'
+	String get retry => 'Retry';
+
+	/// en: 'Couldn't update — showing saved tickets. Tap to retry.'
+	String get stale => 'Couldn\'t update — showing saved tickets. Tap to retry.';
+
+	/// en: 'New'
+	String get statusNew => 'New';
+
+	/// en: 'In progress'
+	String get statusInProgress => 'In progress';
+
+	/// en: 'Closed'
+	String get statusClosed => 'Closed';
+
+	/// en: 'Done'
+	String get statusDone => 'Done';
+
+	/// en: 'Bug'
+	String get categoryBug => 'Bug';
+
+	/// en: 'Suggestion'
+	String get categoryFeature => 'Suggestion';
+
+	/// en: 'Question'
+	String get categoryQuestion => 'Question';
+
+	/// en: 'New reply'
+	String get newAnswer => 'New reply';
+
+	/// en: '(one) {{n} comment} (other) {{n} comments}'
+	String comments({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} comment',
+		other: '${n} comments',
+	);
+
+	late final Translations$screenTickets$wait$en wait = Translations$screenTickets$wait$en.internal(_root);
+	late final Translations$screenTickets$create$en create = Translations$screenTickets$create$en.internal(_root);
+	late final Translations$screenTickets$card$en card = Translations$screenTickets$card$en.internal(_root);
+	late final Translations$screenTickets$error$en error = Translations$screenTickets$error$en.internal(_root);
 }
 
 // Path: screenSettingsAboutApplication
@@ -5612,6 +5681,237 @@ class Translations$screenChat$textMenu$en {
 	String get stopSpeaking => 'Stop Speaking';
 }
 
+// Path: screenTickets.wait
+class Translations$screenTickets$wait$en {
+	Translations$screenTickets$wait$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: '(one) {{n} hour} (other) {{n} hours}'
+	String hours({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} hour',
+		other: '${n} hours',
+	);
+
+	/// en: '(one) {{n} minute} (other) {{n} minutes}'
+	String minutes({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} minute',
+		other: '${n} minutes',
+	);
+
+	/// en: '(one) {{n} second} (other) {{n} seconds}'
+	String seconds({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} second',
+		other: '${n} seconds',
+	);
+}
+
+// Path: screenTickets.create
+class Translations$screenTickets$create$en {
+	Translations$screenTickets$create$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'New ticket'
+	String get title => 'New ticket';
+
+	/// en: 'Type'
+	String get category => 'Type';
+
+	/// en: 'Subject'
+	String get subject => 'Subject';
+
+	/// en: 'In short: what happened'
+	String get subjectPlaceholder => 'In short: what happened';
+
+	/// en: 'Description'
+	String get description => 'Description';
+
+	/// en: 'What you did, what you expected and what happened'
+	String get descriptionPlaceholder => 'What you did, what you expected and what happened';
+
+	/// en: 'Attachments'
+	String get attachments => 'Attachments';
+
+	/// en: 'Up to {count} files of {size} MB each — screenshots, photos or any file.'
+	String attachmentsHint({required Object count, required Object size}) => 'Up to ${count} files of ${size} MB each — screenshots, photos or any file.';
+
+	/// en: 'Add file'
+	String get addAttachment => 'Add file';
+
+	/// en: 'Remove file'
+	String get removeAttachment => 'Remove file';
+
+	/// en: 'Attach app log'
+	String get attachLog => 'Attach app log';
+
+	/// en: 'Technical data about how the app works on this device: versions, errors, connectivity. May contain phone numbers. Helps find the cause of a bug.'
+	String get attachLogHint => 'Technical data about how the app works on this device: versions, errors, connectivity. May contain phone numbers. Helps find the cause of a bug.';
+
+	/// en: 'Device info is sent automatically: {device}, {os}, Iperon {version} ({build}).'
+	String deviceCaption({required Object device, required Object os, required Object version, required Object build}) => 'Device info is sent automatically: ${device}, ${os}, Iperon ${version} (${build}).';
+
+	/// en: 'Submit ticket'
+	String get send => 'Submit ticket';
+
+	/// en: 'Sending… {percent}%'
+	String sending({required Object percent}) => 'Sending… ${percent}%';
+}
+
+// Path: screenTickets.card
+class Translations$screenTickets$card$en {
+	Translations$screenTickets$card$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'Ticket number'
+	String get number => 'Ticket number';
+
+	/// en: 'Copy ticket number'
+	String get copyNumber => 'Copy ticket number';
+
+	/// en: 'Ticket number copied'
+	String get numberCopied => 'Ticket number copied';
+
+	/// en: 'Created {date}'
+	String created({required Object date}) => 'Created ${date}';
+
+	/// en: 'Type'
+	String get category => 'Type';
+
+	/// en: 'Description'
+	String get description => 'Description';
+
+	/// en: 'Attachments'
+	String get attachments => 'Attachments';
+
+	/// en: 'Open'
+	String get openFile => 'Open';
+
+	/// en: 'Downloading…'
+	String get downloading => 'Downloading…';
+
+	/// en: 'Device info'
+	String get device => 'Device info';
+
+	/// en: '{kind}, {os}, Iperon {app}'
+	String deviceValue({required Object kind, required Object os, required Object app}) => '${kind}, ${os}, Iperon ${app}';
+
+	/// en: 'Phone'
+	String get devicePhone => 'Phone';
+
+	/// en: 'Tablet'
+	String get deviceTablet => 'Tablet';
+
+	/// en: 'Computer'
+	String get deviceComputer => 'Computer';
+
+	/// en: 'App log'
+	String get log => 'App log';
+
+	/// en: 'Model'
+	String get deviceModel => 'Model';
+
+	/// en: 'System'
+	String get deviceSystem => 'System';
+
+	/// en: 'App'
+	String get deviceApp => 'App';
+
+	/// en: 'Language'
+	String get deviceLocale => 'Language';
+
+	/// en: 'Emulator (not a physical device)'
+	String get deviceEmulator => 'Emulator (not a physical device)';
+
+	/// en: 'Fixed in version {version}'
+	String fixedIn({required Object version}) => 'Fixed in version ${version}';
+
+	/// en: 'Iperon Support'
+	String get support => 'Iperon Support';
+
+	/// en: 'You'
+	String get you => 'You';
+
+	/// en: 'Status changed to “{status}”'
+	String statusChanged({required Object status}) => 'Status changed to “${status}”';
+
+	/// en: 'Message to support'
+	String get inputPlaceholder => 'Message to support';
+
+	/// en: 'Send'
+	String get send => 'Send';
+
+	/// en: 'The ticket is closed. Support won't reply to it anymore — open a new one if needed.'
+	String get finishedNote => 'The ticket is closed. Support won\'t reply to it anymore — open a new one if needed.';
+
+	/// en: 'Close ticket'
+	String get closeTicket => 'Close ticket';
+
+	/// en: 'Close the ticket?'
+	String get closeTitle => 'Close the ticket?';
+
+	/// en: 'Support won't reply to this ticket anymore. This can't be undone.'
+	String get closeMessage => 'Support won\'t reply to this ticket anymore. This can\'t be undone.';
+}
+
+// Path: screenTickets.error
+class Translations$screenTickets$error$en {
+	Translations$screenTickets$error$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'Add a subject — up to {count} characters.'
+	String subject({required Object count}) => 'Add a subject — up to ${count} characters.';
+
+	/// en: 'Add a description — up to {count} characters.'
+	String description({required Object count}) => 'Add a description — up to ${count} characters.';
+
+	/// en: 'The message is too long — up to {count} characters.'
+	String commentTooLong({required Object count}) => 'The message is too long — up to ${count} characters.';
+
+	/// en: 'You can attach no more than {count} files.'
+	String tooManyFiles({required Object count}) => 'You can attach no more than ${count} files.';
+
+	/// en: 'A file over {size} MB can't be attached.'
+	String fileTooLarge({required Object size}) => 'A file over ${size} MB can\'t be attached.';
+
+	/// en: 'The file didn't upload. Check your connection and try again.'
+	String get upload => 'The file didn\'t upload. Check your connection and try again.';
+
+	/// en: 'The ticket is already closed — you can't message support about it.'
+	String get closed => 'The ticket is already closed — you can\'t message support about it.';
+
+	/// en: 'You have too many open tickets. Wait for a support reply or close the extra ones.'
+	String get limit => 'You have too many open tickets. Wait for a support reply or close the extra ones.';
+
+	/// en: 'The server rejected the ticket. Check the subject, description and attachments.'
+	String get invalid => 'The server rejected the ticket. Check the subject, description and attachments.';
+
+	/// en: 'Ticket not found.'
+	String get notFound => 'Ticket not found.';
+
+	/// en: 'Support tickets are temporarily disabled.'
+	String get disabled => 'Support tickets are temporarily disabled.';
+
+	/// en: 'Too many actions in a row. Try again in {time}.'
+	String flood({required Object time}) => 'Too many actions in a row. Try again in ${time}.';
+
+	/// en: 'Something went wrong. Please try again.'
+	String get unknown => 'Something went wrong. Please try again.';
+
+	/// en: 'The file didn't download. Check your connection and try again.'
+	String get download => 'The file didn\'t download. Check your connection and try again.';
+}
+
 // Path: screenAuthBlocked.reasons
 class Translations$screenAuthBlocked$reasons$en {
 	Translations$screenAuthBlocked$reasons$en.internal(this._root);
@@ -6340,6 +6640,8 @@ extension on Translations {
 			'screenSettings.dataAndStorage' => _root.screenSettingsData.dataAndStorage,
 			'screenSettings.privacyAndSecurity' => 'Privacy and security',
 			'screenSettings.aboutApplication' => 'About the application',
+			'screenSettings.ticketsMy' => 'My tickets',
+			'screenSettings.ticketsExportLogs' => 'Export logs',
 			'screenSettings.licenses' => 'Licenses',
 			'screenSettings.logs' => 'Logs',
 			'screenSettings.logout' => 'Logout',
@@ -6646,6 +6948,85 @@ extension on Translations {
 			'screenSettingsDevices.cancel' => _root.common.cancel,
 			'screenSettingsDevices.online' => _root.common.online,
 			'screenSettingsDevices.terminate' => 'Terminate',
+			'screenTickets.title' => 'My tickets',
+			'screenTickets.newTicket' => 'New ticket',
+			'screenTickets.empty' => 'Report a bug or suggest an idea — support will reply here.',
+			'screenTickets.loadFailed' => 'Couldn\'t load tickets',
+			'screenTickets.retry' => 'Retry',
+			'screenTickets.stale' => 'Couldn\'t update — showing saved tickets. Tap to retry.',
+			'screenTickets.statusNew' => 'New',
+			'screenTickets.statusInProgress' => 'In progress',
+			'screenTickets.statusClosed' => 'Closed',
+			'screenTickets.statusDone' => 'Done',
+			'screenTickets.categoryBug' => 'Bug',
+			'screenTickets.categoryFeature' => 'Suggestion',
+			'screenTickets.categoryQuestion' => 'Question',
+			'screenTickets.newAnswer' => 'New reply',
+			'screenTickets.comments' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} comment', other: '${n} comments', ), 
+			'screenTickets.wait.hours' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} hour', other: '${n} hours', ), 
+			'screenTickets.wait.minutes' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} minute', other: '${n} minutes', ), 
+			'screenTickets.wait.seconds' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} second', other: '${n} seconds', ), 
+			'screenTickets.create.title' => 'New ticket',
+			'screenTickets.create.category' => 'Type',
+			'screenTickets.create.subject' => 'Subject',
+			'screenTickets.create.subjectPlaceholder' => 'In short: what happened',
+			'screenTickets.create.description' => 'Description',
+			'screenTickets.create.descriptionPlaceholder' => 'What you did, what you expected and what happened',
+			'screenTickets.create.attachments' => 'Attachments',
+			'screenTickets.create.attachmentsHint' => ({required Object count, required Object size}) => 'Up to ${count} files of ${size} MB each — screenshots, photos or any file.',
+			'screenTickets.create.addAttachment' => 'Add file',
+			'screenTickets.create.removeAttachment' => 'Remove file',
+			'screenTickets.create.attachLog' => 'Attach app log',
+			'screenTickets.create.attachLogHint' => 'Technical data about how the app works on this device: versions, errors, connectivity. May contain phone numbers. Helps find the cause of a bug.',
+			'screenTickets.create.deviceCaption' => ({required Object device, required Object os, required Object version, required Object build}) => 'Device info is sent automatically: ${device}, ${os}, Iperon ${version} (${build}).',
+			'screenTickets.create.send' => 'Submit ticket',
+			'screenTickets.create.sending' => ({required Object percent}) => 'Sending… ${percent}%',
+			'screenTickets.card.number' => 'Ticket number',
+			'screenTickets.card.copyNumber' => 'Copy ticket number',
+			'screenTickets.card.numberCopied' => 'Ticket number copied',
+			'screenTickets.card.created' => ({required Object date}) => 'Created ${date}',
+			'screenTickets.card.category' => 'Type',
+			'screenTickets.card.description' => 'Description',
+			'screenTickets.card.attachments' => 'Attachments',
+			'screenTickets.card.openFile' => 'Open',
+			'screenTickets.card.downloading' => 'Downloading…',
+			'screenTickets.card.device' => 'Device info',
+			'screenTickets.card.deviceValue' => ({required Object kind, required Object os, required Object app}) => '${kind}, ${os}, Iperon ${app}',
+			'screenTickets.card.devicePhone' => 'Phone',
+			'screenTickets.card.deviceTablet' => 'Tablet',
+			'screenTickets.card.deviceComputer' => 'Computer',
+			'screenTickets.card.log' => 'App log',
+			'screenTickets.card.deviceModel' => 'Model',
+			'screenTickets.card.deviceSystem' => 'System',
+			'screenTickets.card.deviceApp' => 'App',
+			'screenTickets.card.deviceLocale' => 'Language',
+			'screenTickets.card.deviceEmulator' => 'Emulator (not a physical device)',
+			'screenTickets.card.fixedIn' => ({required Object version}) => 'Fixed in version ${version}',
+			'screenTickets.card.support' => 'Iperon Support',
+			'screenTickets.card.you' => 'You',
+			'screenTickets.card.statusChanged' => ({required Object status}) => 'Status changed to “${status}”',
+			'screenTickets.card.inputPlaceholder' => 'Message to support',
+			_ => null,
+		} ?? switch (path) {
+			'screenTickets.card.send' => 'Send',
+			'screenTickets.card.finishedNote' => 'The ticket is closed. Support won\'t reply to it anymore — open a new one if needed.',
+			'screenTickets.card.closeTicket' => 'Close ticket',
+			'screenTickets.card.closeTitle' => 'Close the ticket?',
+			'screenTickets.card.closeMessage' => 'Support won\'t reply to this ticket anymore. This can\'t be undone.',
+			'screenTickets.error.subject' => ({required Object count}) => 'Add a subject — up to ${count} characters.',
+			'screenTickets.error.description' => ({required Object count}) => 'Add a description — up to ${count} characters.',
+			'screenTickets.error.commentTooLong' => ({required Object count}) => 'The message is too long — up to ${count} characters.',
+			'screenTickets.error.tooManyFiles' => ({required Object count}) => 'You can attach no more than ${count} files.',
+			'screenTickets.error.fileTooLarge' => ({required Object size}) => 'A file over ${size} MB can\'t be attached.',
+			'screenTickets.error.upload' => 'The file didn\'t upload. Check your connection and try again.',
+			'screenTickets.error.closed' => 'The ticket is already closed — you can\'t message support about it.',
+			'screenTickets.error.limit' => 'You have too many open tickets. Wait for a support reply or close the extra ones.',
+			'screenTickets.error.invalid' => 'The server rejected the ticket. Check the subject, description and attachments.',
+			'screenTickets.error.notFound' => 'Ticket not found.',
+			'screenTickets.error.disabled' => 'Support tickets are temporarily disabled.',
+			'screenTickets.error.flood' => ({required Object time}) => 'Too many actions in a row. Try again in ${time}.',
+			'screenTickets.error.unknown' => 'Something went wrong. Please try again.',
+			'screenTickets.error.download' => 'The file didn\'t download. Check your connection and try again.',
 			'screenSettingsAboutApplication.aboutApplication' => _root.screenSettings.aboutApplication,
 			'screenSettingsAboutApplication.version' => ({required Object version, required Object build}) => 'Version ${version} (${build})',
 			'screenSettingsAboutApplication.licenses' => 'Licenses',
@@ -6706,8 +7087,6 @@ extension on Translations {
 			'sessionsPrivacyAndSecurity.aboutMePreviewHidden' => 'About me is hidden',
 			'sessionsPrivacyAndSecurity.aboutMePreviewSample' => 'I love mountains and good coffee ☕',
 			'sessionsPrivacyAndSecurity.whoCanSeeAboutMe' => 'Who can see my About me',
-			_ => null,
-		} ?? switch (path) {
 			'sessionsPrivacyAndSecurity.lastSeen' => 'Last seen',
 			'sessionsPrivacyAndSecurity.whoCanSeeLastSeen' => 'Who can see my last seen',
 			'sessionsPrivacyAndSecurity.lastSeenPreviewAll' => 'How everyone sees you',
@@ -7141,6 +7520,8 @@ extension on Translations {
 			'chatTtl.done' => 'Done',
 			'chatTtl.days' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} day', other: '${n} days', ), 
 			'chatTtl.weeks' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} week', other: '${n} weeks', ), 
+			_ => null,
+		} ?? switch (path) {
 			'chatTtl.months' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} month', other: '${n} months', ), 
 			'chatTtl.years' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} year', other: '${n} years', ), 
 			'chatTtl.chatFooter' => 'New messages in this chat will be deleted for you and the other person after the selected time.',
@@ -7220,8 +7601,6 @@ extension on Translations {
 			'systemNotice.methodPasskey' => 'passkey',
 			'systemNotice.methodYandex' => 'Yandex ID',
 			'systemNotice.methodVk' => 'VK ID',
-			_ => null,
-		} ?? switch (path) {
 			'systemNotice.notMeHint' => 'If this wasn\'t you, tap “Not me” to end that session, and turn on a cloud password.',
 			'systemNotice.cloudPasswordSetTitle' => 'Cloud password enabled',
 			'systemNotice.cloudPasswordSet' => 'A cloud password is now required to log in to your account on a new device.',

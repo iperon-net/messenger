@@ -26,6 +26,9 @@ enum NavBarAction {
 
   /// Открыть меню («Все» и т. п.) — многоточие в круге.
   more,
+
+  /// «Новое / Добавить» — квадратный карандаш; подпись передаётся ([label]).
+  add,
 }
 
 /// Кнопка-значок в `leading`/`trailing` навбара и в шапках модальных листов
@@ -49,7 +52,10 @@ class NavBarButtonCupertino extends StatelessWidget {
   final AlignmentGeometry? alignment;
 
   const NavBarButtonCupertino(this.action, {required this.onPressed, this.label, this.loading = false, this.alignment, super.key})
-    : assert(label != null || (action != NavBarAction.clear && action != NavBarAction.more), 'label is required for clear/more');
+    : assert(
+        label != null || (action != NavBarAction.clear && action != NavBarAction.more && action != NavBarAction.add),
+        'label is required for clear/more/add',
+      );
 
   String _defaultLabel(Translations t) => switch (action) {
     NavBarAction.done => t.common.done,
@@ -58,7 +64,7 @@ class NavBarButtonCupertino extends StatelessWidget {
     NavBarAction.close => t.common.close,
     NavBarAction.edit => t.common.edit,
     // Своей общей подписи нет — передаётся [label].
-    NavBarAction.clear || NavBarAction.more => '',
+    NavBarAction.clear || NavBarAction.more || NavBarAction.add => '',
   };
 
   @override
@@ -72,6 +78,7 @@ class NavBarButtonCupertino extends StatelessWidget {
       NavBarAction.edit => HugeIcon(icon: HugeIcons.strokeRoundedPencilEdit02, color: color, size: 22),
       NavBarAction.clear => Icon(CupertinoIcons.trash, size: 22, color: color),
       NavBarAction.more => Icon(CupertinoIcons.ellipsis_circle, size: 24, color: color),
+      NavBarAction.add => Icon(CupertinoIcons.square_pencil, size: 24, color: color),
       NavBarAction.cancel || NavBarAction.close => Icon(CupertinoIcons.xmark, size: 20, color: color),
     };
     final leading = action == NavBarAction.cancel || action == NavBarAction.close;

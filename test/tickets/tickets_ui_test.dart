@@ -1,0 +1,443 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:cupertino_ui/cupertino_ui.dart' as c;
+import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:flutter/widgets.dart' show BuildContext, Builder, SizedBox, Size, Widget;
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:grpc/grpc.dart' show StatusCode;
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:material_ui/material_ui.dart' as m;
+import 'package:messenger/api.dart';
+import 'package:messenger/components/nav_bar_button_cupertino.dart';
+import 'package:messenger/cubit.dart';
+import 'package:messenger/di.dart';
+import 'package:messenger/i18n/translations.g.dart';
+import 'package:messenger/logger.dart';
+import 'package:messenger/protobuf/protos/tickets_v1.pb.dart';
+import 'package:messenger/protobuf/protos/v1.pb.dart' show MessageType;
+import 'package:messenger/repositories/repositories.dart';
+import 'package:messenger/screens/settings/settings_ticket_create_cupertino.dart';
+import 'package:messenger/screens/settings/settings_ticket_create_material.dart';
+import 'package:messenger/screens/settings/settings_ticket_cupertino.dart';
+import 'package:messenger/screens/settings/settings_ticket_material.dart';
+import 'package:messenger/screens/settings/settings_tickets_common.dart';
+import 'package:messenger/screens/settings/settings_tickets_cupertino.dart';
+import 'package:messenger/screens/settings/settings_tickets_material.dart';
+import 'package:messenger/settings.dart';
+import 'package:messenger/tickets/ticket_error.dart';
+import 'package:sqlite_async/sqlite_async.dart';
+
+import '../support/fake_api.dart';
+import 'support.dart';
+
+// Экраны обращений (план 15), оба варианта: секция в настройках, список из
+// кэша без сети, форма (проверка, блокировка без сети), карточка (ввод только
+// на открытом, закрытие с подтверждением).
+void main() {
+  late Translations t;
+
+  setUpAll(() async {
+    await initializeDateFormatting('ru');
+    t = await AppLocale.ru.build();
+    await LocaleSettings.setLocale(AppLocale.ru);
+  });
+
+  final first = Uint8List.fromList(List.filled(12, 1));
+  final adminComment = Uint8List.fromList(List.filled(12, 0xa2));
+  final adminComment2 = Uint8List.fromList(List.filled(12, 0xa3));
+
+  const offline = APICallStatus(status: APIStatus.error, statusCode: StatusCode.unavailable, error: 'grpcError.unableConnectServer');
+
+  Future<void> pump(WidgetTester tester, Widget child, {required bool material}) => tester.pumpWidget(
+    TranslationProvider(
+      child: material ? m.MaterialApp(home: child) : c.CupertinoApp(home: child),
+    ),
+  );
+
+  Finder button(NavBarAction action) => find.byWidgetPredicate((widget) => widget is NavBarButtonCupertino && widget.action == action);
+
+  errorDesignTests(() => t);
+
+  group('секция «Обратная связь»', () {
+    late FakeSettings settings;
+
+    setUp(() async {
+      await getIt.reset();
+      settings = FakeSettings();
+      getIt.registerSingleton<Settings>(settings);
+    });
+
+    tearDown(() async {
+      await getIt.reset();
+    });
+
+    for (final material in [false, true]) {
+      final platform = material ? 'Material' : 'Cupertino';
+
+      testWidgets('$platform: «Мои обращения» с бейджем и «Экспорт логов»; скрыта, когда обращения выключены', (tester) async {
+        await pump(
+          tester,
+          material ? const SettingsTicketsSectionMaterial(unread: 3) : const SettingsTicketsSectionCupertino(unread: 3),
+          material: material,
+        );
+
+        expect(find.text(t.screenSettings.ticketsMy), findsOneWidget);
+        expect(find.text(t.screenSettings.ticketsExportLogs), findsOneWidget);
+        expect(find.text('3'), findsOneWidget, reason: 'бейдж непрочитанных');
+        expect(
+          tester.getCenter(find.text(t.screenSettings.ticketsMy)).dy,
+          lessThan(tester.getCenter(find.text(t.screenSettings.ticketsExportLogs)).dy),
+        );
+
+        // Сервер выключил обращения — секция исчезает без перезапуска экрана.
+        settings.disabled = true;
+        settings.notifyListeners();
+        await tester.pump();
+        expect(find.text(t.screenSettings.ticketsMy), findsNothing);
+        expect(find.text(t.screenSettings.ticketsExportLogs), findsNothing);
+      });
+    }
+  });
+
+  group('список', () {
+    late Directory dir;
+    late SqliteDatabase db;
+    late TicketRepositories repositories;
+    late FakeApi api;
+    late TicketsCubit cubit;
+
+    setUp(() async {
+      dir = await Directory.systemTemp.createTemp('tickets_ui_list');
+      db = SqliteDatabase(path: '${dir.path}/iperon.db');
+      await Repositories.accountMigrations().migrate(db);
+      repositories = TicketRepositories(db);
+      api = FakeApi();
+      await getIt.reset();
+      getIt.registerSingleton<Logger>(Logger());
+      getIt.registerSingleton<API>(api);
+      getIt.registerSingleton<Repositories>(repositories);
+    });
+
+    tearDown(() async {
+      await cubit.close();
+      await api.dispose();
+      await db.close();
+      await dir.delete(recursive: true);
+      await getIt.reset();
+    });
+
+    for (final material in [false, true]) {
+      final platform = material ? 'Material' : 'Cupertino';
+
+      testWidgets('$platform: кэш остаётся без сети — тема, номер, статус', (tester) async {
+        api.enqueueUnaryResult(MessageType.TICKETS, offline);
+        // Кэш и инициализация (настоящая БД) — вне fake async зоны виджет-теста.
+        await tester.runAsync(() async {
+          await repositories.tickets.upsertItems([item(first, subject: 'Тема из кэша')]);
+          cubit = TicketsCubit();
+          await cubit.initialization();
+        });
+
+        await pump(
+          tester,
+          BlocProvider.value(value: cubit, child: material ? const SettingsTicketsMaterial() : const SettingsTicketsCupertino()),
+          material: material,
+        );
+
+        expect(find.text('Тема из кэша'), findsOneWidget);
+        expect(find.textContaining('IPR-K7M2Q9'), findsOneWidget, reason: 'номер в подписи строки');
+        expect(find.text(t.screenTickets.statusNew), findsOneWidget);
+        expect(find.text(t.screenTickets.stale), findsOneWidget, reason: 'обновить не удалось — заметка над кэшем');
+        expect(api.unaryCalls.single.type, MessageType.TICKETS);
+      });
+
+      testWidgets('$platform: пусто и сервер не ответил — «Повторить» и «Новое обращение»; повтор загружает список', (tester) async {
+        api.enqueueUnaryResult(MessageType.TICKETS, offline);
+        await tester.runAsync(() async {
+          cubit = TicketsCubit();
+          await cubit.initialization();
+        });
+        expect(cubit.state.failed, isTrue);
+
+        await pump(
+          tester,
+          BlocProvider.value(value: cubit, child: material ? const SettingsTicketsMaterial() : const SettingsTicketsCupertino()),
+          material: material,
+        );
+
+        expect(find.text(t.screenTickets.loadFailed), findsOneWidget);
+        expect(find.text(t.screenTickets.retry), findsOneWidget);
+        expect(find.text(t.screenTickets.newTicket), findsOneWidget);
+
+        // Повтор — новый запрос к серверу, ответ пишется в кэш (настоящая БД):
+        // тап — вне fake async зоны виджет-теста.
+        api.enqueueUnaryResponse(MessageType.TICKETS, Tickets_Response(items: [item(first)]).writeToBuffer());
+        await tester.runAsync(() async {
+          await tester.tap(find.text(t.screenTickets.retry));
+          await until(() => cubit.state.items.isNotEmpty && !cubit.state.refreshing);
+        });
+        await tester.pumpAndSettle();
+
+        expect(api.unaryCalls, hasLength(2));
+        expect(api.unaryCalls.last.type, MessageType.TICKETS);
+        expect(find.text(t.screenTickets.loadFailed), findsNothing);
+        expect(find.text(t.screenTickets.stale), findsNothing);
+        expect(find.textContaining('IPR-K7M2Q9'), findsOneWidget);
+      });
+    }
+  });
+
+  group('форма', () {
+    late Directory dir;
+    late SqliteDatabase db;
+    late TicketRepositories repositories;
+    late FakeApi api;
+    late FakeUtils utils;
+    late FakeUploadSource uploads;
+    late TicketCreateCubit cubit;
+
+    setUp(() async {
+      dir = await Directory.systemTemp.createTemp('tickets_ui_form');
+      db = SqliteDatabase(path: '${dir.path}/iperon.db');
+      await Repositories.accountMigrations().migrate(db);
+      repositories = TicketRepositories(db);
+      api = FakeApi();
+      utils = FakeUtils();
+      uploads = FakeUploadSource(tempDir: dir);
+      await getIt.reset();
+      getIt.registerSingleton<Logger>(Logger());
+      cubit = TicketCreateCubit(api: api, repositories: repositories, logger: getIt.get<Logger>(), utils: utils, uploads: uploads);
+      await cubit.initialization(locale: 'ru');
+    });
+
+    tearDown(() async {
+      await cubit.close();
+      await api.dispose();
+      await db.close();
+      await dir.delete(recursive: true);
+      await getIt.reset();
+    });
+
+    for (final material in [false, true]) {
+      final platform = material ? 'Material' : 'Cupertino';
+
+      Future<void> fill(WidgetTester tester, {String subject = '', String description = ''}) async {
+        final fields = material ? find.byType(m.TextFormField) : find.byType(c.CupertinoTextFormFieldRow);
+        await tester.enterText(fields.at(0), subject);
+        await tester.enterText(fields.at(1), description);
+        await tester.pump();
+      }
+
+      Future<void> submit(WidgetTester tester) async {
+        await tester.tap(material ? find.byTooltip(t.screenTickets.create.send) : button(NavBarAction.done));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('$platform: пустая тема — ошибка валидации, без запроса; подпись об устройстве', (tester) async {
+        await pump(
+          tester,
+          BlocProvider.value(value: cubit, child: material ? const SettingsTicketCreateMaterial() : const SettingsTicketCreateCupertino()),
+          material: material,
+        );
+        expect(find.textContaining('iPhone 15 Pro'), findsOneWidget, reason: 'какие сведения об устройстве уйдут');
+        expect(find.text(t.screenTickets.create.attachLog), findsOneWidget);
+
+        await submit(tester);
+
+        expect(find.text(t.screenTickets.error.subject(count: 100)), findsOneWidget);
+        expect(api.unaryCalls, isEmpty);
+      });
+
+      testWidgets('$platform: пока отправляется — форма заблокирована (уходит снимок на момент отправки)', (tester) async {
+        await pump(
+          tester,
+          BlocProvider.value(value: cubit, child: material ? const SettingsTicketCreateMaterial() : const SettingsTicketCreateCupertino()),
+          material: material,
+        );
+        await fill(tester, subject: 'Тема', description: 'Текст описания');
+        // Загрузка висит — форма остаётся «отправляется».
+        uploads.uploadGate = Completer<void>();
+
+        await tester.tap(material ? find.byTooltip(t.screenTickets.create.send) : button(NavBarAction.done));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+
+        expect(cubit.state.sending, isTrue);
+        final enabled = material
+            ? tester.widgetList<m.TextField>(find.byType(m.TextField)).map((f) => f.enabled)
+            : tester.widgetList<c.CupertinoTextField>(find.byType(c.CupertinoTextField)).map((f) => f.enabled);
+        expect(enabled, [false, false], reason: 'тема и описание заблокированы');
+      });
+
+      testWidgets('$platform: без сети обращение не заводится, форма не сбрасывается', (tester) async {
+        await pump(
+          tester,
+          BlocProvider.value(value: cubit, child: material ? const SettingsTicketCreateMaterial() : const SettingsTicketCreateCupertino()),
+          material: material,
+        );
+        await fill(tester, subject: 'Не приходят пуши', description: 'Перестали приходить после обновления');
+        utils.online = false;
+
+        await submit(tester);
+
+        expect(find.text(t.common.noConnectionTitle), findsOneWidget);
+        expect(api.unaryCalls, isEmpty, reason: 'запроса нет');
+        expect(uploads.uploaded, isEmpty, reason: 'ничего не грузится');
+        expect(find.text('Не приходят пуши'), findsOneWidget);
+        expect(find.text('Перестали приходить после обновления'), findsOneWidget);
+        expect(cubit.state.error, TicketError.offline);
+      });
+    }
+  });
+
+  group('карточка', () {
+    late Directory dir;
+    late SqliteDatabase db;
+    late TicketRepositories repositories;
+    late FakeApi api;
+    late FakeUtils utils;
+    late TicketCubit cubit;
+
+    Future<void> open(Ticket_Status status) async {
+      await repositories.tickets.upsertCard(
+        card(first, status: status, commentsCount: status == Ticket_Status.STATUS_NEW ? 1 : 2),
+        comments: [
+          comment(adminComment, 'Уже чиним', byAdmin: true),
+          if (status != Ticket_Status.STATUS_NEW) comment(adminComment2, 'Готово', byAdmin: true, seconds: 5000),
+        ],
+      );
+      cubit = TicketCubit(
+        id: TicketsRepository.idHex(first),
+        api: api,
+        repositories: repositories,
+        logger: getIt.get<Logger>(),
+        utils: utils,
+      );
+      await cubit.initialization();
+    }
+
+    setUp(() async {
+      dir = await Directory.systemTemp.createTemp('tickets_ui_card');
+      db = SqliteDatabase(path: '${dir.path}/iperon.db');
+      await Repositories.accountMigrations().migrate(db);
+      repositories = TicketRepositories(db);
+      api = FakeApi();
+      utils = FakeUtils();
+      await getIt.reset();
+      getIt.registerSingleton<Logger>(Logger());
+      getIt.registerSingleton<API>(api);
+      getIt.registerSingleton<Repositories>(repositories);
+    });
+
+    tearDown(() async {
+      await cubit.close();
+      await api.dispose();
+      await db.close();
+      await dir.delete(recursive: true);
+      await getIt.reset();
+    });
+
+    for (final material in [false, true]) {
+      final platform = material ? 'Material' : 'Cupertino';
+
+      // Экран высокий: переписка и ввод — под шапкой и сведениями об устройстве,
+      // в стандартном окне 800×600 они за краем ListView и не собираются.
+      Future<void> pumpCard(WidgetTester tester) async {
+        tester.view.physicalSize = const Size(800, 3000);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        await pump(
+          tester,
+          BlocProvider.value(value: cubit, child: material ? const SettingsTicketMaterial() : const SettingsTicketCupertino()),
+          material: material,
+        );
+      }
+
+      testWidgets('$platform: открытое — переписка и ввод; закрытие с подтверждением', (tester) async {
+        // Кэш (настоящая БД) — вне fake async зоны виджет-теста.
+        await tester.runAsync(() => open(Ticket_Status.STATUS_IN_PROGRESS));
+
+        await pumpCard(tester);
+
+        expect(find.text('Уже чиним'), findsOneWidget);
+        expect(find.text('Готово'), findsOneWidget);
+        expect(find.text('Описание обращения'), findsOneWidget);
+        expect(find.text(t.screenTickets.card.support), findsNWidgets(2), reason: 'имя поддержки над каждым ответом');
+        expect(material ? find.byType(m.TextField) : find.byType(c.CupertinoTextField), findsOneWidget, reason: 'на открытом можно писать');
+
+        // «Закрыть обращение» — сначала подтверждение, запроса ещё нет.
+        await tester.tap(material ? find.byType(m.PopupMenuButton<bool>) : button(NavBarAction.more));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(t.screenTickets.card.closeTicket).last);
+        await tester.pumpAndSettle();
+        expect(find.text(t.screenTickets.card.closeTitle), findsOneWidget);
+        expect(api.unaryCalls.where((c) => c.type == MessageType.TICKET_CLOSE), isEmpty);
+
+        await tester.tap(find.text(t.screenTickets.card.closeTicket).last);
+        await tester.pumpAndSettle();
+
+        expect(api.unaryCalls.where((c) => c.type == MessageType.TICKET_CLOSE), hasLength(1));
+      });
+
+      testWidgets('$platform: выполненное — без ввода, «Новое обращение»', (tester) async {
+        // Кэш (настоящая БД) — вне fake async зоны виджет-теста.
+        await tester.runAsync(() => open(Ticket_Status.STATUS_DONE));
+
+        await pumpCard(tester);
+
+        expect(find.text(t.screenTickets.statusDone), findsOneWidget);
+        expect(find.text(t.screenTickets.card.finishedNote), findsOneWidget);
+        expect(find.text(t.screenTickets.newTicket), findsOneWidget);
+        expect(material ? find.byType(m.TextField) : find.byType(c.CupertinoTextField), findsNothing);
+        expect(find.text(t.screenTickets.card.closeTicket), findsNothing, reason: 'закрытое не закрывают');
+      });
+    }
+  });
+}
+
+// Дизайн отказа — по флагу `cupertino` (а не по платформе, где идут тесты):
+// Cupertino-вариант без ScaffoldMessenger не падает, Material — показывает плашку.
+// `t` — по запросу: переводы строятся в setUpAll, после регистрации тестов.
+void errorDesignTests(Translations Function() translations) {
+  Future<void> show(WidgetTester tester, {required bool material, required bool cupertino}) async {
+    late BuildContext captured;
+    final target = Builder(
+      builder: (context) {
+        captured = context;
+        return const SizedBox();
+      },
+    );
+    await tester.pumpWidget(
+      TranslationProvider(
+        child: material ? m.MaterialApp(home: m.Scaffold(body: target)) : c.CupertinoApp(home: target),
+      ),
+    );
+    unawaited(showTicketError(captured, TicketError.limit, cupertino: cupertino));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('showTicketError(cupertino: true) — диалог Cupertino', (tester) async {
+    await show(tester, material: false, cupertino: true);
+    expect(find.byType(c.CupertinoAlertDialog), findsOneWidget);
+    expect(find.text(translations().screenTickets.error.limit), findsOneWidget);
+  });
+
+  testWidgets('showTicketError(cupertino: false) — плашка Material', (tester) async {
+    await show(tester, material: true, cupertino: false);
+    expect(find.byType(m.SnackBar), findsOneWidget);
+    expect(find.text(translations().screenTickets.error.limit), findsOneWidget);
+  });
+}
+
+final class FakeSettings extends ChangeNotifier implements Settings {
+  bool disabled = false;
+
+  @override
+  bool get ticketsDisabled => disabled;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
