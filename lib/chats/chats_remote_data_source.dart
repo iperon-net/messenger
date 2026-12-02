@@ -1779,9 +1779,26 @@ class ChatsRemoteDataSource implements ChatsDataSource {
           if (!known.contains(idHex(r.userID)) && (r.role == pb.ChatRole.CHAT_ROLE_OWNER || r.role == pb.ChatRole.CHAT_ROLE_ADMIN))
             r.userID,
       ];
+      // Моя строка — истина о моей роли: роль в кэше диалога обновляется
+      // только по dialogSettings, и, если сервер его не прислал (наследование
+      // владения после удаления аккаунта прежде не рассылалось), в списке
+      // участников я владелец, а управления группой нет. Берём с сервера.
+      final mine = page.members.where((m) => sameID(m.userID, me)).firstOrNull;
+      final roleStale = mine != null && (mine.role != group.role || mine.rank != group.rank);
       await _store.transaction((tx) async {
         if (gone.isNotEmpty) await tx.removeGroupMembers(userID: me, chatID: chat, memberUserIDs: gone);
         await tx.upsertGroupMembers(userID: me, chatID: chat, members: page.members);
+        if (mine != null && roleStale) {
+          await tx.setGroupRole(
+            userID: me,
+            chatID: chat,
+            role: mine.role,
+            rights: mine.rights,
+            rank: mine.rank,
+            inviteCode: group.inviteCode,
+            pendingRequests: group.pendingRequests,
+          );
+        }
       });
       final after = {for (final r in await _store.groupMembers(userID: me, chatID: chat)) _memberKey(r)};
       if (setEquals(before, after)) return false;

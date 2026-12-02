@@ -1049,7 +1049,7 @@ void main() {
     expect((await store.group(userID: me, chatID: chat))?.pendingRequests, 1);
   });
 
-  test('remote: админы заменяют известных — ушедший владелец уходит из кэша', () async {
+  test('remote: админы заменяют известных, своя роль — с сервера', () async {
     final group = List<int>.filled(12, 11);
     final ghost = List<int>.filled(12, 3); // владелец, чей аккаунт удалён
     final admin = List<int>.filled(12, 4);
@@ -1060,10 +1060,12 @@ void main() {
     );
     await store.upsertGroup(
       userID: me,
+      // Роль в кэше диалога отстала (dialogSettings о наследовании владения
+      // не пришёл): я «Запись», хотя на сервере уже владелец.
       dialog: pb.Dialog(
         chatID: group,
         type: pb.ChatType.CHAT_TYPE_GROUP,
-        role: pb.ChatRole.CHAT_ROLE_OWNER,
+        role: pb.ChatRole.CHAT_ROLE_WRITER,
         chat: pb.ChatInfo(chatID: group, type: pb.ChatType.CHAT_TYPE_GROUP, title: 'Группа', membersCount: 2, ownerUserID: me),
       ),
     );
@@ -1083,7 +1085,13 @@ void main() {
       pb.Chats_Response(
         members: pb.Chats_MembersResult(
           members: [
-            pb.ChatMember(userID: me, role: pb.ChatRole.CHAT_ROLE_OWNER, joinedAt: Int64(3)),
+            pb.ChatMember(
+              userID: me,
+              role: pb.ChatRole.CHAT_ROLE_OWNER,
+              joinedAt: Int64(3),
+              rank: 'староста',
+              rights: pb.ChatAdminRights(changeInfo: true),
+            ),
             pb.ChatMember(userID: admin, role: pb.ChatRole.CHAT_ROLE_WRITER, joinedAt: Int64(2)),
           ],
           total: 2,
@@ -1103,6 +1111,12 @@ void main() {
     // (кэш — по дате вступления).
     expect([for (final m in members) idHex(m.userID)], [idHex(admin), idHex(me)]);
     expect([for (final m in members) m.role], [pb.ChatRole.CHAT_ROLE_WRITER, pb.ChatRole.CHAT_ROLE_OWNER]);
+    // Своя роль, права и звание в кэше диалога — с сервера: иначе в списке
+    // я владелец, а управления группой нет.
+    final cached = await store.group(userID: me, chatID: group);
+    expect(cached?.role, pb.ChatRole.CHAT_ROLE_OWNER);
+    expect(cached?.rank, 'староста');
+    expect(cached?.rights.changeInfo, isTrue);
   });
 }
 
