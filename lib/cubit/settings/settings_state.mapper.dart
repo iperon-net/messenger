@@ -36,17 +36,26 @@ class SettingsStateMapper extends ClassMapperBase<SettingsState> {
     opt: true,
     def: 0,
   );
+  static int _$ticketsUnread(SettingsState v) => v.ticketsUnread;
+  static const Field<SettingsState, int> _f$ticketsUnread = Field(
+    'ticketsUnread',
+    _$ticketsUnread,
+    opt: true,
+    def: 0,
+  );
 
   @override
   final MappableFields<SettingsState> fields = const {
     #status: _f$status,
     #countDeviceSessions: _f$countDeviceSessions,
+    #ticketsUnread: _f$ticketsUnread,
   };
 
   static SettingsState _instantiate(DecodingData data) {
     return SettingsState(
       status: data.dec(_f$status),
       countDeviceSessions: data.dec(_f$countDeviceSessions),
+      ticketsUnread: data.dec(_f$ticketsUnread),
     );
   }
 
@@ -112,7 +121,7 @@ extension SettingsStateValueCopy<$R, $Out>
 
 abstract class SettingsStateCopyWith<$R, $In extends SettingsState, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
-  $R call({Status? status, int? countDeviceSessions});
+  $R call({Status? status, int? countDeviceSessions, int? ticketsUnread});
   SettingsStateCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
 
@@ -125,13 +134,15 @@ class _SettingsStateCopyWithImpl<$R, $Out>
   late final ClassMapperBase<SettingsState> $mapper =
       SettingsStateMapper.ensureInitialized();
   @override
-  $R call({Status? status, int? countDeviceSessions}) => $apply(
-    FieldCopyWithData({
-      if (status != null) #status: status,
-      if (countDeviceSessions != null)
-        #countDeviceSessions: countDeviceSessions,
-    }),
-  );
+  $R call({Status? status, int? countDeviceSessions, int? ticketsUnread}) =>
+      $apply(
+        FieldCopyWithData({
+          if (status != null) #status: status,
+          if (countDeviceSessions != null)
+            #countDeviceSessions: countDeviceSessions,
+          if (ticketsUnread != null) #ticketsUnread: ticketsUnread,
+        }),
+      );
   @override
   SettingsState $make(CopyWithData data) => SettingsState(
     status: data.get(#status, or: $value.status),
@@ -139,6 +150,7 @@ class _SettingsStateCopyWithImpl<$R, $Out>
       #countDeviceSessions,
       or: $value.countDeviceSessions,
     ),
+    ticketsUnread: data.get(#ticketsUnread, or: $value.ticketsUnread),
   );
 
   @override

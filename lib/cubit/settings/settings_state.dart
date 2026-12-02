@@ -9,5 +9,10 @@ class SettingsState with SettingsStateMappable {
   final Status status;
   final int countDeviceSessions;
 
-  const SettingsState({this.status = Status.initialization, this.countDeviceSessions = 0});
+  /// Обращения с непрочитанным ответом поддержки — бейдж «Обратная связь».
+  /// Из кэша (виден и без сети), обновляется с каждой записью в таблицу
+  /// обращений.
+  final int ticketsUnread;
+
+  const SettingsState({this.status = Status.initialization, this.countDeviceSessions = 0, this.ticketsUnread = 0});
 }
