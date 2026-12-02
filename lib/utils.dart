@@ -259,30 +259,30 @@ class Utils {
     }
   }
 
+  /// Номер в журнал не пишем (ни сырой, ни в `tel:`-ссылке): файловый лог
+  /// уходит в обращение поддержки («Обратная связь»).
   Future<void> makePhoneCall(String phoneNumber) async {
     final phone = phoneNormalization(phoneNumber: phoneNumber);
 
     final logger = getIt.get<Logger>();
 
     if (phone.international.isEmpty) {
-      logger.warning("makePhoneCall: invalid phone number '$phoneNumber'");
+      logger.warning("makePhoneCall: invalid phone number");
       return;
     }
-
-    logger.debug(phone.international);
 
     final uri = Uri.parse('tel:${phone.international}');
 
     try {
       if (!await canLaunchUrl(uri)) {
-        logger.warning("makePhoneCall: cannot launch $uri (no dialer available?)");
+        logger.warning("makePhoneCall: cannot launch tel: link (no dialer available?)");
         return;
       }
 
       final result = await launchUrl(uri);
-      logger.debug("makePhoneCall: launchUrl($uri) -> $result");
+      logger.debug("makePhoneCall: launchUrl(tel:) -> $result");
     } catch (e, s) {
-      logger.handle(e, s, "makePhoneCall: failed to launch $uri");
+      logger.handle(e, s, "makePhoneCall: failed to launch tel: link");
     }
   }
 

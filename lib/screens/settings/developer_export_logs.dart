@@ -12,25 +12,16 @@ import '../../logger.dart';
 /// системное share-меню — чтобы вытащить логи с устройства (AirDrop, почта,
 /// «Файлы» и т.п.). Используется обоими экранами «Разработчик».
 ///
-/// Источник — персистентный файловый лог ([Logger.fileLogger]): он переживает
-/// перезапуск, поэтому в выгрузку попадают и логи прошлой сессии (например, до
-/// краша). На случай пустого файла (сразу после установки) добавляем хвост
-/// in-memory истории talker.
+/// Источник — [Logger.logText]: персистентный файловый лог с историей прошлой
+/// сессии (например, до краша), а на случай пустого файла (сразу после
+/// установки) — in-memory история talker.
 Future<void> exportDeviceLogs() async {
   final logger = getIt.get<Logger>();
-
-  final buffer = StringBuffer();
-  buffer.write(await logger.fileLogger.readAll());
-  if (buffer.isEmpty) {
-    for (final data in logger.talker.history) {
-      buffer.writeln(data.generateTextMessage());
-    }
-  }
 
   final dir = await getTemporaryDirectory();
   final stamp = DateTime.now().toIso8601String().replaceAll(':', '-');
   final file = await File('${dir.path}/iperon_logs_$stamp.txt').create(recursive: true);
-  await file.writeAsString(buffer.toString());
+  await file.writeAsString(await logger.logText());
 
   await SharePlus.instance.share(ShareParams(files: <XFile>[XFile(file.path)], subject: 'Iperon logs', sharePositionOrigin: shareOrigin()));
 }

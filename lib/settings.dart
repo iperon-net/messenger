@@ -119,6 +119,10 @@ class Settings extends ChangeNotifier {
   /// ограничения. Только с сервера.
   String get minimalVersion => _serverConfig?.minimalVersion ?? '';
 
+  /// «Обратная связь» выключена на сервере (админка, `tickets.disabled`) —
+  /// секции в настройках нет. По умолчанию включены.
+  bool get ticketsDisabled => _serverConfig?.ticketsDisabled ?? false;
+
   /// Откуда докачивать анимированные эмодзи, которых нет в приложении
   /// (`<url><имя>.json`, имена — как в пакете animated_emoji).
   String get animatedEmojiUrl {

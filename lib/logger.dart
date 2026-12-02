@@ -109,6 +109,21 @@ class Logger {
 
   Talker get talker => _talker;
 
+  /// Журнал приложения текстом: файловый лог (переживает перезапуск — попадают
+  /// и логи прошлой сессии, например до краша), а если он пуст (сразу после
+  /// установки) — in-memory история за сессию. Один источник для «Экспорт
+  /// логов» («Разработчик») и журнала обращения в поддержку.
+  Future<String> logText() async {
+    final text = await fileLogger.readAll();
+    if (text.isNotEmpty) return text;
+
+    final history = StringBuffer();
+    for (final data in _talker.history) {
+      history.writeln(data.generateTextMessage());
+    }
+    return history.toString();
+  }
+
   void debug(dynamic message) {
     if (kDebugMode) _talker.debug(message);
   }
