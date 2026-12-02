@@ -52,6 +52,8 @@ data class PushPayload(
         const val KIND_SECRET_MESSAGE = 14
         // Уведомление «Iperon» (новый вход, облачный пароль…): args[0] — вид.
         const val KIND_SYSTEM_NOTICE = 15
+        // Обращение («Обратная связь»): args[0] — номер, args[1] — событие, args[2] — id.
+        const val KIND_TICKET_UPDATE = 16
         // Входящий звонок / снять его (бывший открытый call-пуш, см. CallFcmService).
         const val KIND_CALL_INCOMING = 20
         const val KIND_CALL_CANCEL = 21

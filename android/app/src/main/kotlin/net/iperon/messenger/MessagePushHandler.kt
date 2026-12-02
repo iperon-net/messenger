@@ -46,6 +46,7 @@ object MessagePushHandler {
     const val EXTRA_FROM_USER_ID = "push_from_user_id"
     const val EXTRA_PARENT_CHAT_ID = "push_parent_chat_id"
     const val EXTRA_POST_ID = "push_post_id"
+    const val EXTRA_TICKET_ID = "push_ticket_id"
     const val EXTRA_ACCOUNT = "push_account"
     /// Быстрое действие иконки (res/xml/shortcuts.xml): new_message / search /
     /// saved_messages.
@@ -141,7 +142,14 @@ object MessagePushHandler {
         val secret = payload.kind == PushPayload.KIND_SECRET_MESSAGE
         val isMessage = payload.kind == PushPayload.KIND_MESSAGE || secret
         val isChat = isMessage || payload.kind == PushPayload.KIND_MESSAGE_REACTION
-        val tag = if (isMessage) chatTag(payload) else accountTag(payload.account, payload.id.ifEmpty { "kind:${payload.kind}" })
+        // Обращение — одно уведомление на обращение (как чат — на чат): новый
+        // ответ или смена статуса заменяет предыдущее, а не копится отдельным.
+        val ticketID = if (payload.kind == PushPayload.KIND_TICKET_UPDATE) payload.args.getOrNull(2)?.ifEmpty { null } else null
+        val tag = when {
+            isMessage -> chatTag(payload)
+            ticketID != null -> accountTag(payload.account, "ticket:$ticketID")
+            else -> accountTag(payload.account, payload.id.ifEmpty { "kind:${payload.kind}" })
+        }
 
         val builder = NotificationCompat.Builder(context, if (isChat) NotificationChannels.MESSAGES else NotificationChannels.OTHER)
             .setSmallIcon(R.drawable.ic_stat_notification)
@@ -404,8 +412,19 @@ object MessagePushHandler {
             context.getString(R.string.push_call_missed_body)
         PushPayload.KIND_MESSAGE_REACTION -> payload.title.ifEmpty { appName } to reactionText(context, payload)
         PushPayload.KIND_SYSTEM_NOTICE -> payload.title.ifEmpty { appName } to systemNoticeText(context, payload)
+        PushPayload.KIND_TICKET_UPDATE -> payload.title.ifEmpty { context.getString(R.string.push_ticket_title) } to
+            ticketText(context, payload)
         else -> payload.title.ifEmpty { appName } to
             payload.body.ifEmpty { context.getString(R.string.push_fallback_body) }
+    }
+
+    /// Обращение («Обратная связь»): args[0] — номер, args[1] — событие
+    /// («comment» — новый ответ поддержки, иначе — смена статуса). Номера нет
+    /// (сервер новее) — общий текст.
+    private fun ticketText(context: Context, payload: PushPayload): String {
+        val number = payload.args.firstOrNull()?.ifEmpty { null } ?: return context.getString(R.string.push_ticket_update)
+        val res = if (payload.args.getOrNull(1) == "comment") R.string.push_ticket_comment else R.string.push_ticket_status
+        return context.getString(res, number)
     }
 
     /// Уведомление «Iperon»: args[0] — вид (имя MessageSystemNotice.Kind),
@@ -550,6 +569,8 @@ object MessagePushHandler {
             // Комментарий к посту канала: ветка открывается по каналу и посту.
             putExtra(EXTRA_PARENT_CHAT_ID, hex(payload.parentChatID))
             putExtra(EXTRA_POST_ID, payload.postID)
+            // Обращение — тап открывает его карточку.
+            putExtra(EXTRA_TICKET_ID, payload.args.getOrNull(2) ?: "")
             putExtra(EXTRA_ACCOUNT, payload.account)
         }
         return PendingIntent.getActivity(
@@ -567,6 +588,7 @@ object MessagePushHandler {
             "fromUserID" to (intent.getStringExtra(EXTRA_FROM_USER_ID) ?: ""),
             "parentChatID" to (intent.getStringExtra(EXTRA_PARENT_CHAT_ID) ?: ""),
             "postID" to intent.getLongExtra(EXTRA_POST_ID, 0L),
+            "ticketID" to (intent.getStringExtra(EXTRA_TICKET_ID) ?: ""),
             "account" to (intent.getStringExtra(EXTRA_ACCOUNT) ?: ""),
             "shortcut" to (intent.getStringExtra(EXTRA_SHORTCUT) ?: ""),
         )

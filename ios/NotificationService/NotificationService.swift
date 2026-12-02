@@ -94,6 +94,11 @@ class NotificationService: UNNotificationServiceExtension {
       userInfo["parentChatID"] = PushKeychain.hex(payload.parentChatID)
       userInfo["postID"] = NSNumber(value: payload.postID)
     }
+    // Обращение (ответ поддержки, смена статуса): args[2] — id, тап открывает
+    // его карточку (PushBridge.handleTap → PushManager.routeForKind).
+    if payload.kind == .ticketUpdate, payload.args.count > 2 {
+      userInfo["ticketID"] = payload.args[2]
+    }
     content.userInfo = userInfo
     // Бейдж на иконке — сумма по аккаунтам: число этого аккаунта из пуша
     // (aps.badge, иначе PushPayload.badge) плюс последние числа остальных.
@@ -175,6 +180,14 @@ class NotificationService: UNNotificationServiceExtension {
       content.title = title
       content.body = Self.systemNoticeBody(payload)
       content.threadIdentifier = thread
+      return nil
+    case .ticketUpdate:
+      // Обращение («Обратная связь»): текст строит устройство — текста ответа
+      // в пуше нет. Тред — по обращению, свои у каждого аккаунта.
+      content.title = payload.title.isEmpty ? Self.text("PUSH_TICKET_TITLE") : payload.title
+      content.body = Self.ticketBody(payload)
+      let ticketID = payload.args.count > 2 ? payload.args[2] : ""
+      content.threadIdentifier = (account.isEmpty ? "" : account + ":") + "ticket:" + ticketID
       return nil
     default:
       // READ_HISTORY / MESSAGE_DELETED сюда не попадают: сервер шлёт их
@@ -317,6 +330,15 @@ class NotificationService: UNNotificationServiceExtension {
     let location = (russian ? [3, 2] : [2, 3]).lazy.compactMap { args.count > $0 && !args[$0].isEmpty ? args[$0] : nil }.first
     let details = [args.count > 1 ? args[1] : "", location ?? ""].filter { !$0.isEmpty }
     return details.isEmpty ? title : title + ": " + details.joined(separator: ", ")
+  }
+
+  /// Текст TICKET_UPDATE: args[0] — номер обращения, args[1] — событие
+  /// («comment» — новый ответ поддержки, иначе — смена статуса). Номера нет
+  /// (сервер новее) — общий текст.
+  private static func ticketBody(_ payload: Iperon_V1_PushPayload) -> String {
+    guard let number = payload.args.first, !number.isEmpty else { return text("PUSH_TICKET_UPDATE") }
+    let key = payload.args.count > 1 && payload.args[1] == "comment" ? "PUSH_TICKET_COMMENT" : "PUSH_TICKET_STATUS"
+    return String(format: text(key), number)
   }
 
   /// Имя контакта из адресной книги по номеру. nil — нет доступа к контактам

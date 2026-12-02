@@ -37,6 +37,11 @@
     <string name="push_system_recovery_email_set">Recovery email confirmed</string>
     <string name="push_system_passkey_added">Passkey added</string>
     <string name="push_system_passkey_removed">Passkey removed</string>
+    <!-- Support tickets (TICKET_UPDATE): %1$s — ticket number. -->
+    <string name="push_ticket_title">Iperon Support</string>
+    <string name="push_ticket_comment">New reply to ticket %1$s</string>
+    <string name="push_ticket_status">Ticket %1$s status changed</string>
+    <string name="push_ticket_update">Update on your ticket</string>
     <!-- Кнопки уведомления чата (NotificationActionReceiver). -->
     <string name="push_action_reply">Reply</string>
     <string name="push_action_read">Mark as read</string>

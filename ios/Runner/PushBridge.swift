@@ -256,6 +256,8 @@ final class PushBridge {
       // Комментарий к посту канала: ветка открывается по каналу и посту.
       "parentChatID": (userInfo["parentChatID"] as? String) ?? "",
       "postID": (userInfo["postID"] as? NSNumber)?.int64Value ?? 0,
+      // Обращение — тап открывает его карточку.
+      "ticketID": (userInfo["ticketID"] as? String) ?? "",
       // Чей пуш: другой аккаунт — Dart сначала переключается на него.
       "account": (userInfo["account"] as? String) ?? "",
     ]

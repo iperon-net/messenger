@@ -579,6 +579,7 @@ class PushManager {
       chatID: (tap?['chatID'] as String?) ?? '',
       parentChatID: (tap?['parentChatID'] as String?) ?? '',
       postID: '${tap?['postID'] ?? ''}',
+      ticketID: (tap?['ticketID'] as String?) ?? '',
     );
     // От скрытого профиля — не открываем его чат (он бы выдал собеседника),
     // только список: раскрыть его можно «/код-фразой» в поиске.
@@ -653,9 +654,16 @@ class PushManager {
   /// реакция — в чат [chatID] (hex, натив кладёт его из расшифрованного
   /// пуша); без него — в список чатов. Комментарий к посту канала (4.3,
   /// [parentChatID] — канал, [postID] — пост) — в его ветку (откроется и не
-  /// бывавшая на устройстве).
+  /// бывавшая на устройстве). Обращение (ответ поддержки, смена статуса) —
+  /// в карточку [ticketID]; без него — в список обращений.
   @visibleForTesting
-  static String? routeForKind(PushPayload_Kind? kind, {String chatID = '', String parentChatID = '', String postID = ''}) => switch (kind) {
+  static String? routeForKind(
+    PushPayload_Kind? kind, {
+    String chatID = '',
+    String parentChatID = '',
+    String postID = '',
+    String ticketID = '',
+  }) => switch (kind) {
     PushPayload_Kind.CONTACT_JOINED => '/contacts',
     PushPayload_Kind.CALL_MISSED => '/calls',
     PushPayload_Kind.MESSAGE || PushPayload_Kind.MESSAGE_REACTION
@@ -667,10 +675,12 @@ class PushManager {
     PushPayload_Kind.SYSTEM_NOTICE => _chatIDPattern.hasMatch(chatID) ? '/chats/chat/${chatID.toLowerCase()}' : '/chats',
     // Секретный чат — своё окно (chatID — secretChatID).
     PushPayload_Kind.SECRET_MESSAGE => _chatIDPattern.hasMatch(chatID) ? '/chats/secret/${chatID.toLowerCase()}' : '/chats',
+    PushPayload_Kind.TICKET_UPDATE =>
+      _chatIDPattern.hasMatch(ticketID) ? '/settings/tickets/${ticketID.toLowerCase()}' : '/settings/tickets',
     _ => null,
   };
 
-  /// chatID из пуша — ObjectID в hex.
+  /// chatID (и id обращения) из пуша — ObjectID в hex.
   static final _chatIDPattern = RegExp(r'^[0-9a-fA-F]{24}$');
 
   /// Android: регистрация установки в FCM + её FID на сервер, подписка на

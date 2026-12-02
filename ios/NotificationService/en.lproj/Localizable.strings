@@ -26,3 +26,8 @@
 "PUSH_SYSTEM_RECOVERY_EMAIL_SET" = "Recovery email confirmed";
 "PUSH_SYSTEM_PASSKEY_ADDED" = "Passkey added";
 "PUSH_SYSTEM_PASSKEY_REMOVED" = "Passkey removed";
+/* Support tickets (TICKET_UPDATE): PUSH_TICKET_* take the ticket number. */
+"PUSH_TICKET_TITLE" = "Iperon Support";
+"PUSH_TICKET_COMMENT" = "New reply to ticket %@";
+"PUSH_TICKET_STATUS" = "Ticket %@ status changed";
+"PUSH_TICKET_UPDATE" = "Update on your ticket";

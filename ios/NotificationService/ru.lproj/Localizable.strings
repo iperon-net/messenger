@@ -26,3 +26,8 @@
 "PUSH_SYSTEM_RECOVERY_EMAIL_SET" = "Почта для восстановления подтверждена";
 "PUSH_SYSTEM_PASSKEY_ADDED" = "Добавлен ключ доступа";
 "PUSH_SYSTEM_PASSKEY_REMOVED" = "Ключ доступа удалён";
+/* Обращения («Обратная связь», TICKET_UPDATE): PUSH_TICKET_* с номером обращения. */
+"PUSH_TICKET_TITLE" = "Поддержка Iperon";
+"PUSH_TICKET_COMMENT" = "Новый ответ по обращению %@";
+"PUSH_TICKET_STATUS" = "Статус обращения %@ изменён";
+"PUSH_TICKET_UPDATE" = "Обновление по вашему обращению";

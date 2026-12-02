@@ -33,6 +33,11 @@
     <string name="push_system_recovery_email_set">Почта для восстановления подтверждена</string>
     <string name="push_system_passkey_added">Добавлен ключ доступа</string>
     <string name="push_system_passkey_removed">Ключ доступа удалён</string>
+    <!-- Обращения («Обратная связь», TICKET_UPDATE): %1$s — номер обращения. -->
+    <string name="push_ticket_title">Поддержка Iperon</string>
+    <string name="push_ticket_comment">Новый ответ по обращению %1$s</string>
+    <string name="push_ticket_status">Статус обращения %1$s изменён</string>
+    <string name="push_ticket_update">Обновление по вашему обращению</string>
     <string name="push_action_reply">Ответить</string>
     <string name="push_action_read">Прочитано</string>
     <string name="push_reply_self">Вы</string>

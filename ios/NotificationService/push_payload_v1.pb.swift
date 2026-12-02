@@ -209,6 +209,13 @@ nonisolated struct Iperon_V1_PushPayload: @unchecked Sendable {
     /// args[1] — устройство, args[2] / args[3] — место (en / ru).
     case systemNotice // = 15
 
+    /// Ответ поддержки или смена статуса обращения («Обратная связь»): title и
+    /// body пустые — текст собирает устройство («Поддержка Iperon», «Новый
+    /// ответ по обращению …»); args[0] — номер обращения, args[1] — событие
+    /// («comment» / «status»), args[2] — id обращения (ObjectID, hex) — тап
+    /// открывает его карточку. Текста ответа в пуше нет.
+    case ticketUpdate // = 16
+
     /// Входящий звонок (бывший открытый call-пуш, см. ServicePush.SendCallPush):
     /// callID / video / fromUserID; title — имя звонящего (titleFromContact,
     /// senderPhone — как у сообщений). iOS — VoIP-пуш (PushKit → CallKit),
@@ -237,6 +244,7 @@ nonisolated struct Iperon_V1_PushPayload: @unchecked Sendable {
       case 13: self = .messageReaction
       case 14: self = .secretMessage
       case 15: self = .systemNotice
+      case 16: self = .ticketUpdate
       case 20: self = .callIncoming
       case 21: self = .callCancel
       default: self = .UNRECOGNIZED(rawValue)
@@ -255,6 +263,7 @@ nonisolated struct Iperon_V1_PushPayload: @unchecked Sendable {
       case .messageReaction: return 13
       case .secretMessage: return 14
       case .systemNotice: return 15
+      case .ticketUpdate: return 16
       case .callIncoming: return 20
       case .callCancel: return 21
       case .UNRECOGNIZED(let i): return i
@@ -273,6 +282,7 @@ nonisolated struct Iperon_V1_PushPayload: @unchecked Sendable {
       .messageReaction,
       .secretMessage,
       .systemNotice,
+      .ticketUpdate,
       .callIncoming,
       .callCancel,
     ]
@@ -485,5 +495,5 @@ nonisolated extension Iperon_V1_PushPayload: SwiftProtobuf.Message, SwiftProtobu
 }
 
 nonisolated extension Iperon_V1_PushPayload.Kind: SwiftProtobuf._ProtoNameProviding {
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0UNKNOWN\0\u{1}TEST\0\u{1}CONTACT_JOINED\0\u{1}CALL_MISSED\0\u{2}\u{7}MESSAGE\0\u{1}READ_HISTORY\0\u{1}MESSAGE_DELETED\0\u{1}MESSAGE_REACTION\0\u{1}SECRET_MESSAGE\0\u{1}SYSTEM_NOTICE\0\u{2}\u{5}CALL_INCOMING\0\u{1}CALL_CANCEL\0")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0UNKNOWN\0\u{1}TEST\0\u{1}CONTACT_JOINED\0\u{1}CALL_MISSED\0\u{2}\u{7}MESSAGE\0\u{1}READ_HISTORY\0\u{1}MESSAGE_DELETED\0\u{1}MESSAGE_REACTION\0\u{1}SECRET_MESSAGE\0\u{1}SYSTEM_NOTICE\0\u{1}TICKET_UPDATE\0\u{2}\u{4}CALL_INCOMING\0\u{1}CALL_CANCEL\0")
 }
