@@ -921,6 +921,15 @@ class API {
         // парсит читатель (cubit, call_push).
         await repositories.notifySettings.upsert(userID: session.userID, payload: message.payload);
 
+      case MessageType.TICKET_UPDATE:
+        // Обращение в поддержку изменилось (ответ поддержки или действие на
+        // другом устройстве): карточку и новые комментарии — в кэш; экраны
+        // читают подписку api.on(TICKET_UPDATE) и db.onChange(['tickets']).
+        final payload = TicketUpdate.fromBuffer(message.payload);
+        if (payload.hasTicket()) {
+          await repositories.tickets.upsertCard(payload.ticket, comments: payload.comments);
+        }
+
       case MessageType.MY_PROFILE:
         final payload = MyProfile_Response.fromBuffer(message.payload);
 

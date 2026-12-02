@@ -7,6 +7,7 @@ import 'package:fixnum/fixnum.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart' as timestamp;
 import 'package:sqlite_async/sqlite_async.dart';
 import 'package:sqlite_async/native.dart';
 
@@ -19,6 +20,7 @@ import '../platform.dart';
 import '../settings.dart';
 import '../models.dart' as models;
 import '../protobuf/protos/chats_v1.pb.dart' as pb;
+import '../protobuf/protos/tickets_v1.pb.dart' as tickets;
 import '../chats/chats_mapping.dart' show mergeComments, mergePollResults, mergeSharedReactions;
 import '../chats/message_search.dart';
 
@@ -39,6 +41,7 @@ part "notify_settings.dart";
 part "chats.dart";
 part "secret_chats.dart";
 part "spoiler_reveals.dart";
+part "tickets.dart";
 part "device.dart";
 part "client_config.dart";
 part "bootstrap_config.dart";
@@ -91,6 +94,7 @@ class Repositories {
   late ChatsRepository chats;
   late SecretChatsRepository secretChats;
   late SpoilerRevealsRepository spoilerReveals;
+  late TicketsRepository tickets;
   late DataUsageRepository dataUsage;
 
   /// База и файлы аккаунта [accountID]; общая часть — [device].
@@ -138,6 +142,7 @@ class Repositories {
     chats = ChatsRepository(logger: logger, db: db);
     secretChats = SecretChatsRepository(logger: logger, db: db);
     spoilerReveals = SpoilerRevealsRepository(logger: logger, db: db);
+    tickets = TicketsRepository(logger: logger, db: db);
     dataUsage = DataUsageRepository(logger: logger, db: db);
   }
 
@@ -1087,6 +1092,42 @@ class Repositories {
         // каталоге аккаунта (avatars/) — система чистит кэш, а аватары должны
         // переживать чистку.
         await tx.execute('ALTER TABLE downloads ADD COLUMN persistent INTEGER NOT NULL DEFAULT 0;');
+      }),
+    );
+
+    migrations.add(
+      SqliteMigration(56, (tx) async {
+        // План 15-feedback-tickets: обращения в поддержку. Колонки списка —
+        // открытыми полями, полная карточка — BLOB `ticket` (NULL, пока не
+        // получена), переписка — по строке на комментарий. readAt — локальная
+        // отметка «пользователь открыл карточку» (непрочитанный ответ
+        // поддержки ⇔ supportActivityAt > readAt).
+        await tx.execute("""
+        CREATE TABLE tickets (
+          id TEXT PRIMARY KEY,
+          number TEXT NOT NULL,
+          status INTEGER NOT NULL,
+          category INTEGER NOT NULL,
+          subject TEXT NOT NULL,
+          commentsCount INTEGER NOT NULL DEFAULT 0,
+          hasLog INTEGER NOT NULL DEFAULT 0,
+          createdAt INTEGER NOT NULL,
+          updatedAt INTEGER NOT NULL,
+          supportActivityAt INTEGER NOT NULL DEFAULT 0,
+          readAt INTEGER NOT NULL DEFAULT 0,
+          ticket BLOB NULL
+        );
+      """);
+        await tx.execute("""
+        CREATE TABLE ticketComments (
+          id TEXT PRIMARY KEY,
+          ticketID TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+          byAdmin INTEGER NOT NULL,
+          createdAt INTEGER NOT NULL,
+          comment BLOB NOT NULL
+        );
+      """);
+        await tx.execute('CREATE INDEX ticketComments_ticketID ON ticketComments(ticketID);');
       }),
     );
 
