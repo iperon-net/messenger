@@ -5884,6 +5884,9 @@ class Translations$screenTickets$error$en {
 	/// en: 'The file didn't upload. Check your connection and try again.'
 	String get upload => 'The file didn\'t upload. Check your connection and try again.';
 
+	/// en: 'The server didn't accept the ticket files. Please try again.'
+	String get attachment => 'The server didn\'t accept the ticket files. Please try again.';
+
 	/// en: 'The ticket is already closed — you can't message support about it.'
 	String get closed => 'The ticket is already closed — you can\'t message support about it.';
 
@@ -7015,6 +7018,7 @@ extension on Translations {
 			'screenTickets.error.tooManyFiles' => ({required Object count}) => 'You can attach no more than ${count} files.',
 			'screenTickets.error.fileTooLarge' => ({required Object size}) => 'A file over ${size} MB can\'t be attached.',
 			'screenTickets.error.upload' => 'The file didn\'t upload. Check your connection and try again.',
+			'screenTickets.error.attachment' => 'The server didn\'t accept the ticket files. Please try again.',
 			'screenTickets.error.closed' => 'The ticket is already closed — you can\'t message support about it.',
 			'screenTickets.error.limit' => 'You have too many open tickets. Wait for a support reply or close the extra ones.',
 			'screenTickets.error.invalid' => 'The server rejected the ticket. Check the subject, description and attachments.',
@@ -7516,9 +7520,9 @@ extension on Translations {
 			'chatTtl.done' => 'Done',
 			'chatTtl.days' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} day', other: '${n} days', ), 
 			'chatTtl.weeks' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} week', other: '${n} weeks', ), 
-			'chatTtl.months' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} month', other: '${n} months', ), 
 			_ => null,
 		} ?? switch (path) {
+			'chatTtl.months' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} month', other: '${n} months', ), 
 			'chatTtl.years' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} year', other: '${n} years', ), 
 			'chatTtl.chatFooter' => 'New messages in this chat will be deleted for you and the other person after the selected time.',
 			'chatTtl.defaultFooter' => 'In chats you start, new messages will be deleted after the selected time. Existing chats are not affected.',

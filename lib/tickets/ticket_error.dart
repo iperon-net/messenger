@@ -13,6 +13,7 @@ enum TicketError {
   offline,
   flood,
   upload,
+  attachment,
   closed,
   limit,
   invalid,
@@ -52,6 +53,7 @@ class TicketFailure {
       'ticket.limit' => TicketError.limit,
       'ticket.invalid' => TicketError.invalid,
       'ticket.notFound' => TicketError.notFound,
+      'ticket.attachment' => TicketError.attachment,
       'tickets.disabled' => TicketError.disabled,
       _ => TicketError.unknown,
     });

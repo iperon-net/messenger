@@ -582,13 +582,14 @@ final class CdnFakeApi extends FakeApi {
     unaryCalls.add(FakeApiCall(type, payload));
     if (type == MessageType.UPLOAD_CONFIRM) {
       final request = pb.UploadConfirm_Request.fromBuffer(payload);
+      // Как настоящий сервер (internal/api/v1.go → uploadedModel): ключ в
+      // ответе не возвращается — модель собирает его локально (см. cdn.dart).
       final response = pb.UploadConfirm_Response(
         cdn: pb.CDN(
           cdnID: List<int>.filled(12, 9),
           url: 'http://cdn.test/file',
           hashSumEncrypted: List.filled(32, 1),
           contentType: request.contentType,
-          encryptionKey: request.encryptionKey,
           hkdfSalt: request.hkdfSalt,
         ),
       );

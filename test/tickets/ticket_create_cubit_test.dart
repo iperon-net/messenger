@@ -207,6 +207,15 @@ void main() {
     expect(await repositories.tickets.list(), isEmpty);
   });
 
+  test('сервер не принял файлы (ticket.attachment): отдельный отказ, не unknown', () async {
+    api.enqueueUnaryResult(MessageType.TICKET_CREATE, refusal('ticket.attachment', code: StatusCode.permissionDenied));
+    await cubit.submit(subject: 'Тема', description: 'Описание');
+    expect(cubit.state.error, TicketError.attachment);
+    expect(cubit.state.sending, isFalse);
+    expect(cubit.state.createdID, isNull);
+    expect(await repositories.tickets.list(), isEmpty);
+  });
+
   test('файл не загрузился: upload, запроса нет', () async {
     await cubit.addFiles(files(1));
     uploads.failUploads = true;

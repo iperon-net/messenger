@@ -1116,6 +1116,7 @@
     "tooManyFiles": "You can attach no more than {count} files."
     "fileTooLarge": "A file over {size} MB can't be attached."
     "upload": "The file didn't upload. Check your connection and try again."
+    "attachment": "The server didn't accept the ticket files. Please try again."
     "closed": "The ticket is already closed — you can't message support about it."
     "limit": "You have too many open tickets. Wait for a support reply or close the extra ones."
     "invalid": "The server rejected the ticket. Check the subject, description and attachments."

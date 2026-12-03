@@ -75,6 +75,7 @@ String ticketErrorText(Translations t, TicketError error, {int floodSeconds = 0}
     TicketError.tooManyFiles => e.tooManyFiles(count: ticketMaxAttachments),
     TicketError.fileTooLarge => e.fileTooLarge(size: ticketMaxAttachmentBytes ~/ (1024 * 1024)),
     TicketError.upload => e.upload,
+    TicketError.attachment => e.attachment,
     TicketError.closed => e.closed,
     TicketError.limit => e.limit,
     TicketError.invalid => e.invalid,

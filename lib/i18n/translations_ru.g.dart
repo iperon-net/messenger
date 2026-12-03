@@ -2530,6 +2530,7 @@ class _Translations$screenTickets$error$ru extends Translations$screenTickets$er
 	@override String tooManyFiles({required Object count}) => 'Можно прикрепить не больше ${count} файлов.';
 	@override String fileTooLarge({required Object size}) => 'Файл больше ${size} МБ прикрепить нельзя.';
 	@override String get upload => 'Файл не загрузился. Проверьте соединение и попробуйте ещё раз.';
+	@override String get attachment => 'Сервер не принял файлы обращения. Попробуйте ещё раз.';
 	@override String get closed => 'Обращение уже закрыто — написать поддержке по нему нельзя.';
 	@override String get limit => 'У вас слишком много открытых обращений. Дождитесь ответа поддержки или закройте лишние.';
 	@override String get invalid => 'Сервер отклонил обращение. Проверьте тему, описание и вложения.';
@@ -3618,6 +3619,7 @@ extension on TranslationsRu {
 			'screenTickets.error.tooManyFiles' => ({required Object count}) => 'Можно прикрепить не больше ${count} файлов.',
 			'screenTickets.error.fileTooLarge' => ({required Object size}) => 'Файл больше ${size} МБ прикрепить нельзя.',
 			'screenTickets.error.upload' => 'Файл не загрузился. Проверьте соединение и попробуйте ещё раз.',
+			'screenTickets.error.attachment' => 'Сервер не принял файлы обращения. Попробуйте ещё раз.',
 			'screenTickets.error.closed' => 'Обращение уже закрыто — написать поддержке по нему нельзя.',
 			'screenTickets.error.limit' => 'У вас слишком много открытых обращений. Дождитесь ответа поддержки или закройте лишние.',
 			'screenTickets.error.invalid' => 'Сервер отклонил обращение. Проверьте тему, описание и вложения.',
@@ -4119,9 +4121,9 @@ extension on TranslationsRu {
 			'chatTtl.done' => 'Готово',
 			'chatTtl.days' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} день', few: '${n} дня', many: '${n} дней', other: '${n} дня', ), 
 			'chatTtl.weeks' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} неделя', few: '${n} недели', many: '${n} недель', other: '${n} недели', ), 
-			'chatTtl.months' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} месяц', few: '${n} месяца', many: '${n} месяцев', other: '${n} месяца', ), 
 			_ => null,
 		} ?? switch (path) {
+			'chatTtl.months' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} месяц', few: '${n} месяца', many: '${n} месяцев', other: '${n} месяца', ), 
 			'chatTtl.years' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} год', few: '${n} года', many: '${n} лет', other: '${n} года', ), 
 			'chatTtl.chatFooter' => 'Новые сообщения в этом чате будут удаляться у вас и у собеседника через выбранное время после отправки.',
 			'chatTtl.defaultFooter' => 'В чатах, которые вы начинаете, новые сообщения будут удаляться через выбранное время после отправки. Существующие чаты не меняются.',

@@ -564,7 +564,12 @@ class CDNManager {
       if (status.status == APIStatus.success && response != null) {
         logger.info('upload: confirm in ${confirmWatch.elapsedMilliseconds}ms');
         var cdn = models.CDN.fromProto(UploadConfirm_Response.fromBuffer(response).cdn);
-        if (opaque) cdn = cdn.copyWith(encryptionKey: state.fileKey, hkdfSalt: state.hkdfSalt);
+        // Сервер ключ в ответе не возвращает (в Mongo он уходит обёрнутым) —
+        // подставляем свой, локально сгенерированный: он нужен тому, кто
+        // отправляет файл дальше (вложения обращений сверяют его на сервере,
+        // `internal/services/tickets.go` attach), а для непрозрачных —
+        // собеседнику внутри зашифрованного сообщения.
+        cdn = cdn.copyWith(encryptionKey: state.fileKey, hkdfSalt: state.hkdfSalt);
         await repositories.uploads.delete(state.localID);
         return cdn;
       }
