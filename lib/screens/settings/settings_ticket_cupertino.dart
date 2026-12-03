@@ -41,7 +41,6 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
   final _draft = <TicketFile>[];
 
   /// Сведения об устройстве развёрнуты.
-  bool _deviceExpanded = false;
 
   /// Файлы, которые сейчас качаются (hex cdnID) — крутилка вместо размера.
   final _downloading = <String>{};
@@ -239,7 +238,6 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
                                 // (приёмка 2026-12-04), отдельного блока нет.
                                 _description(context, ticket),
                                 if (ticket.attachments.isNotEmpty) _files(context, ticket.attachments),
-                                _device(context, ticket.device),
                                 for (final comment in state.comments) _comment(context, comment),
                               ],
                             ),
@@ -349,49 +347,6 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
       onTap: () => _open(context, attachment),
     );
   }
-
-  /// Сведения об устройстве: свёрнуты (тип), по тапу — модель, система,
-  /// приложение и язык.
-  Widget _device(BuildContext context, Ticket_Device device) {
-    final t = context.t.screenTickets.card;
-    final secondary = CupertinoColors.secondaryLabel.resolveFrom(context);
-    return _section(
-      context,
-      children: [
-        CupertinoListTile(
-          padding: _tilePadding,
-          leading: FaIcon(ticketDeviceIcon(device.kind), size: 20, color: secondary),
-          title: Text(t.device),
-          additionalInfo: Text(ticketDeviceKindText(context.t, device.kind)),
-          trailing: Icon(_deviceExpanded ? CupertinoIcons.chevron_up : CupertinoIcons.chevron_down, size: 18, color: secondary),
-          onTap: () => setState(() => _deviceExpanded = !_deviceExpanded),
-        ),
-        if (_deviceExpanded) ...[
-          _deviceRow(context, t.deviceModel, device.model),
-          _deviceRow(context, t.deviceSystem, ticketDeviceOs(device)),
-          _deviceRow(
-            context,
-            t.deviceApp,
-            device.appBuildNumber.isEmpty || device.appBuildNumber == device.appVersion
-                ? device.appVersion
-                : '${device.appVersion} (${device.appBuildNumber})',
-          ),
-          _deviceRow(context, t.deviceLocale, device.locale),
-          if (!device.isPhysicalDevice)
-            CupertinoListTile(
-              padding: _tilePadding,
-              title: Text(
-                t.deviceEmulator,
-                style: TextStyle(fontSize: AppFontSizes.caption, color: secondary),
-              ),
-            ),
-        ],
-      ],
-    );
-  }
-
-  Widget _deviceRow(BuildContext context, String name, String value) =>
-      value.isEmpty ? const SizedBox.shrink() : CupertinoListTile(padding: _tilePadding, title: Text(name), additionalInfo: Text(value));
 
   /// Комментарий переписки: пользователя — справа (пузырь исходящего), поддержки
   /// — слева с именем «Поддержка Iperon»; под ним — вложения, время и смена

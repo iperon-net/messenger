@@ -2483,7 +2483,7 @@ class _Translations$screenTickets$card$ru extends Translations$screenTickets$car
 	final TranslationsRu _root; // ignore: unused_field
 
 	// Translations
-	@override String get number => 'Номер обращения';
+	@override String get number => 'Номер';
 	@override String get copyNumber => 'Скопировать номер';
 	@override String get numberCopied => 'Номер обращения скопирован';
 	@override String created({required Object date}) => 'Создано ${date}';
@@ -3576,7 +3576,7 @@ extension on TranslationsRu {
 			'screenTickets.create.deviceCaption' => ({required Object device, required Object os, required Object version, required Object build}) => 'Сведения об устройстве будут отправлены автоматически: ${device}, ${os}, Iperon ${version} (${build}).',
 			'screenTickets.create.send' => 'Отправить обращение',
 			'screenTickets.create.sending' => ({required Object percent}) => 'Отправка… ${percent}%',
-			'screenTickets.card.number' => 'Номер обращения',
+			'screenTickets.card.number' => 'Номер',
 			'screenTickets.card.copyNumber' => 'Скопировать номер',
 			'screenTickets.card.numberCopied' => 'Номер обращения скопирован',
 			'screenTickets.card.created' => ({required Object date}) => 'Создано ${date}',

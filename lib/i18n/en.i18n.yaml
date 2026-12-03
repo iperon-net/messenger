@@ -1077,7 +1077,7 @@
     "send": "Submit ticket"
     "sending": "Sending… {percent}%"
   "card":
-    "number": "Ticket number"
+    "number": "Number"
     "copyNumber": "Copy ticket number"
     "numberCopied": "Ticket number copied"
     "created": "Created {date}"

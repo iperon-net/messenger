@@ -5761,8 +5761,8 @@ class Translations$screenTickets$card$en {
 
 	// Translations
 
-	/// en: 'Ticket number'
-	String get number => 'Ticket number';
+	/// en: 'Number'
+	String get number => 'Number';
 
 	/// en: 'Copy ticket number'
 	String get copyNumber => 'Copy ticket number';
@@ -6969,7 +6969,7 @@ extension on Translations {
 			'screenTickets.create.deviceCaption' => ({required Object device, required Object os, required Object version, required Object build}) => 'Device info is sent automatically: ${device}, ${os}, Iperon ${version} (${build}).',
 			'screenTickets.create.send' => 'Submit ticket',
 			'screenTickets.create.sending' => ({required Object percent}) => 'Sending… ${percent}%',
-			'screenTickets.card.number' => 'Ticket number',
+			'screenTickets.card.number' => 'Number',
 			'screenTickets.card.copyNumber' => 'Copy ticket number',
 			'screenTickets.card.numberCopied' => 'Ticket number copied',
 			'screenTickets.card.created' => ({required Object date}) => 'Created ${date}',

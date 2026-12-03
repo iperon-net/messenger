@@ -40,7 +40,6 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
   final _draft = <TicketFile>[];
 
   /// Сведения об устройстве развёрнуты.
-  bool _deviceExpanded = false;
 
   /// Файлы, которые сейчас качаются (hex cdnID) — крутилка вместо размера.
   final _downloading = <String>{};
@@ -230,7 +229,6 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
                               // (приёмка 2026-12-04), отдельного блока нет.
                               _description(context, ticket),
                               if (ticket.attachments.isNotEmpty) _files(context, ticket.attachments),
-                              ..._device(context, ticket.device),
                               for (final comment in state.comments) _comment(context, comment),
                             ],
                           ),
@@ -328,55 +326,6 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
           : null,
       onTap: () => _open(context, attachment),
     );
-  }
-
-  /// Сведения об устройстве: свёрнуты (тип), по тапу — модель, система,
-  /// приложение и язык.
-  List<Widget> _device(BuildContext context, Ticket_Device device) {
-    final t = context.t.screenTickets.card;
-    final scheme = Theme.of(context).colorScheme;
-    Widget row(String name, String value) => value.isEmpty
-        ? const SizedBox.shrink()
-        : ListTile(
-            dense: true,
-            title: Text(name),
-            trailing: Text(value, style: TextStyle(color: scheme.onSurfaceVariant)),
-          );
-    return [
-      Card(
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          children: [
-            ListTile(
-              leading: FaIcon(ticketDeviceIcon(device.kind), size: 20, color: scheme.onSurfaceVariant),
-              title: Text(t.device),
-              trailing: Icon(_deviceExpanded ? Icons.expand_less : Icons.expand_more),
-              subtitle: Text(ticketDeviceKindText(context.t, device.kind)),
-              onTap: () => setState(() => _deviceExpanded = !_deviceExpanded),
-            ),
-            if (_deviceExpanded) ...[
-              row(t.deviceModel, device.model),
-              row(t.deviceSystem, ticketDeviceOs(device)),
-              row(
-                t.deviceApp,
-                device.appBuildNumber.isEmpty || device.appBuildNumber == device.appVersion
-                    ? device.appVersion
-                    : '${device.appVersion} (${device.appBuildNumber})',
-              ),
-              row(t.deviceLocale, device.locale),
-              if (!device.isPhysicalDevice)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                  child: Text(
-                    t.deviceEmulator,
-                    style: TextStyle(fontSize: AppFontSizes.caption, color: scheme.onSurfaceVariant),
-                  ),
-                ),
-            ],
-          ],
-        ),
-      ),
-    ];
   }
 
   /// Комментарий переписки: пользователя — справа (пузырь исходящего),
