@@ -2462,7 +2462,7 @@ class _Translations$screenTickets$create$ru extends Translations$screenTickets$c
 
 	// Translations
 	@override String get title => 'Новое обращение';
-	@override String get category => 'Тип';
+	@override String get category => 'Категория';
 	@override String get subject => 'Тема';
 	@override String get subjectPlaceholder => 'Коротко: что случилось';
 	@override String get description => 'Описание';
@@ -2489,7 +2489,7 @@ class _Translations$screenTickets$card$ru extends Translations$screenTickets$car
 	@override String get copyNumber => 'Скопировать номер';
 	@override String get numberCopied => 'Номер обращения скопирован';
 	@override String created({required Object date}) => 'Создано ${date}';
-	@override String get category => 'Тип';
+	@override String get category => 'Категория';
 	@override String get description => 'Описание';
 	@override String get attachments => 'Вложения';
 	@override String get openFile => 'Открыть';
@@ -3567,7 +3567,7 @@ extension on TranslationsRu {
 			'screenTickets.wait.minutes' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} минута', few: '${n} минуты', many: '${n} минут', other: '${n} минуты', ), 
 			'screenTickets.wait.seconds' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} секунда', few: '${n} секунды', many: '${n} секунд', other: '${n} секунды', ), 
 			'screenTickets.create.title' => 'Новое обращение',
-			'screenTickets.create.category' => 'Тип',
+			'screenTickets.create.category' => 'Категория',
 			'screenTickets.create.subject' => 'Тема',
 			'screenTickets.create.subjectPlaceholder' => 'Коротко: что случилось',
 			'screenTickets.create.description' => 'Описание',
@@ -3585,7 +3585,7 @@ extension on TranslationsRu {
 			'screenTickets.card.copyNumber' => 'Скопировать номер',
 			'screenTickets.card.numberCopied' => 'Номер обращения скопирован',
 			'screenTickets.card.created' => ({required Object date}) => 'Создано ${date}',
-			'screenTickets.card.category' => 'Тип',
+			'screenTickets.card.category' => 'Категория',
 			'screenTickets.card.description' => 'Описание',
 			'screenTickets.card.attachments' => 'Вложения',
 			'screenTickets.card.openFile' => 'Открыть',

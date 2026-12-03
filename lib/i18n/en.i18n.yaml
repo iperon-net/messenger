@@ -1064,7 +1064,7 @@
       other: "{n} seconds"
   "create":
     "title": "New ticket"
-    "category": "Type"
+    "category": "Category"
     "subject": "Subject"
     "subjectPlaceholder": "In short: what happened"
     "description": "Description"
@@ -1083,7 +1083,7 @@
     "copyNumber": "Copy ticket number"
     "numberCopied": "Ticket number copied"
     "created": "Created {date}"
-    "category": "Type"
+    "category": "Category"
     "description": "Description"
     "attachments": "Attachments"
     "openFile": "Open"

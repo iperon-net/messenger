@@ -1098,7 +1098,7 @@
       other: "{n} секунды"
   "create":
     "title": "Новое обращение"
-    "category": "Тип"
+    "category": "Категория"
     "subject": "Тема"
     "subjectPlaceholder": "Коротко: что случилось"
     "description": "Описание"
@@ -1117,7 +1117,7 @@
     "copyNumber": "Скопировать номер"
     "numberCopied": "Номер обращения скопирован"
     "created": "Создано {date}"
-    "category": "Тип"
+    "category": "Категория"
     "description": "Описание"
     "attachments": "Вложения"
     "openFile": "Открыть"

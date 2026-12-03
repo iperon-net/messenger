@@ -258,6 +258,10 @@ class _SettingsTicketCreateCupertinoState extends State<SettingsTicketCreateCupe
                       ),
                     ],
                   ),
+                  // Отступ между секциями: у insetGrouped он снизу маленький,
+                  // блоки «Добавить файл» и «Приложить журнал» слипались
+                  // (приёмка 2026-12-03).
+                  const SizedBox(height: 14),
                   // Журнал приложения и сведения об устройстве.
                   CupertinoFormSection.insetGrouped(
                     clipBehavior: Clip.antiAlias,

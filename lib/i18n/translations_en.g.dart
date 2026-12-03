@@ -5716,8 +5716,8 @@ class Translations$screenTickets$create$en {
 	/// en: 'New ticket'
 	String get title => 'New ticket';
 
-	/// en: 'Type'
-	String get category => 'Type';
+	/// en: 'Category'
+	String get category => 'Category';
 
 	/// en: 'Subject'
 	String get subject => 'Subject';
@@ -5779,8 +5779,8 @@ class Translations$screenTickets$card$en {
 	/// en: 'Created {date}'
 	String created({required Object date}) => 'Created ${date}';
 
-	/// en: 'Type'
-	String get category => 'Type';
+	/// en: 'Category'
+	String get category => 'Category';
 
 	/// en: 'Description'
 	String get description => 'Description';
@@ -6966,7 +6966,7 @@ extension on Translations {
 			'screenTickets.wait.minutes' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} minute', other: '${n} minutes', ), 
 			'screenTickets.wait.seconds' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} second', other: '${n} seconds', ), 
 			'screenTickets.create.title' => 'New ticket',
-			'screenTickets.create.category' => 'Type',
+			'screenTickets.create.category' => 'Category',
 			'screenTickets.create.subject' => 'Subject',
 			'screenTickets.create.subjectPlaceholder' => 'In short: what happened',
 			'screenTickets.create.description' => 'Description',
@@ -6984,7 +6984,7 @@ extension on Translations {
 			'screenTickets.card.copyNumber' => 'Copy ticket number',
 			'screenTickets.card.numberCopied' => 'Ticket number copied',
 			'screenTickets.card.created' => ({required Object date}) => 'Created ${date}',
-			'screenTickets.card.category' => 'Type',
+			'screenTickets.card.category' => 'Category',
 			'screenTickets.card.description' => 'Description',
 			'screenTickets.card.attachments' => 'Attachments',
 			'screenTickets.card.openFile' => 'Open',

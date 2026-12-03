@@ -256,6 +256,9 @@ class _SettingsTicketCreateMaterialState extends State<SettingsTicketCreateMater
                     ],
                   ),
                 ),
+                // Отступ между блоками: без него «Добавить файл» и «Приложить
+                // журнал» слипались (приёмка 2026-12-03).
+                const SizedBox(height: 14),
                 // Журнал приложения.
                 Card(
                   clipBehavior: Clip.antiAlias,
