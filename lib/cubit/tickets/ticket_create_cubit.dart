@@ -72,8 +72,6 @@ class TicketCreateCubit extends Cubit<TicketCreateState> {
 
   void setCategory(Ticket_Category category) => emit(state.copyWith(category: category));
 
-  void setAttachLog(bool value) => emit(state.copyWith(attachLog: value));
-
   void removeFile(TicketFile file) {
     _uploaded.remove(file.file.path);
     emit(state.copyWith(files: [...state.files]..remove(file)));
@@ -113,8 +111,9 @@ class TicketCreateCubit extends Cubit<TicketCreateState> {
     // меняется, а если менялось бы — ушло бы одно, а закрылось другое.
     final category = state.category;
     final files = [...state.files];
-    final withLog = state.attachLog;
-    final total = files.length + (withLog ? 1 : 0);
+    // Журнал прикладывается всегда, без тумблера (приёмка 2026-12-04).
+    const withLog = true;
+    final total = files.length + 1; // вложения и журнал
     emit(state.copyWith(sending: true, progress: 0, error: null, floodSeconds: 0, createdID: null));
     try {
       final device = state.device ?? await uploads.collectDevice(locale: _locale);

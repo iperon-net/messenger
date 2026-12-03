@@ -2471,8 +2471,6 @@ class _Translations$screenTickets$create$ru extends Translations$screenTickets$c
 	@override String attachmentsHint({required Object count, required Object size}) => 'До ${count} файлов по ${size} МБ — скриншоты, фото или любой файл.';
 	@override String get addAttachment => 'Добавить файл';
 	@override String get removeAttachment => 'Убрать файл';
-	@override String get attachLog => 'Приложить журнал приложения';
-	@override String get attachLogHint => 'Технические данные о работе приложения на этом устройстве: версии, ошибки, соединение. Может содержать номера телефонов. Помогает найти причину ошибки.';
 	@override String deviceCaption({required Object device, required Object os, required Object version, required Object build}) => 'Сведения об устройстве будут отправлены автоматически: ${device}, ${os}, Iperon ${version} (${build}).';
 	@override String get send => 'Отправить обращение';
 	@override String sending({required Object percent}) => 'Отправка… ${percent}%';
@@ -2499,7 +2497,6 @@ class _Translations$screenTickets$card$ru extends Translations$screenTickets$car
 	@override String get devicePhone => 'Телефон';
 	@override String get deviceTablet => 'Планшет';
 	@override String get deviceComputer => 'Компьютер';
-	@override String get log => 'Журнал приложения';
 	@override String get deviceModel => 'Модель';
 	@override String get deviceSystem => 'Система';
 	@override String get deviceApp => 'Приложение';
@@ -3576,8 +3573,6 @@ extension on TranslationsRu {
 			'screenTickets.create.attachmentsHint' => ({required Object count, required Object size}) => 'До ${count} файлов по ${size} МБ — скриншоты, фото или любой файл.',
 			'screenTickets.create.addAttachment' => 'Добавить файл',
 			'screenTickets.create.removeAttachment' => 'Убрать файл',
-			'screenTickets.create.attachLog' => 'Приложить журнал приложения',
-			'screenTickets.create.attachLogHint' => 'Технические данные о работе приложения на этом устройстве: версии, ошибки, соединение. Может содержать номера телефонов. Помогает найти причину ошибки.',
 			'screenTickets.create.deviceCaption' => ({required Object device, required Object os, required Object version, required Object build}) => 'Сведения об устройстве будут отправлены автоматически: ${device}, ${os}, Iperon ${version} (${build}).',
 			'screenTickets.create.send' => 'Отправить обращение',
 			'screenTickets.create.sending' => ({required Object percent}) => 'Отправка… ${percent}%',
@@ -3595,7 +3590,6 @@ extension on TranslationsRu {
 			'screenTickets.card.devicePhone' => 'Телефон',
 			'screenTickets.card.deviceTablet' => 'Планшет',
 			'screenTickets.card.deviceComputer' => 'Компьютер',
-			'screenTickets.card.log' => 'Журнал приложения',
 			'screenTickets.card.deviceModel' => 'Модель',
 			'screenTickets.card.deviceSystem' => 'Система',
 			'screenTickets.card.deviceApp' => 'Приложение',
@@ -3607,11 +3601,11 @@ extension on TranslationsRu {
 			'screenTickets.card.statusChanged' => ({required Object status}) => 'Статус изменён на «${status}»',
 			'screenTickets.card.inputPlaceholder' => 'Сообщение поддержке',
 			'screenTickets.card.send' => 'Отправить',
-			_ => null,
-		} ?? switch (path) {
 			'screenTickets.card.finishedNote' => 'Обращение закрыто. Поддержка больше не ответит по нему — при необходимости заведите новое.',
 			'screenTickets.card.closeTicket' => 'Закрыть обращение',
 			'screenTickets.card.closeTitle' => 'Закрыть обращение?',
+			_ => null,
+		} ?? switch (path) {
 			'screenTickets.card.closeMessage' => 'Поддержка больше не ответит по этому обращению. Отменить закрытие нельзя.',
 			'screenTickets.error.subject' => ({required Object count}) => 'Укажите тему — до ${count} символов.',
 			'screenTickets.error.description' => ({required Object count}) => 'Укажите описание — до ${count} символов.',
@@ -4121,11 +4115,11 @@ extension on TranslationsRu {
 			'chatTtl.done' => 'Готово',
 			'chatTtl.days' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} день', few: '${n} дня', many: '${n} дней', other: '${n} дня', ), 
 			'chatTtl.weeks' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} неделя', few: '${n} недели', many: '${n} недель', other: '${n} недели', ), 
-			_ => null,
-		} ?? switch (path) {
 			'chatTtl.months' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} месяц', few: '${n} месяца', many: '${n} месяцев', other: '${n} месяца', ), 
 			'chatTtl.years' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} год', few: '${n} года', many: '${n} лет', other: '${n} года', ), 
 			'chatTtl.chatFooter' => 'Новые сообщения в этом чате будут удаляться у вас и у собеседника через выбранное время после отправки.',
+			_ => null,
+		} ?? switch (path) {
 			'chatTtl.defaultFooter' => 'В чатах, которые вы начинаете, новые сообщения будут удаляться через выбранное время после отправки. Существующие чаты не меняются.',
 			'chatTtl.serviceYou' => ({required Object period}) => 'Вы включили автоудаление сообщений: ${period}',
 			'chatTtl.serviceYouOff' => 'Вы выключили автоудаление сообщений',

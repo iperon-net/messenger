@@ -7,16 +7,14 @@ part 'ticket_create_state.mapper.dart';
 
 /// Форма нового обращения. Тема и описание остаются в полях экрана (кубит
 /// получает их при отправке — при отказе формы, в том числе без сети, ничего не
-/// сбрасывается); здесь — тип, вложения, журнал и ход отправки.
+/// сбрасывается); здесь — тип, вложения и ход отправки. Журнал прикладывается
+/// всегда (без тумблера, приёмка 2026-12-04).
 @MappableClass()
 class TicketCreateState with TicketCreateStateMappable {
   final Ticket_Category category;
 
   /// Выбранные файлы (до [ticketMaxAttachments]).
   final List<TicketFile> files;
-
-  /// Прикрепить журнал приложения (по умолчанию да).
-  final bool attachLog;
 
   /// Сведения об устройстве — собираются один раз при открытии формы (подпись
   /// под чекбоксом журнала); уходят в обращение.
@@ -41,7 +39,6 @@ class TicketCreateState with TicketCreateStateMappable {
   const TicketCreateState({
     this.category = Ticket_Category.CATEGORY_BUG,
     this.files = const [],
-    this.attachLog = true,
     this.device,
     this.sending = false,
     this.progress = 0,

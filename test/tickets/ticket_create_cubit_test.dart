@@ -72,7 +72,6 @@ void main() {
   test('сведения об устройстве собираются один раз — с языком приложения', () async {
     expect(cubit.state.device!.model, 'iPhone 15 Pro');
     expect(cubit.state.device!.locale, 'ru');
-    expect(cubit.state.attachLog, isTrue, reason: 'журнал прикрепляется по умолчанию');
     expect(cubit.state.category, Ticket_Category.CATEGORY_BUG);
   });
 
@@ -179,17 +178,16 @@ void main() {
     expect((await repositories.tickets.list()).single.number, 'IPR-K7M2Q9');
   });
 
-  test('без журнала: только вложения', () async {
+  test('журнал прикладывается всегда, тумблера больше нет', () async {
     await cubit.addFiles(files(1));
-    cubit.setAttachLog(false);
     api.enqueueUnaryResponse(MessageType.TICKET_CREATE, TicketCreate_Response(ticket: card(second)).writeToBuffer());
 
     await cubit.submit(subject: 'Тема', description: 'Описание');
 
-    expect(uploads.uploaded.map((u) => u.contentType), ['image/png']);
-    expect(uploads.logs, isEmpty);
+    expect(uploads.uploaded.map((u) => u.contentType), ['image/png', 'application/gzip']);
+    expect(uploads.logs, hasLength(1), reason: 'журнал уходит скрытно, без тумблера (приёмка 2026-12-04)');
     final request = TicketCreate_Request.fromBuffer(api.unaryCalls.single.payload);
-    expect(request.hasLog(), isFalse);
+    expect(request.hasLog(), isTrue);
   });
 
   test('лимит открытых обращений и флуд: форма остаётся', () async {

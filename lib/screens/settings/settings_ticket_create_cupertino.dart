@@ -229,9 +229,22 @@ class _SettingsTicketCreateCupertinoState extends State<SettingsTicketCreateCupe
                     decoration: decoration(),
                     footer: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-                      child: Text(
-                        t.attachmentsHint(count: ticketMaxAttachments, size: ticketMaxAttachmentBytes ~/ (1024 * 1024)),
-                        style: TextStyle(fontSize: AppFontSizes.caption, color: CupertinoColors.secondaryLabel.resolveFrom(context)),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 6,
+                        children: [
+                          Text(
+                            t.attachmentsHint(count: ticketMaxAttachments, size: ticketMaxAttachmentBytes ~/ (1024 * 1024)),
+                            style: TextStyle(fontSize: AppFontSizes.caption, color: CupertinoColors.secondaryLabel.resolveFrom(context)),
+                          ),
+                          // Журнал прикладывается всегда, без тумблера
+                          // (приёмка 2026-12-04); подпись — что ещё уйдёт.
+                          if (state.device != null)
+                            Text(
+                              ticketDeviceCaption(context.t, state.device!),
+                              style: TextStyle(fontSize: AppFontSizes.caption, color: CupertinoColors.secondaryLabel.resolveFrom(context)),
+                            ),
+                        ],
                       ),
                     ),
                     children: [
@@ -255,40 +268,6 @@ class _SettingsTicketCreateCupertinoState extends State<SettingsTicketCreateCupe
                         leading: FaIcon(FontAwesomeIcons.paperclip, size: 20, color: ThemesCupertino.actionColor(context)),
                         title: Text(t.addAttachment, style: TextStyle(color: ThemesCupertino.actionColor(context))),
                         onTap: state.sending || state.files.length >= ticketMaxAttachments ? null : _pick,
-                      ),
-                    ],
-                  ),
-                  // Отступ между секциями: у insetGrouped он снизу маленький,
-                  // блоки «Добавить файл» и «Приложить журнал» слипались
-                  // (приёмка 2026-12-03).
-                  const SizedBox(height: 14),
-                  // Журнал приложения и сведения об устройстве.
-                  CupertinoFormSection.insetGrouped(
-                    clipBehavior: Clip.antiAlias,
-                    backgroundColor: background,
-                    decoration: decoration(),
-                    footer: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-                      child: Text(
-                        state.device == null ? '' : ticketDeviceCaption(context.t, state.device!),
-                        style: TextStyle(fontSize: AppFontSizes.caption, color: CupertinoColors.secondaryLabel.resolveFrom(context)),
-                      ),
-                    ),
-                    children: [
-                      CupertinoListTile(
-                        title: Text(t.attachLog),
-                        subtitle: Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text(
-                            t.attachLogHint,
-                            style: TextStyle(fontSize: AppFontSizes.caption, color: CupertinoColors.secondaryLabel.resolveFrom(context)),
-                          ),
-                        ),
-                        trailing: CupertinoSwitch(
-                          value: state.attachLog,
-                          onChanged: state.sending ? null : (value) => context.read<TicketCreateCubit>().setAttachLog(value),
-                        ),
-                        onTap: state.sending ? null : () => context.read<TicketCreateCubit>().setAttachLog(!state.attachLog),
                       ),
                     ],
                   ),

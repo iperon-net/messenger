@@ -36,13 +36,6 @@ class TicketCreateStateMapper extends ClassMapperBase<TicketCreateState> {
     opt: true,
     def: const [],
   );
-  static bool _$attachLog(TicketCreateState v) => v.attachLog;
-  static const Field<TicketCreateState, bool> _f$attachLog = Field(
-    'attachLog',
-    _$attachLog,
-    opt: true,
-    def: true,
-  );
   static Ticket_Device? _$device(TicketCreateState v) => v.device;
   static const Field<TicketCreateState, Ticket_Device> _f$device = Field(
     'device',
@@ -94,7 +87,6 @@ class TicketCreateStateMapper extends ClassMapperBase<TicketCreateState> {
   final MappableFields<TicketCreateState> fields = const {
     #category: _f$category,
     #files: _f$files,
-    #attachLog: _f$attachLog,
     #device: _f$device,
     #sending: _f$sending,
     #progress: _f$progress,
@@ -108,7 +100,6 @@ class TicketCreateStateMapper extends ClassMapperBase<TicketCreateState> {
     return TicketCreateState(
       category: data.dec(_f$category),
       files: data.dec(_f$files),
-      attachLog: data.dec(_f$attachLog),
       device: data.dec(_f$device),
       sending: data.dec(_f$sending),
       progress: data.dec(_f$progress),
@@ -195,7 +186,6 @@ abstract class TicketCreateStateCopyWith<
   $R call({
     Ticket_Category? category,
     List<TicketFile>? files,
-    bool? attachLog,
     Ticket_Device? device,
     bool? sending,
     double? progress,
@@ -228,7 +218,6 @@ class _TicketCreateStateCopyWithImpl<$R, $Out>
   $R call({
     Ticket_Category? category,
     List<TicketFile>? files,
-    bool? attachLog,
     Object? device = $none,
     bool? sending,
     double? progress,
@@ -240,7 +229,6 @@ class _TicketCreateStateCopyWithImpl<$R, $Out>
     FieldCopyWithData({
       if (category != null) #category: category,
       if (files != null) #files: files,
-      if (attachLog != null) #attachLog: attachLog,
       if (device != $none) #device: device,
       if (sending != null) #sending: sending,
       if (progress != null) #progress: progress,
@@ -254,7 +242,6 @@ class _TicketCreateStateCopyWithImpl<$R, $Out>
   TicketCreateState $make(CopyWithData data) => TicketCreateState(
     category: data.get(#category, or: $value.category),
     files: data.get(#files, or: $value.files),
-    attachLog: data.get(#attachLog, or: $value.attachLog),
     device: data.get(#device, or: $value.device),
     sending: data.get(#sending, or: $value.sending),
     progress: data.get(#progress, or: $value.progress),

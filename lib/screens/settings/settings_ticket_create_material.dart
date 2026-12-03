@@ -248,44 +248,24 @@ class _SettingsTicketCreateMaterialState extends State<SettingsTicketCreateMater
                       ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                        child: Text(
-                          t.attachmentsHint(count: ticketMaxAttachments, size: ticketMaxAttachmentBytes ~/ (1024 * 1024)),
-                          style: TextStyle(fontSize: AppFontSizes.caption, color: muted),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 6,
+                          children: [
+                            Text(
+                              t.attachmentsHint(count: ticketMaxAttachments, size: ticketMaxAttachmentBytes ~/ (1024 * 1024)),
+                              style: TextStyle(fontSize: AppFontSizes.caption, color: muted),
+                            ),
+                            // Журнал прикладывается всегда, без тумблера
+                            // (приёмка 2026-12-04); подпись — что ещё уйдёт.
+                            if (state.device != null)
+                              Text(
+                                ticketDeviceCaption(context.t, state.device!),
+                                style: TextStyle(fontSize: AppFontSizes.caption, color: muted),
+                              ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                // Отступ между блоками: без него «Добавить файл» и «Приложить
-                // журнал» слипались (приёмка 2026-12-03).
-                const SizedBox(height: 14),
-                // Журнал приложения.
-                Card(
-                  clipBehavior: Clip.antiAlias,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SwitchListTile(
-                        contentPadding: const EdgeInsetsDirectional.only(start: 16, end: 16, top: 2, bottom: 2),
-                        title: Text(t.attachLog),
-                        subtitle: Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text(
-                            t.attachLogHint,
-                            style: TextStyle(fontSize: AppFontSizes.caption, color: muted),
-                          ),
-                        ),
-                        value: state.attachLog,
-                        onChanged: state.sending ? null : (value) => context.read<TicketCreateCubit>().setAttachLog(value),
-                      ),
-                      if (state.device != null)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                          child: Text(
-                            ticketDeviceCaption(context.t, state.device!),
-                            style: TextStyle(fontSize: AppFontSizes.caption, color: muted),
-                          ),
-                        ),
                     ],
                   ),
                 ),

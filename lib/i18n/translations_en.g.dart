@@ -5743,12 +5743,6 @@ class Translations$screenTickets$create$en {
 	/// en: 'Remove file'
 	String get removeAttachment => 'Remove file';
 
-	/// en: 'Attach app log'
-	String get attachLog => 'Attach app log';
-
-	/// en: 'Technical data about how the app works on this device: versions, errors, connectivity. May contain phone numbers. Helps find the cause of a bug.'
-	String get attachLogHint => 'Technical data about how the app works on this device: versions, errors, connectivity. May contain phone numbers. Helps find the cause of a bug.';
-
 	/// en: 'Device info is sent automatically: {device}, {os}, Iperon {version} ({build}).'
 	String deviceCaption({required Object device, required Object os, required Object version, required Object build}) => 'Device info is sent automatically: ${device}, ${os}, Iperon ${version} (${build}).';
 
@@ -5808,9 +5802,6 @@ class Translations$screenTickets$card$en {
 
 	/// en: 'Computer'
 	String get deviceComputer => 'Computer';
-
-	/// en: 'App log'
-	String get log => 'App log';
 
 	/// en: 'Model'
 	String get deviceModel => 'Model';
@@ -6975,8 +6966,6 @@ extension on Translations {
 			'screenTickets.create.attachmentsHint' => ({required Object count, required Object size}) => 'Up to ${count} files of ${size} MB each — screenshots, photos or any file.',
 			'screenTickets.create.addAttachment' => 'Add file',
 			'screenTickets.create.removeAttachment' => 'Remove file',
-			'screenTickets.create.attachLog' => 'Attach app log',
-			'screenTickets.create.attachLogHint' => 'Technical data about how the app works on this device: versions, errors, connectivity. May contain phone numbers. Helps find the cause of a bug.',
 			'screenTickets.create.deviceCaption' => ({required Object device, required Object os, required Object version, required Object build}) => 'Device info is sent automatically: ${device}, ${os}, Iperon ${version} (${build}).',
 			'screenTickets.create.send' => 'Submit ticket',
 			'screenTickets.create.sending' => ({required Object percent}) => 'Sending… ${percent}%',
@@ -6994,7 +6983,6 @@ extension on Translations {
 			'screenTickets.card.devicePhone' => 'Phone',
 			'screenTickets.card.deviceTablet' => 'Tablet',
 			'screenTickets.card.deviceComputer' => 'Computer',
-			'screenTickets.card.log' => 'App log',
 			'screenTickets.card.deviceModel' => 'Model',
 			'screenTickets.card.deviceSystem' => 'System',
 			'screenTickets.card.deviceApp' => 'App',
@@ -7006,11 +6994,11 @@ extension on Translations {
 			'screenTickets.card.statusChanged' => ({required Object status}) => 'Status changed to “${status}”',
 			'screenTickets.card.inputPlaceholder' => 'Message to support',
 			'screenTickets.card.send' => 'Send',
-			_ => null,
-		} ?? switch (path) {
 			'screenTickets.card.finishedNote' => 'The ticket is closed. Support won\'t reply to it anymore — open a new one if needed.',
 			'screenTickets.card.closeTicket' => 'Close ticket',
 			'screenTickets.card.closeTitle' => 'Close the ticket?',
+			_ => null,
+		} ?? switch (path) {
 			'screenTickets.card.closeMessage' => 'Support won\'t reply to this ticket anymore. This can\'t be undone.',
 			'screenTickets.error.subject' => ({required Object count}) => 'Add a subject — up to ${count} characters.',
 			'screenTickets.error.description' => ({required Object count}) => 'Add a description — up to ${count} characters.',
@@ -7520,11 +7508,11 @@ extension on Translations {
 			'chatTtl.done' => 'Done',
 			'chatTtl.days' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} day', other: '${n} days', ), 
 			'chatTtl.weeks' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} week', other: '${n} weeks', ), 
-			_ => null,
-		} ?? switch (path) {
 			'chatTtl.months' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} month', other: '${n} months', ), 
 			'chatTtl.years' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} year', other: '${n} years', ), 
 			'chatTtl.chatFooter' => 'New messages in this chat will be deleted for you and the other person after the selected time.',
+			_ => null,
+		} ?? switch (path) {
 			'chatTtl.defaultFooter' => 'In chats you start, new messages will be deleted after the selected time. Existing chats are not affected.',
 			'chatTtl.serviceYou' => ({required Object period}) => 'You set messages to auto-delete in ${period}',
 			'chatTtl.serviceYouOff' => 'You disabled auto-delete',
