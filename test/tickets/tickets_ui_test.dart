@@ -262,6 +262,32 @@ void main() {
         expect(find.text('${description.runes.length}/$ticketDescriptionMaxRunes'), findsOneWidget);
       });
 
+      testWidgets('$platform: тип — строкой с листом выбора, выбранный отмечен', (tester) async {
+        await pump(
+          tester,
+          BlocProvider.value(value: cubit, child: material ? const SettingsTicketCreateMaterial() : const SettingsTicketCreateCupertino()),
+          material: material,
+        );
+        final create = t.screenTickets.create;
+
+        // Строка: заголовок «Тип» и текущее значение «Ошибка» рядом.
+        expect(find.text(create.category), findsOneWidget);
+        expect(find.text(t.screenTickets.categoryBug), findsOneWidget);
+
+        // Тап открывает лист с тремя вариантами, выбранный отмечен.
+        await tester.tap(find.text(create.category));
+        await tester.pumpAndSettle();
+        expect(find.text(t.screenTickets.categoryFeature), findsOneWidget);
+        expect(find.text(t.screenTickets.categoryQuestion), findsOneWidget);
+
+        // Выбор другого типа: лист закрылся, значение обновилось везде.
+        await tester.tap(find.text(t.screenTickets.categoryFeature));
+        await tester.pumpAndSettle();
+        expect(cubit.state.category, Ticket_Category.CATEGORY_FEATURE);
+        expect(find.text(t.screenTickets.categoryBug), findsNothing);
+        expect(find.text(t.screenTickets.categoryFeature), findsOneWidget);
+      });
+
       testWidgets('$platform: пустая тема — ошибка валидации, без запроса; подпись об устройстве', (tester) async {
         await pump(
           tester,

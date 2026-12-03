@@ -59,6 +59,57 @@ class _SettingsTicketCreateCupertinoState extends State<SettingsTicketCreateCupe
     }
   }
 
+  /// Лист выбора типа: тап по варианту выбирает его и закрывает лист, на
+  /// выбранном — галочка (как на экранах приватности).
+  Future<void> _pickCategory(Ticket_Category current) async {
+    final cubit = context.read<TicketCreateCubit>();
+    await showCupertinoModalPopup<void>(
+      context: context,
+      builder: (sheetContext) => Container(
+        margin: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheetContext).bottom),
+        decoration: BoxDecoration(
+          color: CupertinoColors.systemBackground.resolveFrom(sheetContext),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(10)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    sheetContext.t.screenTickets.create.category.toUpperCase(),
+                    style: TextStyle(fontSize: AppFontSizes.caption, color: CupertinoColors.secondaryLabel.resolveFrom(sheetContext)),
+                  ),
+                ),
+              ),
+              for (final category in const [
+                Ticket_Category.CATEGORY_BUG,
+                Ticket_Category.CATEGORY_FEATURE,
+                Ticket_Category.CATEGORY_QUESTION,
+              ])
+                CupertinoListTile(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  title: Text(ticketCategoryText(sheetContext.t, category)),
+                  trailing: category == current
+                      ? FaIcon(FontAwesomeIcons.solidCircleCheck, size: 18, color: CupertinoTheme.of(sheetContext).primaryColor)
+                      : null,
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    cubit.setCategory(category);
+                  },
+                ),
+              const SizedBox(height: 6),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.t.screenTickets.create;
@@ -101,33 +152,23 @@ class _SettingsTicketCreateCupertinoState extends State<SettingsTicketCreateCupe
                 children: [
                   if (state.sending) _progress(context, state.progress),
                   const SizedBox(height: 20),
-                  // Тип.
+                  // Тип — строкой, как «Дата рождения» в профиле: тап открывает
+                  // лист с вариантами и галочкой на выбранном (приёмка
+                  // 2026-12-03: сегменты читались как вкладки, не как выбор).
                   CupertinoFormSection.insetGrouped(
                     clipBehavior: Clip.antiAlias,
                     backgroundColor: background,
                     decoration: decoration(),
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                        // Пока отправляется — форма заблокирована: ушло то, что
-                        // было на момент отправки.
-                        child: IgnorePointer(
-                          ignoring: state.sending,
-                          child: CupertinoSlidingSegmentedControl<Ticket_Category>(
-                            groupValue: state.category,
-                            onValueChanged: (category) {
-                              if (category != null) context.read<TicketCreateCubit>().setCategory(category);
-                            },
-                            children: {
-                              for (final category in const [
-                                Ticket_Category.CATEGORY_BUG,
-                                Ticket_Category.CATEGORY_FEATURE,
-                                Ticket_Category.CATEGORY_QUESTION,
-                              ])
-                                category: Text(ticketCategoryText(context.t, category)),
-                            },
-                          ),
-                        ),
+                      CupertinoListTileIcon(
+                        title: Text(t.category),
+                        color: ticketCategoryStyle(state.category).$2,
+                        icon: ticketCategoryStyle(state.category).$1,
+                        additionalInfo: Text(ticketCategoryText(context.t, state.category)),
+                        isTrailing: true,
+                        // Пока отправляется — форма заблокирована: ушло то,
+                        // что было на момент отправки.
+                        onTab: state.sending ? null : () => _pickCategory(state.category),
                       ),
                     ],
                   ),
@@ -141,6 +182,9 @@ class _SettingsTicketCreateCupertinoState extends State<SettingsTicketCreateCupe
                         key: ObjectKey(_subject),
                         controller: _subject,
                         enabled: !state.sending,
+                        // Borderless-поле без decoration при enabled: false
+                        // рисует чёрный фон в тёмной теме (см. AGENTS).
+                        decoration: const BoxDecoration(),
                         autofocus: true,
                         autofillHints: null,
                         textInputAction: TextInputAction.next,
@@ -164,6 +208,8 @@ class _SettingsTicketCreateCupertinoState extends State<SettingsTicketCreateCupe
                         key: ObjectKey(_description),
                         controller: _description,
                         enabled: !state.sending,
+                        // См. тему выше: без decoration чернеет в тёмной теме.
+                        decoration: const BoxDecoration(),
                         autofillHints: null,
                         textCapitalization: TextCapitalization.sentences,
                         minLines: 6,

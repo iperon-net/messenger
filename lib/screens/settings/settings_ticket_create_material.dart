@@ -2,6 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../components.dart';
 import '../../cubit.dart';
 import '../../di.dart';
 import '../../logger.dart';
@@ -68,6 +69,50 @@ class _SettingsTicketCreateMaterialState extends State<SettingsTicketCreateMater
     contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
   );
 
+  /// Лист выбора типа: радиокнопки, тап по варианту выбирает и закрывает.
+  Future<void> _pickCategory(BuildContext context, Ticket_Category current) async {
+    final cubit = context.read<TicketCreateCubit>();
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 6),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  context.t.screenTickets.create.category.toUpperCase(),
+                  style: TextStyle(fontSize: AppFontSizes.caption, color: Theme.of(sheetContext).colorScheme.onSurfaceVariant),
+                ),
+              ),
+            ),
+            RadioGroup<Ticket_Category>(
+              groupValue: current,
+              onChanged: (selected) {
+                Navigator.of(sheetContext).pop();
+                if (selected != null) cubit.setCategory(selected);
+              },
+              child: Column(
+                children: [
+                  for (final category in const [
+                    Ticket_Category.CATEGORY_BUG,
+                    Ticket_Category.CATEGORY_FEATURE,
+                    Ticket_Category.CATEGORY_QUESTION,
+                  ])
+                    RadioListTile<Ticket_Category>(title: Text(ticketCategoryText(context.t, category)), value: category),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.t.screenTickets.create;
@@ -121,23 +166,25 @@ class _SettingsTicketCreateMaterialState extends State<SettingsTicketCreateMater
                       style: TextStyle(color: muted),
                     ),
                   ),
-                // Тип.
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-                  child: SegmentedButton<Ticket_Category>(
-                    segments: [
-                      for (final category in const [
-                        Ticket_Category.CATEGORY_BUG,
-                        Ticket_Category.CATEGORY_FEATURE,
-                        Ticket_Category.CATEGORY_QUESTION,
-                      ])
-                        ButtonSegment(value: category, label: Text(ticketCategoryText(context.t, category))),
+                // Тип — строкой, как «Дата рождения» в профиле: тап открывает
+                // лист с вариантами (приёмка 2026-12-03: сегменты читались
+                // как вкладки, не как выбор).
+                Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      MaterialListTileIcon(
+                        title: Text(t.category),
+                        color: ticketCategoryStyle(state.category).$2,
+                        icon: ticketCategoryStyle(state.category).$1,
+                        additionalInfo: Text(ticketCategoryText(context.t, state.category)),
+                        isTrailing: true,
+                        // Пока отправляется — форма заблокирована: ушло то,
+                        // что было на момент отправки.
+                        onTab: state.sending ? null : () => _pickCategory(context, state.category),
+                      ),
                     ],
-                    selected: {state.category},
-                    showSelectedIcon: false,
-                    // Пока отправляется — форма заблокирована: ушло то, что
-                    // было на момент отправки.
-                    onSelectionChanged: state.sending ? null : (selected) => context.read<TicketCreateCubit>().setCategory(selected.first),
                   ),
                 ),
                 Card(
