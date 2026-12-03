@@ -235,8 +235,10 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
                               padding: const EdgeInsets.only(top: 8, bottom: 8),
                               children: [
                                 _header(context, ticket),
+                                // Описание — первое сообщение в переписке
+                                // (приёмка 2026-12-04), отдельного блока нет.
+                                _description(context, ticket),
                                 if (ticket.attachments.isNotEmpty) _files(context, ticket.attachments),
-                                if (ticket.hasLog()) _log(context, ticket.log),
                                 _device(context, ticket.device),
                                 for (final comment in state.comments) _comment(context, comment),
                               ],
@@ -298,32 +300,43 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
         CupertinoListTile(
           padding: _tilePadding,
           title: Text(ticket.subject, style: const TextStyle(fontWeight: FontWeight.w600)),
-          subtitle: Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              ticket.description,
-              style: TextStyle(fontSize: AppFontSizes.body, color: CupertinoColors.label.resolveFrom(context)),
-            ),
-          ),
         ),
       ],
     );
   }
 
+  /// Описание обращения — первое сообщение переписки, как исходящее.
+  Widget _description(BuildContext context, Ticket ticket) => Padding(
+    padding: const EdgeInsetsDirectional.only(start: 64, end: 12, top: 8, bottom: 4),
+    child: Align(
+      alignment: AlignmentDirectional.centerEnd,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: DecoratedBox(
+          decoration: BoxDecoration(color: ThemesCupertino.chatOutgoing(context), borderRadius: BorderRadius.circular(16)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Text(
+              ticket.description,
+              style: TextStyle(fontSize: AppFontSizes.body, color: ThemesCupertino.chatOnOutgoing(context)),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
   Widget _files(BuildContext context, List<Ticket_Attachment> attachments) =>
       _section(context, children: [for (final attachment in attachments) _file(context, attachment)]);
 
-  Widget _log(BuildContext context, Ticket_Attachment log) =>
-      _section(context, children: [_file(context, log, title: context.t.screenTickets.card.log)]);
-
   /// Вложение: значок типа, имя и размер; тап — скачать и открыть.
-  Widget _file(BuildContext context, Ticket_Attachment attachment, {String? title}) {
+  Widget _file(BuildContext context, Ticket_Attachment attachment) {
     final key = TicketsRepository.idHex(attachment.cdnID);
     return CupertinoListTile(
       padding: _tilePadding,
       leading: FaIcon(imageOrFileIcon(attachment.contentType), size: 20, color: CupertinoColors.secondaryLabel.resolveFrom(context)),
       title: Text(
-        title ?? attachment.fileName,
+        attachment.fileName,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(color: ThemesCupertino.actionColor(context)),

@@ -6,6 +6,7 @@ import 'package:cupertino_ui/cupertino_ui.dart' as c;
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter/widgets.dart' show BuildContext, Builder, SizedBox, Size, Widget;
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grpc/grpc.dart' show StatusCode;
 import 'package:intl/date_symbol_data_local.dart';
@@ -295,7 +296,9 @@ void main() {
           material: material,
         );
         expect(find.textContaining('iPhone 15 Pro'), findsOneWidget, reason: 'какие сведения об устройстве уйдут');
-        expect(find.text(t.screenTickets.create.attachLog), findsOneWidget);
+        // Тумблера журнала больше нет: журнал уходит скрытно (приёмка 2026-12-04).
+        final switches = material ? find.byType(m.SwitchListTile) : find.byType(c.CupertinoSwitch);
+        expect(switches, findsNothing);
 
         await submit(tester);
 
@@ -355,7 +358,19 @@ void main() {
 
     Future<void> open(Ticket_Status status) async {
       await repositories.tickets.upsertCard(
-        card(first, status: status, commentsCount: status == Ticket_Status.STATUS_NEW ? 1 : 2),
+        card(
+          first,
+          status: status,
+          commentsCount: status == Ticket_Status.STATUS_NEW ? 1 : 2,
+          // Журнал уходит поддержке, но в карточке пользователя не показывается
+          // (приёмка 2026-12-04) — карточка с журналом не должна его рисовать.
+          log: Ticket_Attachment(
+            cdnID: first,
+            fileName: 'iperon_logs_20261204_120000.txt.gz',
+            contentType: 'application/gzip',
+            size: Int64(123456),
+          ),
+        ),
         comments: [
           comment(adminComment, 'Уже чиним', byAdmin: true),
           if (status != Ticket_Status.STATUS_NEW) comment(adminComment2, 'Готово', byAdmin: true, seconds: 5000),
@@ -416,7 +431,9 @@ void main() {
 
         expect(find.text('Уже чиним'), findsOneWidget);
         expect(find.text('Готово'), findsOneWidget);
-        expect(find.text('Описание обращения'), findsOneWidget);
+        expect(find.text('Описание обращения'), findsOneWidget, reason: 'описание — первое сообщение переписки');
+        // Журнал в карточке не рисуется, даже если он есть в обращении.
+        expect(find.textContaining('iperon_logs_'), findsNothing);
         expect(find.text(t.screenTickets.card.support), findsNWidgets(2), reason: 'имя поддержки над каждым ответом');
         expect(material ? find.byType(m.TextField) : find.byType(c.CupertinoTextField), findsOneWidget, reason: 'на открытом можно писать');
 

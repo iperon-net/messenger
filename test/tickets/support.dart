@@ -123,6 +123,7 @@ Ticket card(
   int updatedAt = 2000,
   Timestamp? supportActivityAt,
   int commentsCount = 0,
+  Ticket_Attachment? log,
 }) => Ticket(
   id: id,
   number: 'IPR-K7M2Q9',
@@ -136,6 +137,7 @@ Ticket card(
   userActivityAt: at(1000),
   supportActivityAt: supportActivityAt,
   commentsCount: commentsCount,
+  log: log,
 );
 
 Tickets_Item item(
