@@ -168,7 +168,9 @@ void main() {
     expect(request.attachments.map((a) => a.size.toInt()), [16, 100]);
     expect(request.log.fileName, 'iperon_logs_20261202_143000.txt.gz');
     expect(request.log.contentType, 'application/gzip');
-    expect(request.log.size.toInt(), 'журнал'.length, reason: 'размер открытого текста');
+    // Размер файла журнала в фейке («журнал», 12 байт UTF-8) — временный файл
+    // к этому моменту уже удалён.
+    expect(request.log.size.toInt(), 12, reason: 'размер файла журнала, не открытого текста');
     expect(request.log.cdnID, fakeCDN(3).cdnID);
     expect(request.randomID, isNot(Int64.ZERO));
 

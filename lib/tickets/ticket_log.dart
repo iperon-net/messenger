@@ -15,7 +15,9 @@ class TicketLog {
   /// Сжатый файл (временный; папка CDN — [ticketFilesFolder], как у вложений).
   final File file;
 
-  /// Размер журнала в открытом виде, байты — уходит в `Attachment.size`.
+  /// Размер сжатого файла, байты — уходит в `Attachment.size`: сервер сверяет
+  /// его с загруженным шифротекстом (`internal/services/tickets.go` attach),
+  /// а gzip меньше исходного текста — несжатый размер туда не подходит.
   final int size;
 
   /// Имя вложения — имя файла.
@@ -50,12 +52,8 @@ String ticketLogHeader(Ticket_Device device, DateTime now) {
   return buffer.toString();
 }
 
-/// Шапка и журнал одним gzip-файлом (открытый текст — UTF-8) и размер
-/// открытого текста в байтах — уходит в `Attachment.size`.
-(Uint8List, int) packTicketLog(String header, String log) {
-  final text = utf8.encode('$header$log');
-  return (Uint8List.fromList(gzip.encode(text)), text.length);
-}
+/// Шапка и журнал одним gzip-файлом (открытый текст — UTF-8).
+Uint8List packTicketLog(String header, String log) => Uint8List.fromList(gzip.encode(utf8.encode('$header$log')));
 
 /// Собирает журнал обращения: журнал приложения ([Logger.logText] — файловый,
 /// две смены по 5 МБ, переживает перезапуск; пустой — история talker за сессию,
@@ -67,10 +65,8 @@ Future<TicketLog> buildTicketLog(Ticket_Device device, {required File target, Da
   final header = ticketLogHeader(device, now ?? DateTime.now());
   final path = target.path;
 
-  final size = await Isolate.run(() async {
-    final (packed, size) = packTicketLog(header, log);
-    await File(path).writeAsBytes(packed, flush: true);
-    return size;
+  await Isolate.run(() async {
+    await File(path).writeAsBytes(packTicketLog(header, log), flush: true);
   });
-  return TicketLog(file: target, size: size);
+  return TicketLog(file: target, size: await target.length());
 }

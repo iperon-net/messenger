@@ -55,10 +55,9 @@ void main() {
   });
 
   group('gzip', () {
-    test('roundtrip: шапка + журнал одним текстом, размер — открытого текста', () {
-      final (packed, size) = packTicketLog('шапка\n', 'строка 1\nстрока 2\n');
+    test('roundtrip: шапка + журнал одним текстом', () {
+      final packed = packTicketLog('шапка\n', 'строка 1\nстрока 2\n');
       expect(utf8.decode(gzip.decode(packed)), 'шапка\nстрока 1\nстрока 2\n');
-      expect(size, utf8.encode('шапка\nстрока 1\nстрока 2\n').length);
     });
 
     test('buildTicketLog пишет файл с шапкой и журналом приложения', () async {
@@ -72,7 +71,10 @@ void main() {
       expect(text, startsWith('${ticketLogHeader(device, now)}[info]'), reason: 'шапка, пустая строка, затем журнал');
       expect(text, contains('тестовая строка журнала'));
       expect(log.file.path, target.path);
-      expect(log.size, utf8.encode(text).length);
+      // Размер — сжатого файла (уходит в Attachment.size и сверяется на
+      // сервере с шифротекстом), не открытого текста.
+      expect(log.size, await target.length());
+      expect(log.size, lessThan(utf8.encode(text).length));
 
       await getIt.unregister<Logger>();
       await dir.delete(recursive: true);

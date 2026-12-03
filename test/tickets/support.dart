@@ -89,7 +89,8 @@ final class FakeUploadSource implements TicketUploadSource {
     final file = File('${tempDir.path}/${ticketLogFileName(DateTime(2026, 12, 2, 14, 30))}');
     await file.writeAsString('журнал');
     logs.add(file);
-    return TicketLog(file: file, size: 'журнал'.length);
+    // Размер — файла (как у настоящего gzip-журнала), не открытого текста.
+    return TicketLog(file: file, size: file.lengthSync());
   }
 
   @override
