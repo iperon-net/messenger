@@ -146,6 +146,7 @@ Tickets_Item item(
   Ticket_Status status = Ticket_Status.STATUS_NEW,
   int updatedAt = 2000,
   Timestamp? supportActivityAt,
+  int commentsCount = 0,
 }) => Tickets_Item(
   id: id,
   number: 'IPR-K7M2Q9',
@@ -155,6 +156,7 @@ Tickets_Item item(
   createdAt: at(1000),
   updatedAt: at(updatedAt),
   supportActivityAt: supportActivityAt,
+  commentsCount: commentsCount,
 );
 
 Ticket_Comment comment(List<int> id, String text, {bool byAdmin = false, int seconds = 1500}) =>

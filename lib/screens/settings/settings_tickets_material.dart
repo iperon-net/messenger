@@ -99,7 +99,8 @@ class TicketStatusPillMaterial extends StatelessWidget {
   }
 }
 
-/// Значок типа обращения в цветном квадрате (жук / лампочка / знак вопроса).
+/// Значок типа обращения в цветном круге (жук / лампочка / знак вопроса) —
+/// круглый, как аватары в списках чатов (приёмка 2026-12-04).
 class TicketCategoryIconMaterial extends StatelessWidget {
   const TicketCategoryIconMaterial({super.key, required this.category});
 
@@ -111,8 +112,31 @@ class TicketCategoryIconMaterial extends StatelessWidget {
     return Container(
       width: 36,
       height: 36,
-      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(9)),
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
       child: Center(child: FaIcon(icon, size: 16, color: Colors.white)),
+    );
+  }
+}
+
+/// Счётчик комментариев в списке обращений — круглый бейдж как непрочитанные
+/// в списках чатов (приёмка 2026-12-04).
+class TicketCommentsBadgeMaterial extends StatelessWidget {
+  const TicketCommentsBadgeMaterial({super.key, required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    return Container(
+      constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: primary, borderRadius: BorderRadius.circular(10)),
+      child: Text(
+        ChatTileContent.badge(count),
+        style: const TextStyle(fontSize: 14, color: Colors.white, fontWeight: FontWeight.w500),
+      ),
     );
   }
 }
@@ -179,10 +203,10 @@ class SettingsTicketsMaterial extends StatelessWidget {
     );
   }
 
-  /// Строка обращения: тип значком, тема, номер · комментарии · дата, статус
-  /// плашкой; новый ответ поддержки — точкой и жирной темой.
+  /// Строка обращения: тип значком-кругом, тема, номер · дата, статус плашкой
+  /// и счётчик комментариев бейджем как в чатах; новый ответ поддержки —
+  /// точкой и жирной темой.
   Widget _ticketRow(BuildContext context, Tickets_Item item, {required bool unread}) {
-    final t = context.t.screenTickets;
     final date = item.updatedAt.toDateTime().relativeFormat(context.t);
     final id = TicketsRepository.idHex(item.id);
     return ListTile(
@@ -194,17 +218,14 @@ class SettingsTicketsMaterial extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: TextStyle(fontWeight: unread ? FontWeight.w600 : FontWeight.w400),
       ),
-      subtitle: Text(
-        [item.number, if (item.commentsCount > 0) t.comments(n: item.commentsCount), date].join(' · '),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
+      subtitle: Text([item.number, date].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         spacing: 6,
         children: [
           if (unread) Icon(Icons.circle, size: 8, color: Theme.of(context).colorScheme.primary),
           TicketStatusPillMaterial(status: item.status),
+          if (item.commentsCount > 0) TicketCommentsBadgeMaterial(count: item.commentsCount),
         ],
       ),
       selected: SplitSelection.of(context) == id,

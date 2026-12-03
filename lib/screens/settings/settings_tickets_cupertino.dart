@@ -97,7 +97,8 @@ class TicketStatusPillCupertino extends StatelessWidget {
   }
 }
 
-/// Значок типа обращения в цветном квадрате (жук / лампочка / знак вопроса).
+/// Значок типа обращения в цветном круге (жук / лампочка / знак вопроса) —
+/// круглый, как аватары в списках чатов (приёмка 2026-12-04).
 class TicketCategoryIconCupertino extends StatelessWidget {
   const TicketCategoryIconCupertino({super.key, required this.category});
 
@@ -109,7 +110,7 @@ class TicketCategoryIconCupertino extends StatelessWidget {
     return Container(
       width: 36,
       height: 36,
-      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(9)),
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
       child: Center(child: FaIcon(icon, size: 16, color: ThemesCupertino.onAccent(context))),
     );
   }
@@ -189,10 +190,10 @@ class SettingsTicketsCupertino extends StatelessWidget {
     );
   }
 
-  /// Строка обращения: тип значком, тема, номер · комментарии · дата, статус
-  /// плашкой; новый ответ поддержки — точкой и жирной темой.
+  /// Строка обращения: тип значком-кругом, тема, номер · дата, статус плашкой
+  /// и счётчик комментариев бейджем как в чатах; новый ответ поддержки —
+  /// точкой и жирной темой.
   Widget _ticketRow(BuildContext context, Tickets_Item item, {required bool unread}) {
-    final t = context.t.screenTickets;
     final date = item.updatedAt.toDateTime().relativeFormat(context.t);
     final id = TicketsRepository.idHex(item.id);
     return CupertinoListTile(
@@ -204,11 +205,7 @@ class SettingsTicketsCupertino extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: TextStyle(fontWeight: unread ? FontWeight.w600 : FontWeight.w400),
       ),
-      subtitle: Text(
-        [item.number, if (item.commentsCount > 0) t.comments(n: item.commentsCount), date].join(' · '),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
+      subtitle: Text([item.number, date].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         spacing: 6,
@@ -220,10 +217,34 @@ class SettingsTicketsCupertino extends StatelessWidget {
               decoration: BoxDecoration(color: CupertinoTheme.of(context).primaryColor, shape: BoxShape.circle),
             ),
           TicketStatusPillCupertino(status: item.status),
+          if (item.commentsCount > 0) TicketCommentsBadgeCupertino(count: item.commentsCount),
         ],
       ),
       backgroundColor: splitSelectedBackground(context, id, base: ThemesCupertino.groupedCard.resolveFrom(context)),
       onTap: () => openFromList(context, '/settings/tickets/$id'),
+    );
+  }
+}
+
+/// Счётчик комментариев в списке обращений — круглый бейдж как непрочитанные
+/// в списках чатов (приёмка 2026-12-04).
+class TicketCommentsBadgeCupertino extends StatelessWidget {
+  const TicketCommentsBadgeCupertino({super.key, required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = CupertinoTheme.of(context).primaryColor;
+    return Container(
+      constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: primary, borderRadius: BorderRadius.circular(10)),
+      child: Text(
+        ChatTileContent.badge(count),
+        style: TextStyle(fontSize: 14, color: ThemesCupertino.onAccent(context), fontWeight: FontWeight.w500),
+      ),
     );
   }
 }
