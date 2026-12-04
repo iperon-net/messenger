@@ -387,11 +387,16 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
               padding: EdgeInsets.zero,
               minimumSize: Size.zero,
               onPressed: () => _open(context, attachment),
-              child: Text(
-                attachment.fileName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: AppFontSizes.label, color: ThemesCupertino.actionColor(context)),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 6,
+                children: [
+                  FaIcon(imageOrFileIcon(attachment.contentType), size: 14, color: ThemesCupertino.actionColor(context)),
+                  Text(
+                    ticketFileSizeText(context, attachment.size.toInt()),
+                    style: TextStyle(fontSize: AppFontSizes.label, color: ThemesCupertino.actionColor(context)),
+                  ),
+                ],
               ),
             ),
           Text(
@@ -427,6 +432,7 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
   Widget _composer(BuildContext context, TicketState state) {
     final t = context.t.screenTickets.card;
     final action = ThemesCupertino.actionColor(context);
+    final secondary = CupertinoColors.secondaryLabel.resolveFrom(context);
     return Container(
       decoration: BoxDecoration(
         color: ThemesCupertino.groupedCard.resolveFrom(context),
@@ -468,7 +474,7 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
                     child: Semantics(
                       label: context.t.screenTickets.create.addAttachment,
                       button: true,
-                      child: FaIcon(FontAwesomeIcons.paperclip, size: 22, color: action),
+                      child: FaIcon(FontAwesomeIcons.paperclip, size: 22, color: secondary),
                     ),
                   ),
                   Expanded(
@@ -497,7 +503,7 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
                       child: Semantics(
                         label: t.send,
                         button: true,
-                        child: FaIcon(FontAwesomeIcons.solidPaperPlane, size: 22, color: action),
+                        child: Icon(CupertinoIcons.arrow_up_circle_fill, size: 32, color: action),
                       ),
                     ),
                 ],

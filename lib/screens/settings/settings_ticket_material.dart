@@ -361,7 +361,7 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
             TextButton.icon(
               onPressed: () => _open(context, attachment),
               icon: FaIcon(imageOrFileIcon(attachment.contentType), size: 16),
-              label: Text(attachment.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
+              label: Text(ticketFileSizeText(context, attachment.size.toInt())),
             ),
           Text(
             [if (status != null) t.statusChanged(status: status), comment.createdAt.toDateTime().relativeFormat(context.t)].join(' · '),
@@ -411,7 +411,7 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
                   IconButton(
                     tooltip: context.t.screenTickets.create.addAttachment,
                     onPressed: state.sending || _draft.length >= ticketMaxAttachments ? null : _pick,
-                    icon: FaIcon(FontAwesomeIcons.paperclip, size: 22, color: scheme.primary),
+                    icon: const Icon(Icons.attach_file),
                   ),
                   Expanded(
                     child: TextField(
@@ -437,11 +437,7 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
                           padding: EdgeInsets.all(12),
                           child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)),
                         )
-                      : IconButton(
-                          tooltip: t.send,
-                          onPressed: _send,
-                          icon: FaIcon(FontAwesomeIcons.solidPaperPlane, size: 22, color: scheme.primary),
-                        ),
+                      : IconButton(tooltip: t.send, onPressed: _send, icon: const Icon(Icons.send)),
                 ],
               ),
             ),
