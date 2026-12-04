@@ -19,12 +19,13 @@ import '../../components/readable_width.dart';
 import '../../themes.dart';
 import '../../tickets/ticket_error.dart';
 import '../../tickets/ticket_files.dart';
+import 'settings_ticket_bubble.dart';
 import 'settings_tickets_common.dart';
 import 'settings_tickets_material.dart';
 
-/// Карточка обращения (Android и десктоп, план 15): номер, статус, описание,
-/// вложения, сведения об устройстве, журнал, переписка с поддержкой; ввод —
-/// только пока обращение открыто; «Закрыть обращение» — в меню навбара.
+/// Карточка обращения (Android и десктоп, план 15): номер, статус, тема и
+/// переписка с поддержкой — описание первое сообщение, вложения как в чатах;
+/// ввод — только пока обращение открыто; «Закрыть обращение» — в меню навбара.
 class SettingsTicketMaterial extends StatefulWidget {
   const SettingsTicketMaterial({super.key});
 
@@ -39,9 +40,11 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
   /// Вложения ещё не отправленного комментария.
   final _draft = <TicketFile>[];
 
-  /// Сведения об устройстве развёрнуты.
+  /// Кубит карточки и скачанные фотографии переписки — миниатюры в пузырях.
+  late final _cubit = context.read<TicketCubit>();
+  late final _photos = TicketImageCache(load: _cubit.file);
 
-  /// Файлы, которые сейчас качаются (hex cdnID) — крутилка вместо размера.
+  /// Файлы, которые сейчас качаются (hex cdnID) — индикатор вместо размера.
   final _downloading = <String>{};
 
   /// Что уже показано: последний отказ, шла ли отправка, сколько комментариев
@@ -58,16 +61,19 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
     super.dispose();
   }
 
-  /// Открыть вложение (или журнал): устаревшую ссылку кубит обновит карточкой.
-  Future<void> _open(BuildContext context, Ticket_Attachment attachment) async {
+  /// Открыть вложение: скачать, если ещё нет (устаревшую ссылку кубит обновит
+  /// карточкой), и открыть.
+  Future<void> _open(Ticket_Attachment attachment) async {
     final key = TicketsRepository.idHex(attachment.cdnID);
     setState(() => _downloading.add(key));
     try {
-      await openTicketFile(context, attachment, refresh: () => context.read<TicketCubit>().freshFile(attachment.cdnID), cupertino: false);
+      await openTicketFile(context, attachment, download: () => _cubit.file(attachment), cupertino: false);
     } finally {
       if (mounted) setState(() => _downloading.remove(key));
     }
   }
+
+  bool _opening(Ticket_Attachment attachment) => _downloading.contains(TicketsRepository.idHex(attachment.cdnID));
 
   /// Скопировать номер обращения — плашка «скопировано».
   Future<void> _copyNumber(BuildContext context, String number) async {
@@ -226,9 +232,9 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
                             children: [
                               _header(context, ticket),
                               // Описание — первое сообщение в переписке
-                              // (приёмка 2026-12-04), отдельного блока нет.
-                              _description(context, ticket),
-                              if (ticket.attachments.isNotEmpty) _files(context, ticket.attachments),
+                              // (приёмка 2026-12-04), отдельного блока нет;
+                              // вложения обращения — в этом же пузыре.
+                              _message(context, outgoing: true, attachments: ticket.attachments, text: ticket.description, top: 6),
                               for (final comment in state.comments) _comment(context, comment),
                             ],
                           ),
@@ -244,7 +250,7 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
   }
 
   /// Шапка: номер (копируется по тапу) со статусом, дата создания и тип,
-  /// «Исправлено в версии», тема и описание.
+  /// «Исправлено в версии», тема.
   Widget _header(BuildContext context, Ticket ticket) {
     final t = context.t.screenTickets.card;
     final scheme = Theme.of(context).colorScheme;
@@ -282,71 +288,63 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
     );
   }
 
-  /// Описание обращения — первое сообщение переписки, как исходящее.
-  Widget _description(BuildContext context, Ticket ticket) {
-    final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(start: 48, end: 4, top: 4, bottom: 4),
-      child: Align(
-        alignment: AlignmentDirectional.centerEnd,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: Material(
-            color: scheme.primaryContainer,
-            borderRadius: BorderRadius.circular(16),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: SelectableText(
-                ticket.description,
-                style: TextStyle(fontSize: AppFontSizes.body, color: scheme.onPrimaryContainer),
-              ),
-            ),
-          ),
+  /// Сообщение переписки — пузырь как в чатах: вложения (фото миниатюрами,
+  /// файлы строками) и текст под ними. Пользователя — справа, поддержки — слева.
+  Widget _message(
+    BuildContext context, {
+    required bool outgoing,
+    required List<Ticket_Attachment> attachments,
+    required String text,
+    double top = 4,
+    double bottom = 4,
+  }) => Padding(
+    padding: EdgeInsetsDirectional.only(start: outgoing ? 48 : 4, end: outgoing ? 4 : 48, top: top, bottom: bottom),
+    child: Align(
+      alignment: outgoing ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: TicketBubble(
+          style: _bubbleStyle(context, outgoing: outgoing),
+          photos: _photos,
+          attachments: attachments,
+          text: text,
+          onOpen: _open,
+          opening: _opening,
         ),
       ),
-    );
-  }
-
-  Widget _files(BuildContext context, List<Ticket_Attachment> attachments) => Card(
-    clipBehavior: Clip.antiAlias,
-    child: Column(children: [for (final a in attachments) _file(context, a)]),
+    ),
   );
 
-  /// Вложение: значок типа и размер, без имени (у загруженных это хеши,
-  /// приёмка 2026-12-04); тап — скачать и открыть.
-  Widget _file(BuildContext context, Ticket_Attachment attachment) {
+  /// Цвета пузыря — как у сообщений чата: кружок значка файла — акцент, у
+  /// исходящих значок в нём цвета пузыря.
+  TicketBubbleStyle _bubbleStyle(BuildContext context, {required bool outgoing}) {
     final scheme = Theme.of(context).colorScheme;
-    final key = TicketsRepository.idHex(attachment.cdnID);
-    return ListTile(
-      leading: FaIcon(imageOrFileIcon(attachment.contentType), size: 20, color: scheme.primary),
-      title: _downloading.contains(key)
-          ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
-          : Text(attachment.size > 0 ? ticketFileSizeText(context, attachment.size.toInt()) : '', style: TextStyle(color: scheme.primary)),
-      onTap: () => _open(context, attachment),
+    final textColor = outgoing ? scheme.onPrimaryContainer : scheme.onSurface;
+
+    return TicketBubbleStyle(
+      background: outgoing ? scheme.primaryContainer : scheme.surfaceContainerHighest,
+      textColor: textColor,
+      fileColor: scheme.primary,
+      onFileColor: outgoing ? scheme.primaryContainer : Colors.white,
+      placeholder: textColor.withValues(alpha: 0.08),
+      metaColor: textColor.withValues(alpha: 0.75),
+      progress: const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+      textStyle: TextStyle(fontSize: AppFontSizes.body, height: 1.25, color: textColor),
+      text: (text, style) => SelectableText(text, style: style),
     );
   }
 
-  /// Комментарий переписки: пользователя — справа (пузырь исходящего),
-  /// поддержки — слева с именем «Поддержка Iperon»; под ним — вложения, время
-  /// и смена статуса, если комментарий её сопровождал.
+  /// Комментарий переписки: пользователя — справа, поддержки — слева с именем
+  /// «Поддержка Iperon»; под пузырём — время и смена статуса, если комментарий
+  /// её сопровождал.
   Widget _comment(BuildContext context, Ticket_Comment comment) {
     final t = context.t.screenTickets.card;
     final scheme = Theme.of(context).colorScheme;
     final outgoing = !comment.byAdmin;
     final status = comment.statusAfter.value == 0 ? null : ticketStatusText(context.t, comment.statusAfter);
-    final bubble = Material(
-      color: outgoing ? scheme.primaryContainer : scheme.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(16),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: SelectableText(
-          comment.text,
-          style: TextStyle(fontSize: AppFontSizes.body, color: outgoing ? scheme.onPrimaryContainer : scheme.onSurface),
-        ),
-      ),
-    );
+
     return Padding(
-      padding: EdgeInsetsDirectional.only(start: outgoing ? 48 : 4, end: outgoing ? 4 : 48, top: 4, bottom: 4),
+      padding: const EdgeInsetsDirectional.only(start: 4, end: 4, bottom: 4),
       child: Column(
         crossAxisAlignment: outgoing ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         spacing: 3,
@@ -356,13 +354,8 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
               t.support,
               style: TextStyle(fontSize: AppFontSizes.caption, fontWeight: FontWeight.w600, color: scheme.primary),
             ),
-          ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: bubble),
-          for (final attachment in comment.attachments)
-            TextButton.icon(
-              onPressed: () => _open(context, attachment),
-              icon: FaIcon(imageOrFileIcon(attachment.contentType), size: 16),
-              label: Text(ticketFileSizeText(context, attachment.size.toInt())),
-            ),
+          if (comment.text.isNotEmpty || comment.attachments.isNotEmpty)
+            _message(context, outgoing: outgoing, attachments: comment.attachments, text: comment.text, bottom: 0),
           Text(
             [if (status != null) t.statusChanged(status: status), comment.createdAt.toDateTime().relativeFormat(context.t)].join(' · '),
             style: TextStyle(fontSize: AppFontSizes.badge, color: scheme.onSurfaceVariant),

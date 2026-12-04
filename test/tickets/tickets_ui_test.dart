@@ -4,7 +4,8 @@ import 'dart:typed_data';
 
 import 'package:cupertino_ui/cupertino_ui.dart' as c;
 import 'package:flutter/foundation.dart' show ChangeNotifier;
-import 'package:flutter/widgets.dart' show BuildContext, Builder, SizedBox, Size, Widget;
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:flutter/widgets.dart' show BuildContext, Builder, Image, SizedBox, Size, Widget;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +21,7 @@ import 'package:messenger/di.dart';
 import 'package:messenger/i18n/translations.g.dart';
 import 'package:messenger/logger.dart';
 import 'package:messenger/protobuf/protos/tickets_v1.pb.dart';
+import 'package:messenger/screens/settings/settings_ticket_bubble.dart';
 import 'package:messenger/protobuf/protos/v1.pb.dart' show MessageType;
 import 'package:messenger/repositories/repositories.dart';
 import 'package:messenger/screens/settings/settings_ticket_create_cupertino.dart';
@@ -64,6 +66,7 @@ void main() {
   Finder button(NavBarAction action) => find.byWidgetPredicate((widget) => widget is NavBarButtonCupertino && widget.action == action);
 
   errorDesignTests(() => t);
+  attachmentHelperTests();
 
   group('секция «Обратная связь»', () {
     late FakeSettings settings;
@@ -451,6 +454,54 @@ void main() {
         expect(api.unaryCalls.where((c) => c.type == MessageType.TICKET_CLOSE), hasLength(1));
       });
 
+      testWidgets('$platform: вложения — как в чатах: фото миниатюрой в пузыре, файлы строкой без имён', (tester) async {
+        final shot = attachment(Uint8List.fromList(List.filled(12, 0x11)), '64b8e4711c.jpg', 'image/jpeg', 529408);
+        final portrait = attachment(Uint8List.fromList(List.filled(12, 0x12)), 'a3f9.png', 'image/png', 517 * 1024);
+        final wide = attachment(Uint8List.fromList(List.filled(12, 0x13)), 'c0de.png', 'image/png', 545 * 1024);
+        final pdf = attachment(Uint8List.fromList(List.filled(12, 0x21)), 'report.pdf', 'application/pdf', 1331200);
+        final file = File('${dir.path}/photo.png');
+        await tester.runAsync(() async {
+          await file.writeAsBytes(await testPng(600, 800));
+          await repositories.tickets.upsertCard(
+            card(first, attachments: [shot, pdf]),
+            comments: [
+              comment(Uint8List.fromList(List.filled(12, 0x31)), '', attachments: [shot, portrait, wide]),
+            ],
+          );
+          cubit = TicketCubit(
+            id: TicketsRepository.idHex(first),
+            api: api,
+            repositories: repositories,
+            logger: getIt.get<Logger>(),
+            utils: utils,
+            loadFile: (_) async => file,
+          );
+          await cubit.initialization();
+        });
+
+        await pumpCard(tester);
+        // Фото декодируются настоящим декодером — вне fake async зоны.
+        await tester.runAsync(() async {
+          for (var i = 0; i < 200 && find.byType(Image).evaluate().length < 4; i++) {
+            await tester.pump();
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+        });
+
+        expect(find.byType(Image), findsNWidgets(4), reason: 'фото обращения и три фото комментария — миниатюрами');
+        // Разделитель дроби — по локали приложения, поэтому только конец подписи.
+        expect(find.textContaining('МБ · PDF'), findsOneWidget, reason: 'файл — размер и тип, как вложение чата');
+        expect(find.textContaining('.pdf'), findsNothing, reason: 'имена (хеши) не показываются');
+
+        // Комментарий без текста: пузырь есть, альбом из трёх фото — рядом 1 + 2
+        // (170 + 2 + 130) с отступами пузыря, как альбом в чатах.
+        final album = tester.getSize(find.byType(TicketBubble).last);
+        expect(album.height, 170 + 2 + 130 + 8);
+        expect(album.width, 260 + 8);
+        // Описание: фото по пропорциям (портрет — до предела 340), файл и текст.
+        expect(tester.getSize(find.byType(TicketBubble).first).height, greaterThan(340));
+      });
+
       testWidgets('$platform: выполненное — без ввода, «Новое обращение»', (tester) async {
         // Кэш (настоящая БД) — вне fake async зоны виджет-теста.
         await tester.runAsync(() => open(Ticket_Status.STATUS_DONE));
@@ -464,6 +515,47 @@ void main() {
         expect(find.text(t.screenTickets.card.closeTicket), findsNothing, reason: 'закрытое не закрывают');
       });
     }
+  });
+}
+
+// Вложение без имени (приёмка 2026-12-04): тип виден по значку, подпись —
+// размер и расширение.
+void attachmentHelperTests() {
+  test('значок по типу файла, тип — по расширению, когда серверный неизвестен', () {
+    expect(ticketFileIcon('application/pdf'), FontAwesomeIcons.solidFilePdf);
+    expect(ticketFileIcon('application/octet-stream', 'dump.zip'), FontAwesomeIcons.solidFileZipper);
+    expect(ticketFileIcon('video/quicktime'), FontAwesomeIcons.solidFileVideo);
+    expect(ticketFileIcon('audio/mpeg'), FontAwesomeIcons.solidFileAudio);
+    expect(ticketFileIcon('image/png'), FontAwesomeIcons.solidFileImage);
+    expect(ticketFileIcon('application/octet-stream', 'noext'), FontAwesomeIcons.solidFile);
+  });
+
+  test('фотография — миниатюрой; SVG и прочие файлы — строкой', () {
+    expect(isTicketImage(Ticket_Attachment(contentType: 'image/jpeg')), isTrue);
+    expect(isTicketImage(Ticket_Attachment(contentType: 'image/svg+xml')), isFalse);
+    expect(isTicketImage(Ticket_Attachment(contentType: 'video/mp4')), isFalse);
+  });
+
+  testWidgets('подпись вложения: «517 КБ · JPG», без размера или расширения — что есть', (tester) async {
+    late String jpeg;
+    late String plain;
+    late String empty;
+    await tester.pumpWidget(
+      TranslationProvider(
+        child: Builder(
+          builder: (context) {
+            jpeg = ticketFileLabel(context, Ticket_Attachment(fileName: '64b8e4711c.jpg', size: Int64(529408)));
+            plain = ticketFileLabel(context, Ticket_Attachment(fileName: 'notes.txt'));
+            empty = ticketFileLabel(context, Ticket_Attachment());
+
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    expect(jpeg, '517 КБ · JPG');
+    expect(plain, 'TXT');
+    expect(empty, isEmpty);
   });
 }
 

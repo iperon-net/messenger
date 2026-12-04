@@ -1,13 +1,13 @@
+import 'dart:io';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:material_ui/material_ui.dart' show ScaffoldMessenger, SnackBar;
-import 'package:messenger/cdn.dart';
 import 'package:messenger/chats/media_files.dart';
 import 'package:messenger/components.dart';
 import 'package:messenger/di.dart';
 import 'package:messenger/i18n/translations.g.dart';
 import 'package:messenger/logger.dart';
-import 'package:messenger/models.dart' as models;
 import 'package:messenger/protobuf.dart';
 import 'package:messenger/tickets/ticket_error.dart';
 import 'package:messenger/tickets/ticket_files.dart';
@@ -107,30 +107,72 @@ Future<void> showTicketError(BuildContext context, TicketError error, {int flood
   return Future.value();
 }
 
-/// Скачать вложение (или журнал) обращения и открыть; открыть нечем — системное
-/// «Поделиться». [refresh] — свежее описание файла, когда ссылка устарела;
-/// [cupertino] — каким дизайном показать отказ (см. [showTicketError]).
+/// Открыть вложение (или журнал) обращения: [download] — скачанный и
+/// расшифрованный файл (`TicketCubit.file`); открыть нечем — системное
+/// «Поделиться». Не скачалось — отказ «не удалось открыть»; [cupertino] — каким
+/// дизайном его показать (см. [showTicketError]).
 Future<void> openTicketFile(
   BuildContext context,
   Ticket_Attachment attachment, {
-  required Future<models.CDN?> Function() refresh,
+  required Future<File> Function() download,
   required bool cupertino,
 }) async {
-  if (!attachment.hasCdn()) return showTicketError(context, TicketError.download, cupertino: cupertino);
   try {
-    final file = await getIt.get<CDNManager>().download(cdn: models.CDN.fromProto(attachment.cdn), chatID: '', refresh: refresh);
+    final file = await download();
     if (!context.mounted) return;
     final opened = MediaFile(file.path, name: attachment.fileName);
     if (!await MediaFiles.open(opened) && context.mounted) await MediaFiles.share([opened], context: context);
   } catch (error, stackTrace) {
-    getIt.get<Logger>().handle(error, stackTrace);
-    if (context.mounted) await showTicketError(context, TicketError.download, cupertino: cupertino);
+    // Файла нет в кэше, а сети нет — стандартное «Нет соединения».
+    if (error is! TicketFileOfflineException) getIt.get<Logger>().handle(error, stackTrace);
+    if (context.mounted) {
+      await showTicketError(
+        context,
+        error is TicketFileOfflineException ? TicketError.offline : TicketError.download,
+        cupertino: cupertino,
+      );
+    }
   }
 }
 
 /// Значок по типу файла: картинка или документ.
 FaIconData imageOrFileIcon(String contentType) =>
     contentType.startsWith('image/') ? FontAwesomeIcons.solidImage : FontAwesomeIcons.solidFile;
+
+/// Значок по типу файла — един для всех показов вложения (миниатюра-заглушка,
+/// строка файла, черновик). Имени у загруженных файлов нет (хеши), поэтому тип
+/// виден по значку: архив, таблица, документ, видео, аудио. Тип — с расширения
+/// имени, когда серверному типу не доверяем (`application/octet-stream`).
+FaIconData ticketFileIcon(String contentType, [String fileName = '']) {
+  if (contentType == 'application/octet-stream' && fileName.contains('.')) contentType = ticketContentType(fileName);
+  if (contentType.startsWith('video/')) return FontAwesomeIcons.solidFileVideo;
+  if (contentType.startsWith('audio/')) return FontAwesomeIcons.solidFileAudio;
+  return switch (contentType) {
+    'application/zip' || 'application/vnd.rar' || 'application/x-7z-compressed' || 'application/gzip' => FontAwesomeIcons.solidFileZipper,
+    'application/pdf' => FontAwesomeIcons.solidFilePdf,
+    'application/msword' || 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => FontAwesomeIcons.solidFileWord,
+    'application/vnd.ms-excel' || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => FontAwesomeIcons.solidFileExcel,
+    'application/vnd.ms-powerpoint' ||
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation' => FontAwesomeIcons.solidFilePowerpoint,
+    'text/plain' || 'text/csv' || 'application/json' || 'text/html' || 'application/xml' => FontAwesomeIcons.solidFileLines,
+    _ when contentType.startsWith('image/') => FontAwesomeIcons.solidFileImage,
+    _ => FontAwesomeIcons.solidFile,
+  };
+}
+
+/// Фотография показывается миниатюрой (как медиа в чатах); SVG декодером не
+/// открывается — строкой файла.
+bool isTicketImage(Ticket_Attachment attachment) =>
+    attachment.contentType.startsWith('image/') && attachment.contentType != 'image/svg+xml';
+
+/// Подпись вложения без имени: «517 КБ · JPG» — размер открытым текстом и
+/// расширение заглавными.
+String ticketFileLabel(BuildContext context, Ticket_Attachment attachment) {
+  final dot = attachment.fileName.lastIndexOf('.');
+  final ext = dot > -1 && dot < attachment.fileName.length - 1 ? attachment.fileName.substring(dot + 1).toUpperCase() : '';
+  final size = attachment.size > 0 ? ticketFileSizeText(context, attachment.size.toInt()) : '';
+  return [size, ext].where((part) => part.isNotEmpty).join(' · ');
+}
 
 /// Тип устройства текстом («Телефон», «Планшет», «Компьютер»).
 String ticketDeviceKindText(Translations t, String kind) => switch (kind) {

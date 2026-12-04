@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
+import 'package:fixnum/fixnum.dart';
 import 'package:messenger/cdn.dart';
 import 'package:messenger/logger.dart';
 import 'package:messenger/models.dart' as models;
+import 'package:messenger/protobuf/protos/models.pb.dart';
 import 'package:messenger/protobuf/protos/tickets_v1.pb.dart';
 import 'package:messenger/repositories/repositories.dart';
 import 'package:messenger/tickets/ticket_files.dart';
@@ -123,6 +126,7 @@ Ticket card(
   int updatedAt = 2000,
   Timestamp? supportActivityAt,
   int commentsCount = 0,
+  List<Ticket_Attachment> attachments = const [],
   Ticket_Attachment? log,
 }) => Ticket(
   id: id,
@@ -137,6 +141,7 @@ Ticket card(
   userActivityAt: at(1000),
   supportActivityAt: supportActivityAt,
   commentsCount: commentsCount,
+  attachments: attachments,
   log: log,
 );
 
@@ -159,8 +164,45 @@ Tickets_Item item(
   commentsCount: commentsCount,
 );
 
-Ticket_Comment comment(List<int> id, String text, {bool byAdmin = false, int seconds = 1500}) =>
-    Ticket_Comment(id: id, byAdmin: byAdmin, text: text, createdAt: at(seconds));
+Ticket_Comment comment(
+  List<int> id,
+  String text, {
+  bool byAdmin = false,
+  int seconds = 1500,
+  List<Ticket_Attachment> attachments = const [],
+}) => Ticket_Comment(id: id, byAdmin: byAdmin, text: text, createdAt: at(seconds), attachments: attachments);
+
+/// Загруженное вложение (как в карточке с сервера): [cdnID] — 12 байт, описание
+/// CDN прилагается — без него файл не открыть.
+Ticket_Attachment attachment(List<int> cdnID, String fileName, String contentType, int size) => Ticket_Attachment(
+  cdnID: cdnID,
+  fileName: fileName,
+  contentType: contentType,
+  size: Int64(size),
+  cdn: CDN(cdnID: cdnID, url: 'https://cdn.example/${cdnID.first}'),
+);
+
+/// PNG-«фотография» [width]×[height] с градиентом — для миниатюр в тестах
+/// экранов (декодирование — в `tester.runAsync`).
+Future<Uint8List> testPng(int width, int height) async {
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder).drawRect(
+    ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+    ui.Paint()
+      ..shader = ui.Gradient.linear(ui.Offset.zero, ui.Offset(width.toDouble(), height.toDouble()), const [
+        ui.Color(0xFFE17076),
+        ui.Color(0xFF5A6AE8),
+      ]),
+  );
+  final image = await recorder.endRecording().toImage(width, height);
+  try {
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+
+    return bytes!.buffer.asUint8List();
+  } finally {
+    image.dispose();
+  }
+}
 
 /// Ждёт [condition], опрашивая каждые 5 мс: сообщения `db.onChange` приходят
 /// из изолята БД и `unawaited`-запросы завершаются не в ближайших микрозадачах.

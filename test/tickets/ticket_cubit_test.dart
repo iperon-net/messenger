@@ -38,8 +38,15 @@ void main() {
   APICallStatus refusal(String error, {int code = StatusCode.failedPrecondition}) =>
       APICallStatus(status: APIStatus.error, statusCode: code, error: error);
 
-  TicketCubit create() =>
-      TicketCubit(id: hex(first), api: api, repositories: repositories, logger: getIt.get<Logger>(), utils: utils, uploads: uploads);
+  TicketCubit create({TicketFileLoader? loadFile}) => TicketCubit(
+    id: hex(first),
+    api: api,
+    repositories: repositories,
+    logger: getIt.get<Logger>(),
+    utils: utils,
+    uploads: uploads,
+    loadFile: loadFile,
+  );
 
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('ticket_cubit');
@@ -160,6 +167,45 @@ void main() {
     expect(request.attachments.single.hkdfSalt, fakeCDN(1).hkdfSalt);
     expect(request.attachments.single.size.toInt(), 10);
     expect((await repositories.tickets.comments(hex(first))).map((c) => c.text), ['Привет']);
+  });
+
+  test('комментарий только с вложением, без текста — уходит с пустым текстом', () async {
+    await repositories.tickets.upsertCard(card(first));
+    await open();
+    final file = localTicketFile(File('${dir.path}/shot.png')..writeAsBytesSync(List.filled(10, 1)));
+    api.enqueueUnaryResponse(
+      MessageType.TICKET_COMMENT_ADD,
+      TicketCommentAdd_Response(
+        ticket: card(first, updatedAt: 3000, commentsCount: 1),
+        comment: comment(three, '', seconds: 3000, attachments: [attachment(three, 'shot.png', 'image/png', 10)]),
+      ).writeToBuffer(),
+    );
+
+    await cubit.sendComment('   ', files: [file]);
+
+    // Стенд 2026-12-04: сервер отклонял такой комментарий («проверьте тему,
+    // описание и вложения») — с сервера v. после фикса приходит карточка.
+    expect(cubit.state.error, isNull);
+    final request = TicketCommentAdd_Request.fromBuffer(api.unaryCalls.last.payload);
+    expect(request.text, isEmpty);
+    expect(request.attachments.single.fileName, 'shot.png');
+    expect((await repositories.tickets.comments(hex(first))).single.text, isEmpty);
+  });
+
+  test('файл вложения — из загрузчика; без описания CDN открыть нечем', () async {
+    final shot = File('${dir.path}/shot.png')..writeAsBytesSync(List.filled(10, 1));
+    await cubit.close();
+    final loaded = <List<int>>[];
+    cubit = create(
+      loadFile: (file) async {
+        loaded.add(file.cdnID);
+        return shot;
+      },
+    );
+
+    await expectLater(cubit.file(Ticket_Attachment(cdnID: one, fileName: 'shot.png')), throwsStateError);
+    expect(await cubit.file(attachment(one, 'shot.png', 'image/png', 10)), shot);
+    expect(loaded, [one]);
   });
 
   test('файл не загрузился: upload, запроса нет', () async {

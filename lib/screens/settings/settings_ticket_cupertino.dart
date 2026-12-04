@@ -20,12 +20,13 @@ import '../../components/readable_width.dart';
 import '../../themes.dart';
 import '../../tickets/ticket_error.dart';
 import '../../tickets/ticket_files.dart';
+import 'settings_ticket_bubble.dart';
 import 'settings_tickets_common.dart';
 import 'settings_tickets_cupertino.dart';
 
-/// Карточка обращения (iOS, план 15): номер, статус, описание, вложения,
-/// сведения об устройстве, журнал, переписка с поддержкой; ввод — только пока
-/// обращение открыто; «Закрыть обращение» — в меню навбара.
+/// Карточка обращения (iOS, план 15): номер, статус, тема и переписка с
+/// поддержкой — описание первое сообщение, вложения как в чатах; ввод — только
+/// пока обращение открыто; «Закрыть обращение» — в меню навбара.
 class SettingsTicketCupertino extends StatefulWidget {
   const SettingsTicketCupertino({super.key});
 
@@ -40,9 +41,11 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
   /// Вложения ещё не отправленного комментария.
   final _draft = <TicketFile>[];
 
-  /// Сведения об устройстве развёрнуты.
+  /// Кубит карточки и скачанные фотографии переписки — миниатюры в пузырях.
+  late final _cubit = context.read<TicketCubit>();
+  late final _photos = TicketImageCache(load: _cubit.file);
 
-  /// Файлы, которые сейчас качаются (hex cdnID) — крутилка вместо размера.
+  /// Файлы, которые сейчас качаются (hex cdnID) — индикатор вместо размера.
   final _downloading = <String>{};
 
   /// Что уже показано: последний отказ, шла ли отправка, сколько комментариев
@@ -62,16 +65,19 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
     super.dispose();
   }
 
-  /// Открыть вложение (или журнал): устаревшую ссылку кубит обновит карточкой.
-  Future<void> _open(BuildContext context, Ticket_Attachment attachment) async {
+  /// Открыть вложение: скачать, если ещё нет (устаревшую ссылку кубит обновит
+  /// карточкой), и открыть.
+  Future<void> _open(Ticket_Attachment attachment) async {
     final key = TicketsRepository.idHex(attachment.cdnID);
     setState(() => _downloading.add(key));
     try {
-      await openTicketFile(context, attachment, refresh: () => context.read<TicketCubit>().freshFile(attachment.cdnID), cupertino: true);
+      await openTicketFile(context, attachment, download: () => _cubit.file(attachment), cupertino: true);
     } finally {
       if (mounted) setState(() => _downloading.remove(key));
     }
   }
+
+  bool _opening(Ticket_Attachment attachment) => _downloading.contains(TicketsRepository.idHex(attachment.cdnID));
 
   /// Скопировать номер обращения (как ссылку чата: тактильный отклик, без
   /// диалога).
@@ -235,9 +241,9 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
                               children: [
                                 _header(context, ticket),
                                 // Описание — первое сообщение в переписке
-                                // (приёмка 2026-12-04), отдельного блока нет.
-                                _description(context, ticket),
-                                if (ticket.attachments.isNotEmpty) _files(context, ticket.attachments),
+                                // (приёмка 2026-12-04), отдельного блока нет;
+                                // вложения обращения — в этом же пузыре.
+                                _message(context, outgoing: true, attachments: ticket.attachments, text: ticket.description, top: 8),
                                 for (final comment in state.comments) _comment(context, comment),
                               ],
                             ),
@@ -264,7 +270,7 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
   );
 
   /// Шапка: номер (копируется по тапу) со статусом, дата создания и тип,
-  /// «Исправлено в версии», тема и описание.
+  /// «Исправлено в версии», тема.
   Widget _header(BuildContext context, Ticket ticket) {
     final t = context.t.screenTickets.card;
     final created = DateFormat.yMMMMd(
@@ -303,57 +309,62 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
     );
   }
 
-  /// Описание обращения — первое сообщение переписки, как исходящее.
-  Widget _description(BuildContext context, Ticket ticket) => Padding(
-    padding: const EdgeInsetsDirectional.only(start: 64, end: 12, top: 8, bottom: 4),
+  /// Сообщение переписки — пузырь как в чатах: вложения (фото миниатюрами,
+  /// файлы строками) и текст под ними. Пользователя — справа, поддержки — слева.
+  Widget _message(
+    BuildContext context, {
+    required bool outgoing,
+    required List<Ticket_Attachment> attachments,
+    required String text,
+    double top = 4,
+    double bottom = 4,
+  }) => Padding(
+    padding: EdgeInsetsDirectional.only(start: outgoing ? 64 : 12, end: outgoing ? 12 : 64, top: top, bottom: bottom),
     child: Align(
-      alignment: AlignmentDirectional.centerEnd,
+      alignment: outgoing ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 520),
-        child: DecoratedBox(
-          decoration: BoxDecoration(color: ThemesCupertino.chatOutgoing(context), borderRadius: BorderRadius.circular(16)),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Text(
-              ticket.description,
-              style: TextStyle(fontSize: AppFontSizes.body, color: ThemesCupertino.chatOnOutgoing(context)),
-            ),
-          ),
+        child: TicketBubble(
+          style: _bubbleStyle(context, outgoing: outgoing),
+          photos: _photos,
+          attachments: attachments,
+          text: text,
+          onOpen: _open,
+          opening: _opening,
         ),
       ),
     ),
   );
 
-  Widget _files(BuildContext context, List<Ticket_Attachment> attachments) =>
-      _section(context, children: [for (final attachment in attachments) _file(context, attachment)]);
+  /// Цвета пузыря — как у сообщений чата: кружок значка файла — цвета ссылки,
+  /// у исходящих значок в нём цвета пузыря (белое на белом не видно).
+  TicketBubbleStyle _bubbleStyle(BuildContext context, {required bool outgoing}) {
+    final textColor = outgoing ? ThemesCupertino.chatOnOutgoing(context) : CupertinoColors.label.resolveFrom(context);
 
-  /// Вложение: значок типа и размер, без имени (у загруженных это хеши,
-  /// приёмка 2026-12-04); тап — скачать и открыть.
-  Widget _file(BuildContext context, Ticket_Attachment attachment) {
-    final key = TicketsRepository.idHex(attachment.cdnID);
-    return CupertinoListTile(
-      padding: _tilePadding,
-      leading: FaIcon(imageOrFileIcon(attachment.contentType), size: 20, color: ThemesCupertino.actionColor(context)),
-      title: _downloading.contains(key)
-          ? const CupertinoActivityIndicator()
-          : Text(
-              attachment.size > 0 ? ticketFileSizeText(context, attachment.size.toInt()) : '',
-              style: TextStyle(color: ThemesCupertino.actionColor(context)),
-            ),
-      onTap: () => _open(context, attachment),
+    return TicketBubbleStyle(
+      background: outgoing ? ThemesCupertino.chatOutgoing(context) : CupertinoColors.tertiarySystemFill.resolveFrom(context),
+      textColor: textColor,
+      fileColor: outgoing ? ThemesCupertino.chatOutgoingLink(context) : ThemesCupertino.chatAccent(context),
+      onFileColor: outgoing ? ThemesCupertino.chatOutgoing(context) : ThemesCupertino.onAccent(context),
+      placeholder: textColor.withValues(alpha: 0.1),
+      metaColor: textColor.withValues(alpha: 0.75),
+      progress: const CupertinoActivityIndicator(),
+      textStyle: TextStyle(fontSize: AppFontSizes.body, height: 1.25, color: textColor),
+      text: (text, style) => Text(text, style: style),
     );
   }
 
-  /// Комментарий переписки: пользователя — справа (пузырь исходящего), поддержки
-  /// — слева с именем «Поддержка Iperon»; под ним — вложения, время и смена
-  /// статуса, если комментарий её сопровождал.
+  /// Комментарий переписки: пользователя — справа, поддержки — слева с именем
+  /// «Поддержка Iperon»; под пузырём — время и смена статуса, если комментарий
+  /// её сопровождал.
   Widget _comment(BuildContext context, Ticket_Comment comment) {
     final t = context.t.screenTickets.card;
     final outgoing = !comment.byAdmin;
     final secondary = CupertinoColors.secondaryLabel.resolveFrom(context);
     final status = comment.statusAfter.value == 0 ? null : ticketStatusText(context.t, comment.statusAfter);
+
     return Padding(
-      padding: EdgeInsetsDirectional.only(start: outgoing ? 64 : 12, end: outgoing ? 12 : 64, top: 4, bottom: 4),
+      padding: const EdgeInsetsDirectional.only(start: 12, end: 12, bottom: 4),
       child: Column(
         crossAxisAlignment: outgoing ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         spacing: 3,
@@ -363,42 +374,8 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
               t.support,
               style: TextStyle(fontSize: AppFontSizes.caption, fontWeight: FontWeight.w600, color: ThemesCupertino.chatAccent(context)),
             ),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: outgoing ? ThemesCupertino.chatOutgoing(context) : CupertinoColors.tertiarySystemFill.resolveFrom(context),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: Text(
-                  comment.text,
-                  style: TextStyle(
-                    fontSize: AppFontSizes.body,
-                    color: outgoing ? ThemesCupertino.chatOnOutgoing(context) : CupertinoColors.label.resolveFrom(context),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          for (final attachment in comment.attachments)
-            CupertinoButton(
-              padding: EdgeInsets.zero,
-              minimumSize: Size.zero,
-              onPressed: () => _open(context, attachment),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 6,
-                children: [
-                  FaIcon(imageOrFileIcon(attachment.contentType), size: 14, color: ThemesCupertino.actionColor(context)),
-                  Text(
-                    ticketFileSizeText(context, attachment.size.toInt()),
-                    style: TextStyle(fontSize: AppFontSizes.label, color: ThemesCupertino.actionColor(context)),
-                  ),
-                ],
-              ),
-            ),
+          if (comment.text.isNotEmpty || comment.attachments.isNotEmpty)
+            _message(context, outgoing: outgoing, attachments: comment.attachments, text: comment.text, bottom: 0),
           Text(
             [if (status != null) t.statusChanged(status: status), comment.createdAt.toDateTime().relativeFormat(context.t)].join(' · '),
             style: TextStyle(fontSize: AppFontSizes.badge, color: secondary),

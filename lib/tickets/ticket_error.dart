@@ -59,3 +59,9 @@ class TicketFailure {
     });
   }
 }
+
+/// Файл обращения не был скачан раньше, а сети нет (`TicketCubit.file`):
+/// миниатюра показывается строкой файла, открытие — «Нет соединения».
+class TicketFileOfflineException implements Exception {
+  const TicketFileOfflineException();
+}

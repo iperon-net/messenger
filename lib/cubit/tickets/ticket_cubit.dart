@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:bloc/bloc.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 
 import '../../api.dart';
+import '../../cdn.dart';
 import '../../constants.dart';
 import '../../di.dart';
 import '../../logger.dart';
@@ -17,11 +19,15 @@ import '../../tickets/ticket_uploads.dart';
 import '../../utils.dart';
 import 'ticket_state.dart';
 
+/// Скачанный и расшифрованный файл вложения обращения (из кэша CDN; нет в кэше —
+/// скачивание) — миниатюры фотографий и открытие.
+typedef TicketFileLoader = Future<File> Function(Ticket_Attachment attachment);
+
 /// Карточка обращения ([id] — hex ObjectID из маршрута `/settings/tickets/:id`):
 /// кэш → свежая карточка (`TICKET_GET`); комментарии и закрытие обращения.
 /// Изменения приходят сами (`TICKET_UPDATE` → кэш → подписка на таблицы).
 class TicketCubit extends Cubit<TicketState> {
-  TicketCubit({required this.id, API? api, Repositories? repositories, Logger? logger, Utils? utils, this._uploads})
+  TicketCubit({required this.id, API? api, Repositories? repositories, Logger? logger, Utils? utils, this._uploads, this._loadFile})
     : api = api ?? getIt.get<API>(),
       repositories = repositories ?? getIt.get<Repositories>(),
       logger = logger ?? getIt.get<Logger>(),
@@ -37,6 +43,23 @@ class TicketCubit extends Cubit<TicketState> {
   // открывают и без CDN (кэш без сети).
   TicketUploadSource? _uploads;
   TicketUploadSource get uploads => _uploads ??= AppTicketUploadSource();
+
+  final TicketFileLoader? _loadFile;
+
+  /// Файл вложения: подделка из теста или кэш CDN (так же лениво — карточку
+  /// открывают и без него). Не скачан, а сети нет — сразу
+  /// [TicketFileOfflineException], без попыток и пауз `CDNManager`.
+  late final TicketFileLoader _fileLoader =
+      _loadFile ??
+      (attachment) async {
+        final cdn = getIt.get<CDNManager>();
+        final model = models.CDN.fromProto(attachment.cdn);
+        final cached = await cdn.cachedFile(model.cdnID);
+        if (cached != null) return cached;
+        if (!await utils.hasNetwork()) throw const TicketFileOfflineException();
+
+        return cdn.download(cdn: model, chatID: '', refresh: () => freshFile(attachment.cdnID));
+      };
 
   StreamSubscription<void>? _changes;
 
@@ -186,6 +209,14 @@ class TicketCubit extends Cubit<TicketState> {
       if (listEquals(file.cdnID, cdnID)) return file.hasCdn() ? models.CDN.fromProto(file.cdn) : null;
     }
     return null;
+  }
+
+  /// Файл вложения ([TicketFileLoader]). У вложения без описания CDN брать
+  /// нечего — StateError, экран показывает отказ «не удалось открыть».
+  Future<File> file(Ticket_Attachment attachment) async {
+    if (!attachment.hasCdn()) throw StateError('tickets: attachment without cdn');
+
+    return _fileLoader(attachment);
   }
 
   /// Вложения в CDN по очереди; null — какое-то не загрузилось (ошибка уже в
