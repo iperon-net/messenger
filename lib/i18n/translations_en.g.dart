@@ -3103,8 +3103,8 @@ class Translations$screenChatThemes$en {
 	/// en: 'Color'
 	String get color => 'Color';
 
-	/// en: 'The wallpaper is shown in all chats on this device and adapts to light and dark mode.'
-	String get footer => 'The wallpaper is shown in all chats on this device and adapts to light and dark mode.';
+	/// en: 'The wallpaper is shown in all chats and in support conversations on this device and adapts to light and dark mode.'
+	String get footer => 'The wallpaper is shown in all chats and in support conversations on this device and adapts to light and dark mode.';
 
 	/// en: 'Anna'
 	String get previewName => 'Anna';
@@ -6918,7 +6918,7 @@ extension on Translations {
 			'screenChatThemes.pattern' => 'Pattern',
 			'screenChatThemes.intensity' => 'Pattern intensity',
 			'screenChatThemes.color' => 'Color',
-			'screenChatThemes.footer' => 'The wallpaper is shown in all chats on this device and adapts to light and dark mode.',
+			'screenChatThemes.footer' => 'The wallpaper is shown in all chats and in support conversations on this device and adapts to light and dark mode.',
 			'screenChatThemes.previewName' => 'Anna',
 			'screenChatThemes.previewIncoming' => 'Hi! How do you like the new wallpaper? 🎨',
 			'screenChatThemes.previewOutgoing' => 'Looks great, I\'ll keep this one 😍',

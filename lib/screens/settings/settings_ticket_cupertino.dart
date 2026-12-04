@@ -20,13 +20,16 @@ import '../../components/readable_width.dart';
 import '../../themes.dart';
 import '../../tickets/ticket_error.dart';
 import '../../tickets/ticket_files.dart';
+import '../chats/chat_cupertino.dart';
+import '../chats/chat_common.dart' show ChatWallpaperLayer;
 import 'settings_ticket_bubble.dart';
 import 'settings_tickets_common.dart';
 import 'settings_tickets_cupertino.dart';
 
 /// Карточка обращения (iOS, план 15): номер, статус, тема и переписка с
 /// поддержкой — описание первое сообщение, вложения как в чатах; ввод — только
-/// пока обращение открыто; «Закрыть обращение» — в меню навбара.
+/// пока обращение открыто; «Закрыть обращение» — в меню навбара. Переписка —
+/// на обоях из «Тем для чатов», как окно чата.
 class SettingsTicketCupertino extends StatefulWidget {
   const SettingsTicketCupertino({super.key});
 
@@ -194,65 +197,76 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
       listener: _onState,
       builder: (context, state) {
         final ticket = state.ticket;
+        // Обои из «Тем для чатов» (Настройки → Оформление) — как в окне чата:
+        // на весь экран, в том числе под полупрозрачной панелью навигации и
+        // вводом (у панели и ввода нет своей непрозрачной подложки).
+        final dark = CupertinoTheme.brightnessOf(context) == Brightness.dark;
+        final barColor = ThemesCupertino.appBackground.resolveFrom(context).withValues(alpha: 0.92);
         return CupertinoPageScaffold(
-          backgroundColor: ThemesCupertino.groupedBackground,
+          backgroundColor: dark ? const Color(0xFF000000) : CupertinoColors.systemGroupedBackground.resolveFrom(context),
           navigationBar: AppCupertinoNavigationBar(
             child: CupertinoNavigationBar(
               automaticallyImplyLeading: !context.isSplitPaneRoot,
               previousPageTitle: '',
               automaticBackgroundVisibility: false,
-              backgroundColor: ThemesCupertino.groupedBackground,
+              backgroundColor: barColor,
               middle: Text(ticket?.number ?? ''),
               trailing: ticket != null && ticket.status.isOpen ? _menu(context) : null,
             ),
           ),
-          child: SafeArea(
-            top: false,
-            bottom: false,
-            child: ticket == null
-                ? Center(
-                    child: state.failed
-                        ? Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              spacing: 8,
-                              children: [
-                                Text(
-                                  t.loadFailed,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(color: CupertinoColors.secondaryLabel.resolveFrom(context)),
+          // Панель полупрозрачная — тело идёт от верха экрана, `SafeArea`
+          // опускает переписку под панель.
+          child: Stack(
+            children: [
+              Positioned.fill(child: ChatWallpaperLayer(dark: dark)),
+              SafeArea(
+                bottom: false,
+                child: ticket == null
+                    ? Center(
+                        child: state.failed
+                            ? Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  spacing: 8,
+                                  children: [
+                                    Text(
+                                      t.loadFailed,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(color: CupertinoColors.secondaryLabel.resolveFrom(context)),
+                                    ),
+                                    CupertinoButton(onPressed: () => context.read<TicketCubit>().refresh(), child: Text(t.retry)),
+                                  ],
                                 ),
-                                CupertinoButton(onPressed: () => context.read<TicketCubit>().refresh(), child: Text(t.retry)),
-                              ],
-                            ),
-                          )
-                        : const CupertinoActivityIndicator(),
-                  )
-                : Column(
-                    children: [
-                      Expanded(
-                        child: ReadableWidth(
-                          child: CupertinoScrollbar(
-                            controller: _scroll,
-                            child: ListView(
-                              controller: _scroll,
-                              padding: const EdgeInsets.only(top: 8, bottom: 8),
-                              children: [
-                                _header(context, ticket),
-                                // Описание — первое сообщение в переписке
-                                // (приёмка 2026-12-04), отдельного блока нет;
-                                // вложения обращения — в этом же пузыре.
-                                _message(context, outgoing: true, attachments: ticket.attachments, text: ticket.description, top: 8),
-                                for (final comment in state.comments) _comment(context, comment),
-                              ],
+                              )
+                            : const CupertinoActivityIndicator(),
+                      )
+                    : Column(
+                        children: [
+                          Expanded(
+                            child: ReadableWidth(
+                              child: CupertinoScrollbar(
+                                controller: _scroll,
+                                child: ListView(
+                                  controller: _scroll,
+                                  padding: const EdgeInsets.only(top: 8, bottom: 8),
+                                  children: [
+                                    _header(context, ticket),
+                                    // Описание — первое сообщение в переписке
+                                    // (приёмка 2026-12-04), отдельного блока нет;
+                                    // вложения обращения — в этом же пузыре.
+                                    _message(context, outgoing: true, attachments: ticket.attachments, text: ticket.description, top: 8),
+                                    for (final comment in state.comments) _comment(context, comment),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
-                        ),
+                          if (ticket.status.isOpen) _composer(context, state) else _finished(context),
+                        ],
                       ),
-                      if (ticket.status.isOpen) _composer(context, state) else _finished(context),
-                    ],
-                  ),
+              ),
+            ],
           ),
         );
       },
@@ -336,16 +350,18 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
     ),
   );
 
-  /// Цвета пузыря — как у сообщений чата: кружок значка файла — цвета ссылки,
-  /// у исходящих значок в нём цвета пузыря (белое на белом не видно).
+  /// Цвета пузыря — как у сообщений чата (`ChatCupertino.bubbleStyle`): на
+  /// обоях входящий непрозрачный, как в чате; кружок значка файла — цвета
+  /// ссылки, у исходящих значок в нём цвета пузыря (белое на белом не видно).
   TicketBubbleStyle _bubbleStyle(BuildContext context, {required bool outgoing}) {
-    final textColor = outgoing ? ThemesCupertino.chatOnOutgoing(context) : CupertinoColors.label.resolveFrom(context);
+    final chat = ChatCupertino.bubbleStyle(context);
+    final textColor = outgoing ? chat.outgoingText.text : chat.incomingText.text;
 
     return TicketBubbleStyle(
-      background: outgoing ? ThemesCupertino.chatOutgoing(context) : CupertinoColors.tertiarySystemFill.resolveFrom(context),
+      background: outgoing ? chat.outgoing : chat.incoming,
       textColor: textColor,
-      fileColor: outgoing ? ThemesCupertino.chatOutgoingLink(context) : ThemesCupertino.chatAccent(context),
-      onFileColor: outgoing ? ThemesCupertino.chatOutgoing(context) : ThemesCupertino.onAccent(context),
+      fileColor: outgoing ? chat.outgoingText.link : chat.incomingText.link,
+      onFileColor: outgoing ? chat.outgoing : chat.incomingOnLink,
       placeholder: textColor.withValues(alpha: 0.1),
       metaColor: textColor.withValues(alpha: 0.75),
       progress: const CupertinoActivityIndicator(),
@@ -410,84 +426,79 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
     final t = context.t.screenTickets.card;
     final action = ThemesCupertino.actionColor(context);
     final secondary = CupertinoColors.secondaryLabel.resolveFrom(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: ThemesCupertino.groupedCard.resolveFrom(context),
-        border: Border(top: BorderSide(color: CupertinoColors.separator.resolveFrom(context), width: 0.5)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (_draft.isNotEmpty)
-              SizedBox(
-                height: TicketFileChipCupertino.size + 16,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(14, 10, 20, 6),
-                  itemCount: _draft.length,
-                  separatorBuilder: (context, index) => const SizedBox(width: 10),
-                  itemBuilder: (context, index) => TicketFileChipCupertino(
-                    file: _draft[index],
-                    onRemove: state.sending
-                        ? null
-                        : () => setState(() {
-                            _draft.removeAt(index);
-                          }),
-                  ),
+    // Без своей подложки — как ввод чата: прямо на обоях.
+    return SafeArea(
+      top: false,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_draft.isNotEmpty)
+            SizedBox(
+              height: TicketFileChipCupertino.size + 16,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(14, 10, 20, 6),
+                itemCount: _draft.length,
+                separatorBuilder: (context, index) => const SizedBox(width: 10),
+                itemBuilder: (context, index) => TicketFileChipCupertino(
+                  file: _draft[index],
+                  onRemove: state.sending
+                      ? null
+                      : () => setState(() {
+                          _draft.removeAt(index);
+                        }),
                 ),
               ),
-            if (state.sending) _sendProgress(context, state.progress),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(6, 6, 8, 6),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
+            ),
+          if (state.sending) _sendProgress(context, state.progress),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 6, 8, 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                CupertinoButton(
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(36, 36),
+                  onPressed: state.sending || _draft.length >= ticketMaxAttachments ? null : _pick,
+                  child: Semantics(
+                    label: context.t.screenTickets.create.addAttachment,
+                    button: true,
+                    child: FaIcon(FontAwesomeIcons.paperclip, size: 22, color: secondary),
+                  ),
+                ),
+                Expanded(
+                  child: CupertinoTextField(
+                    controller: _input,
+                    enabled: !state.sending,
+                    minLines: 1,
+                    maxLines: 5,
+                    textCapitalization: TextCapitalization.sentences,
+                    placeholder: t.inputPlaceholder,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: CupertinoColors.tertiarySystemFill.resolveFrom(context),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                if (state.sending)
+                  const Padding(padding: EdgeInsets.all(10), child: CupertinoActivityIndicator())
+                else
                   CupertinoButton(
                     padding: EdgeInsets.zero,
                     minimumSize: const Size(36, 36),
-                    onPressed: state.sending || _draft.length >= ticketMaxAttachments ? null : _pick,
+                    onPressed: _send,
                     child: Semantics(
-                      label: context.t.screenTickets.create.addAttachment,
+                      label: t.send,
                       button: true,
-                      child: FaIcon(FontAwesomeIcons.paperclip, size: 22, color: secondary),
+                      child: Icon(CupertinoIcons.arrow_up_circle_fill, size: 32, color: action),
                     ),
                   ),
-                  Expanded(
-                    child: CupertinoTextField(
-                      controller: _input,
-                      enabled: !state.sending,
-                      minLines: 1,
-                      maxLines: 5,
-                      textCapitalization: TextCapitalization.sentences,
-                      placeholder: t.inputPlaceholder,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: CupertinoColors.tertiarySystemFill.resolveFrom(context),
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  if (state.sending)
-                    const Padding(padding: EdgeInsets.all(10), child: CupertinoActivityIndicator())
-                  else
-                    CupertinoButton(
-                      padding: EdgeInsets.zero,
-                      minimumSize: const Size(36, 36),
-                      onPressed: _send,
-                      child: Semantics(
-                        label: t.send,
-                        button: true,
-                        child: Icon(CupertinoIcons.arrow_up_circle_fill, size: 32, color: action),
-                      ),
-                    ),
-                ],
-              ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -495,15 +506,10 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
   /// Закрытое или выполненное: вместо ввода — пояснение и «Новое обращение».
   Widget _finished(BuildContext context) {
     final t = context.t.screenTickets;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      decoration: BoxDecoration(
-        color: ThemesCupertino.groupedCard.resolveFrom(context),
-        border: Border(top: BorderSide(color: CupertinoColors.separator.resolveFrom(context), width: 0.5)),
-      ),
-      child: SafeArea(
-        top: false,
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           spacing: 10,

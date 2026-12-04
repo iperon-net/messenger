@@ -3,8 +3,10 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:bloc/bloc.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:messenger/cdn.dart';
+import 'package:messenger/cubit.dart';
 import 'package:messenger/logger.dart';
 import 'package:messenger/models.dart' as models;
 import 'package:messenger/protobuf/protos/models.pb.dart';
@@ -31,6 +33,17 @@ final class TicketRepositories implements Repositories {
 
   @override
   final DeviceSessions deviceSessions = _NoDeviceSessions();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// `CommonCubit` для экранов с обоями «Тем для чатов» (карточка обращения):
+/// настоящему нужны сервисы getIt, экрану — только состояние устройства, где
+/// лежат узор, цвет и интенсивность обоев.
+final class FakeCommonCubit extends Cubit<CommonState> implements CommonCubit {
+  FakeCommonCubit({models.SettingsDeviceModel settingsDevice = const models.SettingsDeviceModel()})
+    : super(CommonState(settingsDevice: settingsDevice));
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

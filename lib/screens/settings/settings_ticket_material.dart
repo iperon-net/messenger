@@ -19,6 +19,8 @@ import '../../components/readable_width.dart';
 import '../../themes.dart';
 import '../../tickets/ticket_error.dart';
 import '../../tickets/ticket_files.dart';
+import '../chats/chat_common.dart' show ChatWallpaperLayer;
+import '../chats/chat_material.dart' show ChatMaterial;
 import 'settings_ticket_bubble.dart';
 import 'settings_tickets_common.dart';
 import 'settings_tickets_material.dart';
@@ -26,6 +28,7 @@ import 'settings_tickets_material.dart';
 /// Карточка обращения (Android и десктоп, план 15): номер, статус, тема и
 /// переписка с поддержкой — описание первое сообщение, вложения как в чатах;
 /// ввод — только пока обращение открыто; «Закрыть обращение» — в меню навбара.
+/// Переписка — на обоях из «Тем для чатов», как окно чата.
 class SettingsTicketMaterial extends StatefulWidget {
   const SettingsTicketMaterial({super.key});
 
@@ -181,8 +184,12 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
       builder: (context, state) {
         final ticket = state.ticket;
         final open = ticket != null && ticket.status.isOpen;
+        // Как в окне чата: обои из «Тем для чатов» (Настройки → Оформление) —
+        // под перепиской, панель сверху и ввод — цветом панели.
+        final dark = Theme.of(context).brightness == Brightness.dark;
         return Scaffold(
           appBar: AppBar(
+            backgroundColor: _barColor(context),
             automaticallyImplyLeading: !context.isSplitPaneRoot,
             title: Text(ticket?.number ?? ''),
             actions: [
@@ -202,52 +209,66 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
                 ),
             ],
           ),
-          backgroundColor: scheme.surfaceContainer,
-          body: SafeArea(
-            top: false,
-            child: ticket == null
-                ? Center(
-                    child: state.failed
-                        ? Column(
-                            mainAxisSize: MainAxisSize.min,
-                            spacing: 8,
-                            children: [
-                              Text(
-                                t.loadFailed,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(color: scheme.onSurfaceVariant),
-                              ),
-                              TextButton(onPressed: () => context.read<TicketCubit>().refresh(), child: Text(t.retry)),
-                            ],
-                          )
-                        : const CircularProgressIndicator(),
-                  )
-                : Column(
-                    children: [
-                      Expanded(
-                        child: ReadableWidth(
-                          child: ListView(
-                            controller: _scroll,
-                            padding: const EdgeInsets.fromLTRB(6, 10, 6, 10),
-                            children: [
-                              _header(context, ticket),
-                              // Описание — первое сообщение в переписке
-                              // (приёмка 2026-12-04), отдельного блока нет;
-                              // вложения обращения — в этом же пузыре.
-                              _message(context, outgoing: true, attachments: ticket.attachments, text: ticket.description, top: 6),
-                              for (final comment in state.comments) _comment(context, comment),
-                            ],
-                          ),
-                        ),
+          backgroundColor: dark ? const Color(0xFF000000) : scheme.surfaceContainerLow,
+          body: ticket == null
+              // Загрузка и отказ — на тех же обоях (иначе в тёмной теме чёрный фон).
+              ? Stack(
+                  children: [
+                    Positioned.fill(child: ChatWallpaperLayer(dark: dark)),
+                    SafeArea(
+                      child: Center(
+                        child: state.failed
+                            ? Column(
+                                mainAxisSize: MainAxisSize.min,
+                                spacing: 8,
+                                children: [
+                                  Text(
+                                    t.loadFailed,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(color: scheme.onSurfaceVariant),
+                                  ),
+                                  TextButton(onPressed: () => context.read<TicketCubit>().refresh(), child: Text(t.retry)),
+                                ],
+                              )
+                            : const CircularProgressIndicator(),
                       ),
-                      if (open) _composer(context, state) else _finished(context),
-                    ],
-                  ),
-          ),
+                    ),
+                  ],
+                )
+              : Column(
+                  children: [
+                    Expanded(
+                      child: Stack(
+                        children: [
+                          Positioned.fill(child: ChatWallpaperLayer(dark: dark)),
+                          ReadableWidth(
+                            child: ListView(
+                              controller: _scroll,
+                              padding: const EdgeInsets.fromLTRB(6, 10, 6, 10),
+                              children: [
+                                _header(context, ticket),
+                                // Описание — первое сообщение в переписке
+                                // (приёмка 2026-12-04), отдельного блока нет;
+                                // вложения обращения — в этом же пузыре.
+                                _message(context, outgoing: true, attachments: ticket.attachments, text: ticket.description, top: 6),
+                                for (final comment in state.comments) _comment(context, comment),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (open) _composer(context, state) else _finished(context),
+                  ],
+                ),
         );
       },
     );
   }
+
+  /// Цвет панели сверху и полосы ввода — как в окне чата.
+  Color _barColor(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark ? ThemesCupertino.groupedCard.darkColor : ThemesCupertino.groupedCard.color;
 
   /// Шапка: номер (копируется по тапу) со статусом, дата создания и тип,
   /// «Исправлено в версии», тема.
@@ -315,14 +336,16 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
     ),
   );
 
-  /// Цвета пузыря — как у сообщений чата: кружок значка файла — акцент, у
-  /// исходящих значок в нём цвета пузыря.
+  /// Цвета пузыря — как у сообщений чата (`ChatMaterial.bubbleStyle`): на обоях
+  /// входящий непрозрачный, как в чате; кружок значка файла — акцент, у
+  /// исходящих значок в нём цвета пузыря (белое на белом не видно).
   TicketBubbleStyle _bubbleStyle(BuildContext context, {required bool outgoing}) {
     final scheme = Theme.of(context).colorScheme;
-    final textColor = outgoing ? scheme.onPrimaryContainer : scheme.onSurface;
+    final chat = ChatMaterial.bubbleStyle(context);
+    final textColor = outgoing ? chat.outgoingText.text : chat.incomingText.text;
 
     return TicketBubbleStyle(
-      background: outgoing ? scheme.primaryContainer : scheme.surfaceContainerHighest,
+      background: outgoing ? chat.outgoing : chat.incoming,
       textColor: textColor,
       fileColor: scheme.primary,
       onFileColor: outgoing ? scheme.primaryContainer : Colors.white,
@@ -371,7 +394,7 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
     final t = context.t.screenTickets.card;
     final scheme = Theme.of(context).colorScheme;
     return Material(
-      color: scheme.surface,
+      color: _barColor(context),
       child: SafeArea(
         top: false,
         child: Column(
@@ -444,23 +467,27 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
   Widget _finished(BuildContext context) {
     final t = context.t.screenTickets;
     final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.surface,
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 10,
-            children: [
-              Text(
-                t.card.finishedNote,
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: AppFontSizes.caption, color: scheme.onSurfaceVariant),
-              ),
-              FilledButton(onPressed: () => context.push('/settings/tickets/create'), child: Text(t.newTicket)),
-            ],
+    // Полоса — во всю ширину, иначе она по ширине подписи.
+    return SizedBox(
+      width: double.infinity,
+      child: Material(
+        color: _barColor(context),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 10,
+              children: [
+                Text(
+                  t.card.finishedNote,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: AppFontSizes.caption, color: scheme.onSurfaceVariant),
+                ),
+                FilledButton(onPressed: () => context.push('/settings/tickets/create'), child: Text(t.newTicket)),
+              ],
+            ),
           ),
         ),
       ),

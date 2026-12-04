@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:cupertino_ui/cupertino_ui.dart' as c;
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:flutter/widgets.dart' show BuildContext, Builder, Image, SizedBox, Size, Widget;
+import 'package:flutter/widgets.dart' show BoxDecoration, BuildContext, Builder, Color, DecoratedBox, Image, SizedBox, Size, Widget;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,13 +15,17 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart' as m;
 import 'package:messenger/api.dart';
 import 'package:messenger/components/cupertino_list_tile_icon.dart';
+import 'package:messenger/components/chats/chat_wallpaper.dart';
 import 'package:messenger/components/material_list_tile_icon.dart';
 import 'package:messenger/components/nav_bar_button_cupertino.dart';
 import 'package:messenger/cubit.dart';
 import 'package:messenger/di.dart';
 import 'package:messenger/i18n/translations.g.dart';
 import 'package:messenger/logger.dart';
+import 'package:messenger/models.dart';
 import 'package:messenger/protobuf/protos/tickets_v1.pb.dart';
+import 'package:messenger/screens/chats/chat_cupertino.dart';
+import 'package:messenger/screens/chats/chat_material.dart';
 import 'package:messenger/screens/settings/settings_ticket_bubble.dart';
 import 'package:messenger/protobuf/protos/v1.pb.dart' show MessageType;
 import 'package:messenger/repositories/repositories.dart';
@@ -34,6 +38,7 @@ import 'package:messenger/screens/settings/settings_tickets_cupertino.dart';
 import 'package:messenger/screens/settings/settings_tickets_material.dart';
 import 'package:messenger/settings.dart';
 import 'package:messenger/tickets/ticket_error.dart';
+import 'package:messenger/themes.dart';
 import 'package:messenger/tickets/ticket_files.dart';
 import 'package:sqlite_async/sqlite_async.dart';
 
@@ -375,6 +380,9 @@ void main() {
     late FakeUtils utils;
     late TicketCubit cubit;
 
+    /// Обои карточки — состояние устройства по умолчанию.
+    late FakeCommonCubit common;
+
     Future<void> open(Ticket_Status status) async {
       await repositories.tickets.upsertCard(
         card(
@@ -416,10 +424,12 @@ void main() {
       getIt.registerSingleton<Logger>(Logger());
       getIt.registerSingleton<API>(api);
       getIt.registerSingleton<Repositories>(repositories);
+      common = FakeCommonCubit();
     });
 
     tearDown(() async {
       await cubit.close();
+      await common.close();
       await api.dispose();
       await db.close();
       await dir.delete(recursive: true);
@@ -431,16 +441,30 @@ void main() {
 
       // Экран высокий: переписка и ввод — под шапкой и сведениями об устройстве,
       // в стандартном окне 800×600 они за краем ListView и не собираются.
-      Future<void> pumpCard(WidgetTester tester) async {
+      // Обои — из `CommonCubit` (состояние устройства), как в окне чата.
+      Future<void> pumpCard(WidgetTester tester, {CommonCubit? withCommon}) async {
         tester.view.physicalSize = const Size(800, 3000);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
         await pump(
           tester,
-          BlocProvider.value(value: cubit, child: material ? const SettingsTicketMaterial() : const SettingsTicketCupertino()),
+          BlocProvider<CommonCubit>.value(
+            value: withCommon ?? common,
+            child: BlocProvider.value(value: cubit, child: material ? const SettingsTicketMaterial() : const SettingsTicketCupertino()),
+          ),
           material: material,
         );
       }
+
+      // Заливка пузыря переписки по порядку: описание, затем комментарии.
+      Color bubbleColor(WidgetTester tester, int index) =>
+          (tester
+                      .widget<DecoratedBox>(
+                        find.descendant(of: find.byType(TicketBubble).at(index), matching: find.byType(DecoratedBox)).first,
+                      )
+                      .decoration
+                  as BoxDecoration)
+              .color!;
 
       testWidgets('$platform: открытое — переписка и ввод; закрытие с подтверждением', (tester) async {
         // Кэш (настоящая БД) — вне fake async зоны виджет-теста.
@@ -516,6 +540,50 @@ void main() {
         expect(album.width, 260 + 8);
         // Описание: фото по пропорциям (портрет — до предела 340), файл и текст.
         expect(tester.getSize(find.byType(TicketBubble).first).height, greaterThan(340));
+      });
+
+      testWidgets('$platform: переписка — на обоях из «Тем для чатов», пузыри — цветами сообщений чата', (tester) async {
+        // Кэш (настоящая БД) — вне fake async зоны виджет-теста.
+        await tester.runAsync(() => open(Ticket_Status.STATUS_IN_PROGRESS));
+        final common = FakeCommonCubit(
+          settingsDevice: const SettingsDeviceModel(chatWallpaper: 'space', chatWallpaperColor: 4, chatWallpaperIntensity: 70),
+        );
+        addTearDown(common.close);
+        await pumpCard(tester, withCommon: common);
+
+        // Обои — от состояния устройства: узор, цвет и интенсивность; смена — сразу.
+        ChatWallpaper wallpaper() => tester.widget<ChatWallpaper>(find.byType(ChatWallpaper));
+        expect(wallpaper().pattern, 'space');
+        expect(wallpaper().colorIndex, 4);
+        expect(wallpaper().intensity, 70);
+        common.emit(
+          common.state.copyWith(settingsDevice: common.state.settingsDevice.copyWith(chatWallpaper: 'nature', chatWallpaperColor: 2)),
+        );
+        await tester.pump();
+        expect(wallpaper().pattern, 'nature');
+        expect(wallpaper().colorIndex, 2);
+
+        // Как в окне чата: на iOS обои на весь экран (и за полупрозрачной панелью
+        // навигации, и за вводом), на Material — под перепиской, между панелью и вводом.
+        final area = tester.getRect(find.byType(ChatWallpaper));
+        if (material) {
+          expect(area.top, tester.getRect(find.byType(m.AppBar)).bottom);
+          expect(area.bottom, tester.getTopLeft(find.byType(m.TextField)).dy - 6, reason: 'до полосы ввода');
+          // Светлая тема теста: цвет панели — как в окне чата.
+          final inputBar = tester.widget<m.Material>(find.ancestor(of: find.byType(m.TextField), matching: find.byType(m.Material)).first);
+          expect(inputBar.color, ThemesCupertino.groupedCard.color);
+        } else {
+          expect(area.top, 0);
+          expect(area.size, const Size(800, 3000));
+        }
+        expect(tester.getRect(find.byType(TicketBubble).first).overlaps(area), isTrue, reason: 'переписка — над обоями');
+
+        // Пузыри — цветами сообщений чата: описание исходящее, ответы поддержки входящие.
+        final context = tester.element(find.byType(TicketBubble).first);
+        final chat = material ? ChatMaterial.bubbleStyle(context) : ChatCupertino.bubbleStyle(context);
+        expect(bubbleColor(tester, 0), chat.outgoing, reason: 'описание — как исходящее сообщение');
+        expect(bubbleColor(tester, 1), chat.incoming, reason: 'ответ поддержки — как входящее');
+        expect(bubbleColor(tester, 2), chat.incoming);
       });
 
       testWidgets('$platform: выполненное — без ввода, «Новое обращение»', (tester) async {
