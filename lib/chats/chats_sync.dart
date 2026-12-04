@@ -2367,20 +2367,29 @@ class ChatsSync implements AccountService {
 
   Timer? _retryTimer;
 
+  /// Сервис закрыт (`dispose` — смена аккаунта, выход).
+  bool _disposed = false;
+
   /// Копии файлов уже отправленных / удалённых сообщений больше не нужны:
   /// отправленные лежат в кэше скачиваний под своим cdnID.
+  ///
+  /// Запускается без ожидания и может вернуться уже после [dispose]: база
+  /// аккаунта закрыта, запрос падает — это не ошибка, а логировать её уже
+  /// нечем.
   Future<void> _cleanOutboxFiles() async {
+    if (_disposed) return;
     try {
       final keep = <String>{for (final raw in await _store.outboxMediaAll()) ...OutboxMedia.names(raw)};
       await cleanOutboxFiles(keep);
     } catch (error, stackTrace) {
-      _logger.handle(error, stackTrace);
+      if (!_disposed) _logger.handle(error, stackTrace);
     }
   }
 
   /// Переключение аккаунта: остановить таймеры и подписки этого аккаунта.
   @override
   Future<void> dispose() async {
+    _disposed = true;
     await _connectivitySub?.cancel();
     _connectivitySub = null;
     await _unreadSub?.cancel();

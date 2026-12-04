@@ -639,6 +639,26 @@ void main() {
     expect(await store.outbox(userID: me), isEmpty);
   });
 
+  test('уборка файлов outbox, вернувшаяся после закрытия аккаунта, заканчивается молча', () async {
+    // Как на CI: `flushOutbox` запускает уборку, не дожидаясь её, а тест
+    // (аккаунт) закрывается, пока запрос к базе ещё идёт — поздняя ошибка
+    // закрытой базы не должна лететь в уже снятый Logger.
+    final slow = SlowOutboxMediaRepository(logger: Logger(), db: db);
+    getIt
+      ..unregister<Repositories>()
+      ..registerSingleton<Repositories>(FakeRepositories(db, slow));
+
+    await ChatsSync.instance.flushOutbox();
+    await slow.asked.future;
+
+    // Teardown теста / выход из аккаунта: сервис закрыт, Logger снят — и тут
+    // запрос к базе падает.
+    await scope.dispose();
+    await getIt.reset();
+    slow.release.complete();
+    await Future<void>.delayed(Duration.zero);
+  });
+
   test('принятое отложенное удаляется серверным updates', () async {
     final chatHex = idHex(chat);
     await store.setPts(userID: me, pts: 5);
@@ -1185,6 +1205,22 @@ final class FakeRepositories implements Repositories {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// `outboxMediaAll` отвечает, только когда его отпустит тест, — и падает, как
+/// запрос к базе уже закрытого аккаунта.
+final class SlowOutboxMediaRepository extends ChatsRepository {
+  SlowOutboxMediaRepository({required super.logger, required super.db});
+
+  final asked = Completer<void>();
+  final release = Completer<void>();
+
+  @override
+  Future<List<String>> outboxMediaAll() async {
+    asked.complete();
+    await release.future;
+    throw StateError('database is closed');
+  }
 }
 
 final class FakeHiddenProfiles implements HiddenProfiles {
