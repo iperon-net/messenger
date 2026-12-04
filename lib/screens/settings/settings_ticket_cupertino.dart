@@ -58,6 +58,10 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
   bool _wasSending = false;
   int _seenComments = -1;
 
+  /// Текст, ушедший последним комментарием: после отправки поле чистится, только
+  /// если за это время в нём не набрали другое.
+  String? _sentText;
+
   static const _sectionMargin = EdgeInsets.fromLTRB(12, 0, 12, 10);
 
   /// Поля ленты переписки.
@@ -151,6 +155,7 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
   Future<void> _send() async {
     final text = _input.text;
     if (text.trim().isEmpty && _draft.isEmpty) return;
+    _sentText = text;
     await context.read<TicketCubit>().sendComment(text, files: List.of(_draft));
   }
 
@@ -168,8 +173,12 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
       _notice = state.errorNotice;
       unawaited(showTicketError(context, state.error ?? TicketError.unknown, floodSeconds: state.floodSeconds, cupertino: true));
     } else if (_wasSending && !state.sending) {
-      // Отправилось без отказа — ввод чистый, как в чатах.
-      _input.clear();
+      // Отправилось без отказа — ввод чистый, как в чатах. Поле на время
+      // отправки не блокируется: заблокированное теряет фокус, и клавиатура
+      // уходила после каждого сообщения (приёмка 2026-12-05) — набранное за
+      // это время остаётся.
+      if (_input.text == _sentText) _input.clear();
+      _sentText = null;
       _draft.clear();
     }
     _wasSending = state.sending;
@@ -450,7 +459,13 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
   }
 
   /// Полоса хода отправки вложений.
+  ///
+  /// С ключом: полоса и ряд с полем ввода — оба `Padding`, и без ключей Flutter
+  /// при её появлении «склеивал» их (первым ребёнком становилась полоса, ряд
+  /// создавался заново) — новое поле оставалось без фокуса, и клавиатура
+  /// закрывалась с началом каждой отправки (приёмка 2026-12-05).
   Widget _sendProgress(BuildContext context, double progress) => Padding(
+    key: const ValueKey('progress'),
     padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
     child: ClipRRect(
       borderRadius: BorderRadius.circular(2),
@@ -505,6 +520,7 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
               ),
             if (state.sending) _sendProgress(context, state.progress),
             Padding(
+              key: const ValueKey('input'),
               padding: const EdgeInsets.fromLTRB(6, 6, 8, 6),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -522,7 +538,6 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
                   Expanded(
                     child: CupertinoTextField(
                       controller: _input,
-                      enabled: !state.sending,
                       minLines: 1,
                       maxLines: 5,
                       textCapitalization: TextCapitalization.sentences,

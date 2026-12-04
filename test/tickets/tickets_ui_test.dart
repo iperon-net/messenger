@@ -16,6 +16,7 @@ import 'package:flutter/widgets.dart'
         Color,
         DecoratedBox,
         Element,
+        EditableText,
         Icon,
         IconTheme,
         Image,
@@ -68,6 +69,19 @@ import 'package:sqlite_async/sqlite_async.dart';
 
 import '../support/fake_api.dart';
 import 'support.dart';
+
+/// Держит ответ на комментарий, пока тест не отпустит [hold], — отправка «висит».
+final class _GatedApi extends FakeApi {
+  Completer<void>? hold;
+
+  @override
+  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(MessageType type, Uint8List payload) async {
+    final result = await super.unaryEncodedWithResponse(type, payload);
+    final gate = hold;
+    if (type == MessageType.TICKET_COMMENT_ADD && gate != null) await gate.future;
+    return result;
+  }
+}
 
 // Экраны обращений (план 15), оба варианта: секция в настройках, список из
 // кэша без сети, форма (проверка, блокировка без сети), карточка (ввод только
@@ -778,6 +792,69 @@ void main() {
         await tester.pumpAndSettle();
         expect(enabled(), isTrue);
         expect(arrowColor(), accent);
+      });
+
+      testWidgets('$platform: поле ввода не блокируется на время отправки — клавиатура остаётся, как в чате', (tester) async {
+        final gated = _GatedApi();
+        addTearDown(gated.dispose);
+        // Кэш (настоящая БД) — вне fake async зоны виджет-теста.
+        await tester.runAsync(() async {
+          await repositories.tickets.upsertCard(
+            card(first, status: Ticket_Status.STATUS_IN_PROGRESS),
+            comments: [comment(adminComment, 'Уже чиним', byAdmin: true)],
+          );
+          cubit = TicketCubit(
+            id: TicketsRepository.idHex(first),
+            api: gated,
+            repositories: repositories,
+            logger: getIt.get<Logger>(),
+            utils: utils,
+          );
+          await cubit.initialization();
+        });
+        await pumpCard(tester);
+
+        final field = find.byType(material ? m.TextField : c.CupertinoTextField);
+        bool fieldEnabled() =>
+            material ? tester.widget<m.TextField>(field).enabled != false : tester.widget<c.CupertinoTextField>(field).enabled != false;
+        String typed() =>
+            tester.widgetList<EditableText>(find.descendant(of: field, matching: find.byType(EditableText))).first.controller.text;
+        // Пока комментарий уходит, на месте кнопки — индикатор.
+        Finder sendButton() => material
+            ? find.byTooltip(t.screenTickets.card.send)
+            : find.ancestor(of: find.byIcon(c.CupertinoIcons.arrow_up_circle_fill), matching: find.byType(c.CupertinoButton)).first;
+
+        // Отправка висит: поле активно и держит клавиатуру (заблокированное поле
+        // теряло фокус, и клавиатура уходила после каждого сообщения).
+        gated.hold = Completer<void>();
+        await tester.enterText(field, 'Привет');
+        await tester.pump();
+        await tester.tap(sendButton());
+        await tester.pump();
+        expect(cubit.state.sending, isTrue);
+        expect(fieldEnabled(), isTrue);
+        expect(tester.testTextInput.isVisible, isTrue, reason: 'пока комментарий уходит');
+
+        // Отправилось — поле чистое, клавиатура на месте.
+        gated.hold!.complete();
+        await tester.pumpAndSettle();
+        expect(cubit.state.sending, isFalse);
+        expect(typed(), isEmpty);
+        expect(tester.testTextInput.isVisible, isTrue, reason: 'после отправки');
+
+        // Набранное за время отправки не стирается.
+        gated.hold = Completer<void>();
+        await tester.enterText(field, 'Первое');
+        await tester.pump();
+        await tester.tap(sendButton());
+        await tester.pump();
+        expect(cubit.state.sending, isTrue);
+        await tester.enterText(field, 'Второе');
+        await tester.pump();
+        gated.hold!.complete();
+        await tester.pumpAndSettle();
+        expect(cubit.state.sending, isFalse);
+        expect(typed(), 'Второе');
       });
 
       testWidgets('$platform: длинная переписка — диапазон прокрутки одинаков по всей ленте', (tester) async {

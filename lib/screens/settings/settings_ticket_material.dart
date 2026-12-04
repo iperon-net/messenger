@@ -58,6 +58,10 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
   bool _wasSending = false;
   int _seenComments = -1;
 
+  /// Текст, ушедший последним комментарием: после отправки поле чистится, только
+  /// если за это время в нём не набрали другое.
+  String? _sentText;
+
   /// Пузырь — от края ленты; имя поддержки — над ним, с того же края.
   static const _bubbleInset = 4.0;
 
@@ -150,6 +154,7 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
   Future<void> _send() async {
     final text = _input.text;
     if (text.trim().isEmpty && _draft.isEmpty) return;
+    _sentText = text;
     await context.read<TicketCubit>().sendComment(text, files: List.of(_draft));
   }
 
@@ -167,8 +172,12 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
       _notice = state.errorNotice;
       unawaited(showTicketError(context, state.error ?? TicketError.unknown, floodSeconds: state.floodSeconds, cupertino: false));
     } else if (_wasSending && !state.sending) {
-      // Отправилось без отказа — ввод чистый, как в чатах.
-      _input.clear();
+      // Отправилось без отказа — ввод чистый, как в чатах. Поле на время
+      // отправки не блокируется: заблокированное теряет фокус, и клавиатура
+      // уходила после каждого сообщения (приёмка 2026-12-05) — набранное за
+      // это время остаётся.
+      if (_input.text == _sentText) _input.clear();
+      _sentText = null;
       _draft.clear();
     }
     _wasSending = state.sending;
@@ -470,8 +479,13 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
                   ),
                 ),
               ),
-            if (state.sending) LinearProgressIndicator(value: state.progress.clamp(0.0, 1.0), minHeight: 3),
+            // Ключи — как на Cupertino: полоса и ряд с полем не должны
+            // «склеиваться» при появлении полосы, иначе поле создаётся заново и
+            // теряет фокус (клавиатура закрывалась с началом отправки).
+            if (state.sending)
+              LinearProgressIndicator(key: const ValueKey('progress'), value: state.progress.clamp(0.0, 1.0), minHeight: 3),
             Padding(
+              key: const ValueKey('input'),
               padding: const EdgeInsets.fromLTRB(4, 6, 6, 6),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -484,7 +498,6 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
                   Expanded(
                     child: TextField(
                       controller: _input,
-                      enabled: !state.sending,
                       minLines: 1,
                       maxLines: 5,
                       textCapitalization: TextCapitalization.sentences,
