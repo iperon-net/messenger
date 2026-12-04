@@ -16,7 +16,6 @@ import '../../i18n/translations.g.dart';
 import '../../protobuf.dart';
 import '../../repositories.dart';
 import '../../split_layout.dart';
-import '../../components/readable_width.dart';
 import '../../themes.dart';
 import '../../tickets/ticket_error.dart';
 import '../../tickets/ticket_files.dart';
@@ -251,43 +250,46 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
                       )
                     : Column(
                         children: [
+                          // Как в чате — во всю ширину, наравне с вводом: в альбомной
+                          // ориентации телефона переписка узкой колонкой по центру не
+                          // сходилась с вводом на всю ширину — исходящие пузыри
+                          // останавливались далеко слева от кнопки отправки
+                          // (приёмка 2026-12-05).
                           Expanded(
-                            child: ReadableWidth(
-                              child: CupertinoScrollbar(
+                            child: CupertinoScrollbar(
+                              controller: _scroll,
+                              child: TicketFeed(
                                 controller: _scroll,
-                                child: TicketFeed(
-                                  controller: _scroll,
-                                  padding: _feedPadding,
-                                  // Шапка — над перепиской.
-                                  header: _header(context, ticket),
-                                  // Описание — первое сообщение в переписке
-                                  // (приёмка 2026-12-04), отдельного блока нет;
-                                  // вложения обращения — в этом же пузыре.
-                                  conversation: ticketConversation(
-                                    context,
-                                    [
-                                      (
-                                        at: ticket.createdAt.toDateTime(),
-                                        notice: null,
-                                        build: (context) => _message(
-                                          context,
-                                          outgoing: true,
-                                          attachments: ticket.attachments,
-                                          text: ticket.description,
-                                          top: 8,
-                                          time: _time(ticket.createdAt),
-                                        ),
+                                padding: _feedPadding,
+                                // Шапка — над перепиской.
+                                header: _header(context, ticket),
+                                // Описание — первое сообщение в переписке
+                                // (приёмка 2026-12-04), отдельного блока нет;
+                                // вложения обращения — в этом же пузыре.
+                                conversation: ticketConversation(
+                                  context,
+                                  [
+                                    (
+                                      at: ticket.createdAt.toDateTime(),
+                                      notice: null,
+                                      build: (context) => _message(
+                                        context,
+                                        outgoing: true,
+                                        attachments: ticket.attachments,
+                                        text: ticket.description,
+                                        top: 8,
+                                        time: _time(ticket.createdAt),
                                       ),
-                                      for (final comment in state.comments)
-                                        (
-                                          at: comment.createdAt.toDateTime(),
-                                          notice: _statusNotice(context, comment),
-                                          build: (context) => _comment(context, comment),
-                                        ),
-                                    ],
-                                    // Плашки дат и смены статуса — как в чате.
-                                    pill: (text) => ChatPill(text: text, style: ChatCupertino.bubbleStyle(context)),
-                                  ),
+                                    ),
+                                    for (final comment in state.comments)
+                                      (
+                                        at: comment.createdAt.toDateTime(),
+                                        notice: _statusNotice(context, comment),
+                                        build: (context) => _comment(context, comment),
+                                      ),
+                                  ],
+                                  // Плашки дат и смены статуса — как в чате.
+                                  pill: (text) => ChatPill(text: text, style: ChatCupertino.bubbleStyle(context)),
                                 ),
                               ),
                             ),

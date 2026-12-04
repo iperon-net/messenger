@@ -16,7 +16,6 @@ import '../../i18n/translations.g.dart';
 import '../../protobuf.dart';
 import '../../repositories.dart';
 import '../../split_layout.dart';
-import '../../components/readable_width.dart';
 import '../../themes.dart';
 import '../../tickets/ticket_error.dart';
 import '../../tickets/ticket_files.dart';
@@ -250,7 +249,12 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
                       child: Stack(
                         children: [
                           Positioned.fill(child: ChatWallpaperLayer(dark: dark)),
-                          ReadableWidth(
+                          // Как в чате — во всю ширину, наравне с вводом: в альбомной
+                          // ориентации переписка узкой колонкой по центру не
+                          // сходилась с вводом на всю ширину — исходящие пузыри
+                          // останавливались далеко слева от кнопки отправки
+                          // (приёмка 2026-12-05).
+                          Positioned.fill(
                             child: TicketFeed(
                               controller: _scroll,
                               padding: _feedPadding,

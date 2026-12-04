@@ -843,6 +843,22 @@ void main() {
         expect(feedPosition(tester).maxScrollExtent, 0);
       });
 
+      testWidgets('$platform: альбомная ориентация — переписка во всю ширину, наравне с вводом', (tester) async {
+        // Кэш (настоящая БД) — вне fake async зоны виджет-теста.
+        await tester.runAsync(() => open(Ticket_Status.STATUS_IN_PROGRESS));
+        await pumpCard(tester, size: const Size(852, 393));
+
+        // Как в чате: лента занимает всю ширину экрана, а не колонку по центру —
+        // иначе исходящие пузыри останавливались далеко слева от кнопки отправки
+        // (приёмка 2026-12-05).
+        final feed = find.ancestor(of: find.byType(TicketBubble).first, matching: find.byType(Scrollable)).first;
+        expect(tester.getRect(feed).width, 852);
+        expect(tester.getRect(feed).left, 0);
+        // Описание (исходящее) — у правого края, ответ поддержки — у левого.
+        expect(tester.getRect(feed).right - tester.getRect(bubbles(tester).first).right, inInclusiveRange(0, 12.01));
+        expect(tester.getRect(bubbles(tester).last).left, inInclusiveRange(0, 12.01));
+      });
+
       testWidgets('$platform: выполненное — без ввода, «Новое обращение»', (tester) async {
         // Кэш (настоящая БД) — вне fake async зоны виджет-теста.
         await tester.runAsync(() => open(Ticket_Status.STATUS_DONE));
