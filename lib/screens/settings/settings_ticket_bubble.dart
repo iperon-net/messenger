@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:messenger/di.dart';
+import 'package:messenger/extensions.dart';
 import 'package:messenger/i18n/translations.g.dart';
 import 'package:messenger/logger.dart';
 import 'package:messenger/protobuf/protos/tickets_v1.pb.dart';
@@ -24,6 +25,7 @@ class TicketBubbleStyle {
     required this.metaColor,
     required this.progress,
     required this.textStyle,
+    required this.timeStyle,
     required this.text,
   });
 
@@ -46,8 +48,11 @@ class TicketBubbleStyle {
 
   final TextStyle textStyle;
 
-  /// Текст сообщения: `Text` (Cupertino) или `SelectableText` (Material).
-  final Widget Function(String text, TextStyle style) text;
+  /// Время в пузыре — как мета сообщения чата (12, приглушённым цветом).
+  final TextStyle timeStyle;
+
+  /// Текст сообщения: `Text.rich` (Cupertino) или `SelectableText` (Material).
+  final Widget Function(TextSpan text, TextStyle style) text;
 }
 
 /// Скачанная фотография и её пропорции (ширина / высота); null — декодером не
@@ -103,8 +108,9 @@ Future<double?> _aspect(File file) async {
 /// Пузырь переписки обращения — описание и комментарии (пользователя и
 /// поддержки) одним стандартом, как сообщение чата: фотографии — миниатюрами
 /// над текстом (одна — по пропорциям, несколько — сеткой альбома), прочие
-/// файлы — строкой со значком типа и размером, текст — подпись под ними. Имен
-/// у файлов нет: у загруженных это хеши (приёмка 2026-12-04).
+/// файлы — строкой со значком типа и размером, текст — подпись под ними, время
+/// — в пузыре справа внизу (у сообщения без текста — строкой под вложениями).
+/// Имен у файлов нет: у загруженных это хеши (приёмка 2026-12-04).
 class TicketBubble extends StatelessWidget {
   const TicketBubble({
     super.key,
@@ -112,6 +118,7 @@ class TicketBubble extends StatelessWidget {
     required this.photos,
     this.attachments = const [],
     this.text = '',
+    this.time = '',
     required this.onOpen,
     required this.opening,
   });
@@ -128,6 +135,9 @@ class TicketBubble extends StatelessWidget {
   final List<Ticket_Attachment> attachments;
   final String text;
 
+  /// Время сообщения («14:27»); пусто — не показывать.
+  final String time;
+
   /// Тап по вложению: скачать (если ещё нет) и открыть.
   final ValueChanged<Ticket_Attachment> onOpen;
 
@@ -143,32 +153,106 @@ class TicketBubble extends StatelessWidget {
     // сообщение чата.
     final visual = images.isNotEmpty;
     final inset = visual ? 7.0 : 0.0;
+    // Время — в пузыре справа внизу, как у сообщения чата.
+    final time = this.time;
+    final hasTime = time.isNotEmpty;
+    final label = Text(time, style: style.timeStyle);
+
+    // Блоки содержимого друг под другом, между ними 6 (фотографии — без
+    // боковых отступов, до краёв пузыря).
+    final blocks = <Widget>[];
+    var first = true;
+    void add(Widget child, {double insetX = 0, double top = 6}) {
+      blocks.add(Padding(padding: EdgeInsets.fromLTRB(insetX, first ? 0 : top, insetX, 0), child: child));
+      first = false;
+    }
+
+    if (images.isNotEmpty) add(_PhotoGrid(images: images, photos: photos, style: style, onOpen: onOpen, opening: opening));
+    for (final file in files) {
+      add(
+        _FileRow(attachment: file, style: style, onOpen: onOpen, opening: opening),
+        insetX: inset,
+      );
+    }
+    // Сообщение без текста: время — строкой справа под вложениями. Строка
+    // задаёт высоту (невидимая), само время наложено к правому краю пузыря.
+    final timeRow = text.isEmpty && hasTime && blocks.isNotEmpty;
+    if (text.isNotEmpty) {
+      add(
+        Stack(
+          children: [
+            // Под текстом невидимый хвост — текст не наезжает на время.
+            style.text(
+              TextSpan(
+                text: text,
+                children: [
+                  if (hasTime)
+                    TextSpan(
+                      text: '  $time',
+                      style: style.timeStyle.copyWith(color: const Color(0x00000000)),
+                    ),
+                ],
+              ),
+              style.textStyle,
+            ),
+            // Время уже прочтётся хвостом текста — наложение без семантики.
+            if (hasTime)
+              Positioned(
+                right: 0,
+                bottom: 0,
+                child: IgnorePointer(child: ExcludeSemantics(child: label)),
+              ),
+          ],
+        ),
+        insetX: inset,
+      );
+    } else if (timeRow) {
+      add(Visibility(visible: false, maintainSize: true, maintainAnimation: true, maintainState: true, child: label), top: 4);
+    }
 
     return DecoratedBox(
       decoration: BoxDecoration(color: style.background, borderRadius: BorderRadius.circular(18)),
       child: Padding(
-        padding: visual ? const EdgeInsets.all(4) : const EdgeInsets.fromLTRB(11, 7, 11, 7),
+        padding: visual ? const EdgeInsets.fromLTRB(4, 4, 4, 7) : const EdgeInsets.fromLTRB(11, 7, 11, 7),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: _maxWidth),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 6,
+          child: Stack(
             children: [
-              if (images.isNotEmpty) _PhotoGrid(images: images, photos: photos, style: style, onOpen: onOpen, opening: opening),
-              for (final file in files)
-                Padding(
-                  padding: EdgeInsets.symmetric(horizontal: inset),
-                  child: _FileRow(attachment: file, style: style, onOpen: onOpen, opening: opening),
+              Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: blocks),
+              if (timeRow)
+                Positioned(
+                  right: inset,
+                  bottom: 0,
+                  child: IgnorePointer(child: label),
                 ),
-              if (text.isNotEmpty)
-                Padding(padding: EdgeInsets.fromLTRB(inset, 0, inset, visual ? 3 : 0), child: style.text(text, style.textStyle)),
             ],
           ),
         ),
       ),
     );
   }
+}
+
+/// Строка переписки: когда отправлена и что сопровождало ([notice] — смена
+/// статуса обращения, null — ничего).
+typedef TicketMessage = ({DateTime at, String? notice, Widget Function(BuildContext context) build});
+
+/// Переписка построчно — как лента чата: перед первым сообщением и на границе
+/// дней — плашка даты, после сообщения со сменой статуса — плашка с её текстом.
+/// Сами плашки строит [pill] (вид — как в чатах).
+List<Widget> ticketConversation(BuildContext context, List<TicketMessage> messages, {required Widget Function(String text) pill}) {
+  final items = <Widget>[];
+  DateTime? day;
+  for (final message in messages) {
+    final local = message.at.toLocal();
+    final date = DateTime(local.year, local.month, local.day);
+    if (date != day) items.add(pill(local.chatDayFormat(context.t)));
+    items.add(message.build(context));
+    if (message.notice case final notice?) items.add(pill(notice));
+    day = date;
+  }
+
+  return items;
 }
 
 /// Сколько плиток в каждом ряду — как альбом в чатах (до 5 вложений).

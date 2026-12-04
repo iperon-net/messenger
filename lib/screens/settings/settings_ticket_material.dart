@@ -6,11 +6,12 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart';
 
+import '../../components/chats/message_bubble.dart' show ChatPill;
 import '../../cubit.dart';
 import '../../di.dart';
 import '../../logger.dart';
-import '../../extensions.dart';
 import '../../i18n/translations.g.dart';
 import '../../protobuf.dart';
 import '../../repositories.dart';
@@ -28,7 +29,8 @@ import 'settings_tickets_material.dart';
 /// Карточка обращения (Android и десктоп, план 15): номер, статус, тема и
 /// переписка с поддержкой — описание первое сообщение, вложения как в чатах;
 /// ввод — только пока обращение открыто; «Закрыть обращение» — в меню навбара.
-/// Переписка — на обоях из «Тем для чатов», как окно чата.
+/// Переписка — как лента чата: на обоях из «Тем для чатов», время в пузырях,
+/// даты и смена статуса — плашками.
 class SettingsTicketMaterial extends StatefulWidget {
   const SettingsTicketMaterial({super.key});
 
@@ -250,8 +252,31 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
                                 // Описание — первое сообщение в переписке
                                 // (приёмка 2026-12-04), отдельного блока нет;
                                 // вложения обращения — в этом же пузыре.
-                                _message(context, outgoing: true, attachments: ticket.attachments, text: ticket.description, top: 6),
-                                for (final comment in state.comments) _comment(context, comment),
+                                ...ticketConversation(
+                                  context,
+                                  [
+                                    (
+                                      at: ticket.createdAt.toDateTime(),
+                                      notice: null,
+                                      build: (context) => _message(
+                                        context,
+                                        outgoing: true,
+                                        attachments: ticket.attachments,
+                                        text: ticket.description,
+                                        top: 6,
+                                        time: _time(ticket.createdAt),
+                                      ),
+                                    ),
+                                    for (final comment in state.comments)
+                                      (
+                                        at: comment.createdAt.toDateTime(),
+                                        notice: _statusNotice(context, comment),
+                                        build: (context) => _comment(context, comment),
+                                      ),
+                                  ],
+                                  // Плашки дат и смены статуса — как в чате.
+                                  pill: (text) => ChatPill(text: text, style: ChatMaterial.bubbleStyle(context)),
+                                ),
                               ],
                             ),
                           ),
@@ -316,6 +341,7 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
     required bool outgoing,
     required List<Ticket_Attachment> attachments,
     required String text,
+    required String time,
     double top = 4,
     double bottom = 4,
   }) => Padding(
@@ -329,6 +355,7 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
           photos: _photos,
           attachments: attachments,
           text: text,
+          time: time,
           onOpen: _open,
           opening: _opening,
         ),
@@ -338,7 +365,8 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
 
   /// Цвета пузыря — как у сообщений чата (`ChatMaterial.bubbleStyle`): на обоях
   /// входящий непрозрачный, как в чате; кружок значка файла — акцент, у
-  /// исходящих значок в нём цвета пузыря (белое на белом не видно).
+  /// исходящих значок в нём цвета пузыря (белое на белом не видно); время —
+  /// мета сообщения чата.
   TicketBubbleStyle _bubbleStyle(BuildContext context, {required bool outgoing}) {
     final scheme = Theme.of(context).colorScheme;
     final chat = ChatMaterial.bubbleStyle(context);
@@ -353,18 +381,26 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
       metaColor: textColor.withValues(alpha: 0.75),
       progress: const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
       textStyle: TextStyle(fontSize: AppFontSizes.body, height: 1.25, color: textColor),
-      text: (text, style) => SelectableText(text, style: style),
+      timeStyle: TextStyle(fontSize: 12, height: 1.25, color: outgoing ? chat.outgoingMeta : chat.incomingMeta),
+      text: (text, style) => SelectableText.rich(text, style: style),
     );
   }
 
+  /// Время в пузыре — «14:27», как у сообщений чата.
+  String _time(Timestamp at) => DateFormat.Hm().format(at.toDateTime().toLocal());
+
+  /// Комментарий со сменой статуса — текст плашки после него.
+  String? _statusNotice(BuildContext context, Ticket_Comment comment) => comment.statusAfter.value == 0
+      ? null
+      : context.t.screenTickets.card.statusChanged(status: ticketStatusText(context.t, comment.statusAfter));
+
   /// Комментарий переписки: пользователя — справа, поддержки — слева с именем
-  /// «Поддержка Iperon»; под пузырём — время и смена статуса, если комментарий
-  /// её сопровождал.
+  /// «Поддержка Iperon»; время — в пузыре, смена статуса — плашкой после
+  /// комментария (см. `ticketConversation`).
   Widget _comment(BuildContext context, Ticket_Comment comment) {
     final t = context.t.screenTickets.card;
     final scheme = Theme.of(context).colorScheme;
     final outgoing = !comment.byAdmin;
-    final status = comment.statusAfter.value == 0 ? null : ticketStatusText(context.t, comment.statusAfter);
 
     return Padding(
       padding: const EdgeInsetsDirectional.only(start: 4, end: 4, bottom: 4),
@@ -378,11 +414,14 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
               style: TextStyle(fontSize: AppFontSizes.caption, fontWeight: FontWeight.w600, color: scheme.primary),
             ),
           if (comment.text.isNotEmpty || comment.attachments.isNotEmpty)
-            _message(context, outgoing: outgoing, attachments: comment.attachments, text: comment.text, bottom: 0),
-          Text(
-            [if (status != null) t.statusChanged(status: status), comment.createdAt.toDateTime().relativeFormat(context.t)].join(' · '),
-            style: TextStyle(fontSize: AppFontSizes.badge, color: scheme.onSurfaceVariant),
-          ),
+            _message(
+              context,
+              outgoing: outgoing,
+              attachments: comment.attachments,
+              text: comment.text,
+              bottom: 0,
+              time: _time(comment.createdAt),
+            ),
         ],
       ),
     );

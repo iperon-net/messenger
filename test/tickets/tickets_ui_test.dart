@@ -5,16 +5,18 @@ import 'dart:typed_data';
 import 'package:cupertino_ui/cupertino_ui.dart' as c;
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:flutter/widgets.dart' show BoxDecoration, BuildContext, Builder, Color, DecoratedBox, Image, SizedBox, Size, Widget;
+import 'package:flutter/widgets.dart' show Border, BoxDecoration, BuildContext, Builder, Color, DecoratedBox, Image, SizedBox, Size, Widget;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grpc/grpc.dart' show StatusCode;
 import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart' as m;
 import 'package:messenger/api.dart';
 import 'package:messenger/components/cupertino_list_tile_icon.dart';
+import 'package:messenger/components/chats/message_bubble.dart' show ChatPill;
 import 'package:messenger/components/chats/chat_wallpaper.dart';
 import 'package:messenger/components/material_list_tile_icon.dart';
 import 'package:messenger/components/nav_bar_button_cupertino.dart';
@@ -40,6 +42,7 @@ import 'package:messenger/settings.dart';
 import 'package:messenger/tickets/ticket_error.dart';
 import 'package:messenger/themes.dart';
 import 'package:messenger/tickets/ticket_files.dart';
+import 'package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart';
 import 'package:sqlite_async/sqlite_async.dart';
 
 import '../support/fake_api.dart';
@@ -456,6 +459,9 @@ void main() {
         );
       }
 
+      // Текст внутри пузыря переписки по порядку: описание, затем комментарии.
+      Finder inBubble(int index, String text) => find.descendant(of: find.byType(TicketBubble).at(index), matching: find.text(text));
+
       // Заливка пузыря переписки по порядку: описание, затем комментарии.
       Color bubbleColor(WidgetTester tester, int index) =>
           (tester
@@ -472,9 +478,10 @@ void main() {
 
         await pumpCard(tester);
 
-        expect(find.text('Уже чиним'), findsOneWidget);
-        expect(find.text('Готово'), findsOneWidget);
-        expect(find.text('Описание обращения'), findsOneWidget, reason: 'описание — первое сообщение переписки');
+        // Текст пузыря — с невидимым хвостом под время (как в чатах), поэтому не целиком.
+        expect(find.textContaining('Уже чиним'), findsOneWidget);
+        expect(find.textContaining('Готово'), findsOneWidget);
+        expect(find.textContaining('Описание обращения'), findsOneWidget, reason: 'описание — первое сообщение переписки');
         // Журнал в карточке не рисуется, даже если он есть в обращении.
         expect(find.textContaining('iperon_logs_'), findsNothing);
         expect(find.text(t.screenTickets.card.support), findsNWidgets(2), reason: 'имя поддержки над каждым ответом');
@@ -534,10 +541,15 @@ void main() {
         expect(find.textContaining('.pdf'), findsNothing, reason: 'имена (хеши) не показываются');
 
         // Комментарий без текста: пузырь есть, альбом из трёх фото — рядом 1 + 2
-        // (170 + 2 + 130) с отступами пузыря, как альбом в чатах.
+        // (170 + 2 + 130) с отступами пузыря, как альбом в чатах, ниже — время.
         final album = tester.getSize(find.byType(TicketBubble).last);
-        expect(album.height, 170 + 2 + 130 + 8);
+        expect(album.height, greaterThan(170 + 2 + 130 + 8));
         expect(album.width, 260 + 8);
+        expect(
+          find.descendant(of: find.byType(TicketBubble).last, matching: find.text(timeOf(1500))),
+          findsWidgets,
+          reason: 'время сообщения без текста — строкой под вложениями',
+        );
         // Описание: фото по пропорциям (портрет — до предела 340), файл и текст.
         expect(tester.getSize(find.byType(TicketBubble).first).height, greaterThan(340));
       });
@@ -584,6 +596,75 @@ void main() {
         expect(bubbleColor(tester, 0), chat.outgoing, reason: 'описание — как исходящее сообщение');
         expect(bubbleColor(tester, 1), chat.incoming, reason: 'ответ поддержки — как входящее');
         expect(bubbleColor(tester, 2), chat.incoming);
+      });
+
+      testWidgets('$platform: время — в пузырях, даты и смена статуса — плашками, как в ленте чата', (tester) async {
+        final now = DateTime.now();
+        int seconds(DateTime at) => at.millisecondsSinceEpoch ~/ 1000;
+        final today = DateTime(now.year, now.month, now.day);
+        final yesterday = today.subtract(const Duration(days: 1)).add(const Duration(hours: 21, minutes: 10));
+        final answered = today.add(const Duration(hours: 14, minutes: 27));
+        // Кэш (настоящая БД) — вне fake async зоны виджет-теста.
+        await tester.runAsync(() async {
+          await repositories.tickets.upsertCard(
+            card(
+              first,
+              status: Ticket_Status.STATUS_IN_PROGRESS,
+            ).copyWith((ticket) => ticket.createdAt = Timestamp(seconds: Int64(seconds(yesterday)))),
+            comments: [
+              comment(
+                adminComment,
+                'Уже чиним',
+                byAdmin: true,
+                seconds: seconds(answered),
+              ).copyWith((comment) => comment.statusAfter = Ticket_Status.STATUS_IN_PROGRESS),
+              comment(adminComment2, 'Готово', byAdmin: true, seconds: seconds(today.add(const Duration(hours: 14, minutes: 30)))),
+            ],
+          );
+          cubit = TicketCubit(
+            id: TicketsRepository.idHex(first),
+            api: api,
+            repositories: repositories,
+            logger: getIt.get<Logger>(),
+            utils: utils,
+          );
+          await cubit.initialization();
+        });
+
+        await pumpCard(tester);
+
+        // Дни — плашками, как в чате: описание вчера, ответы поддержки сегодня.
+        expect(find.text(t.screenChat.yesterday), findsOneWidget);
+        expect(find.text(t.screenChat.today), findsOneWidget);
+        final description = tester.getTopLeft(find.byType(TicketBubble).first).dy;
+        final answer = tester.getTopLeft(find.byType(TicketBubble).at(1)).dy;
+        expect(tester.getBottomLeft(find.text(t.screenChat.yesterday)).dy, lessThanOrEqualTo(description));
+        expect(description, lessThan(tester.getTopLeft(find.text(t.screenChat.today)).dy));
+        expect(tester.getBottomLeft(find.text(t.screenChat.today)).dy, lessThanOrEqualTo(answer));
+
+        // Время — только в пузыре («21:10», «14:27»); подписи «сегодня в 14:27»
+        // под пузырём больше нет — на обоях они сливались.
+        expect(inBubble(0, timeOf(seconds(yesterday))), findsWidgets);
+        expect(inBubble(1, timeOf(seconds(answered))), findsWidgets);
+        expect(find.textContaining('в 14:'), findsNothing);
+
+        // Смена статуса — плашкой после комментария, как сервисные в чате.
+        expect(
+          find.descendant(
+            of: find.byType(ChatPill),
+            matching: find.text(t.screenTickets.card.statusChanged(status: t.screenTickets.statusInProgress)),
+          ),
+          findsOneWidget,
+        );
+
+        if (!material) {
+          // Панель ввода — как в чате: непрозрачная, с разделителем сверху.
+          final field = find.byType(c.CupertinoTextField);
+          final decoration =
+              tester.widget<DecoratedBox>(find.ancestor(of: field, matching: find.byType(DecoratedBox)).first).decoration as BoxDecoration;
+          expect(decoration.color, ThemesCupertino.appBackground.resolveFrom(tester.element(field)));
+          expect((decoration.border as Border).top.width, 0.5);
+        }
       });
 
       testWidgets('$platform: выполненное — без ввода, «Новое обращение»', (tester) async {
@@ -676,6 +757,9 @@ void errorDesignTests(Translations Function() translations) {
     expect(find.text(translations().screenTickets.error.limit), findsOneWidget);
   });
 }
+
+/// Время комментария (секунды) строкой пузыря — «14:27», как в чатах.
+String timeOf(int seconds) => DateFormat.Hm().format(DateTime.fromMillisecondsSinceEpoch(seconds * 1000));
 
 final class FakeSettings extends ChangeNotifier implements Settings {
   bool disabled = false;

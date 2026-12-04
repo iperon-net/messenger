@@ -650,6 +650,18 @@ class _Pill extends StatelessWidget {
   }
 }
 
+/// Плашка даты / сервисного сообщения — та же, что между сообщениями ленты,
+/// для переписки вне чата (карточка обращения).
+class ChatPill extends StatelessWidget {
+  const ChatPill({super.key, required this.text, required this.style});
+
+  final String text;
+  final MessageBubbleStyle style;
+
+  @override
+  Widget build(BuildContext context) => _Pill(text: text, style: style);
+}
+
 /// Сервисное «Вы закрепили «…»» / «Анна закрепил(а) «…»» для [service];
 /// [pinned] — закреплённое (текст — как сейчас, после правок); нет его —
 /// «закрепил(а) сообщение».

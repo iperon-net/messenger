@@ -6,12 +6,12 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart';
 
 import '../../components.dart';
 import '../../cubit.dart';
 import '../../di.dart';
 import '../../logger.dart';
-import '../../extensions.dart';
 import '../../i18n/translations.g.dart';
 import '../../protobuf.dart';
 import '../../repositories.dart';
@@ -29,7 +29,8 @@ import 'settings_tickets_cupertino.dart';
 /// Карточка обращения (iOS, план 15): номер, статус, тема и переписка с
 /// поддержкой — описание первое сообщение, вложения как в чатах; ввод — только
 /// пока обращение открыто; «Закрыть обращение» — в меню навбара. Переписка —
-/// на обоях из «Тем для чатов», как окно чата.
+/// как лента чата: на обоях из «Тем для чатов», время в пузырях, даты и смена
+/// статуса — плашками.
 class SettingsTicketCupertino extends StatefulWidget {
   const SettingsTicketCupertino({super.key});
 
@@ -255,8 +256,31 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
                                     // Описание — первое сообщение в переписке
                                     // (приёмка 2026-12-04), отдельного блока нет;
                                     // вложения обращения — в этом же пузыре.
-                                    _message(context, outgoing: true, attachments: ticket.attachments, text: ticket.description, top: 8),
-                                    for (final comment in state.comments) _comment(context, comment),
+                                    ...ticketConversation(
+                                      context,
+                                      [
+                                        (
+                                          at: ticket.createdAt.toDateTime(),
+                                          notice: null,
+                                          build: (context) => _message(
+                                            context,
+                                            outgoing: true,
+                                            attachments: ticket.attachments,
+                                            text: ticket.description,
+                                            top: 8,
+                                            time: _time(ticket.createdAt),
+                                          ),
+                                        ),
+                                        for (final comment in state.comments)
+                                          (
+                                            at: comment.createdAt.toDateTime(),
+                                            notice: _statusNotice(context, comment),
+                                            build: (context) => _comment(context, comment),
+                                          ),
+                                      ],
+                                      // Плашки дат и смены статуса — как в чате.
+                                      pill: (text) => ChatPill(text: text, style: ChatCupertino.bubbleStyle(context)),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -330,6 +354,7 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
     required bool outgoing,
     required List<Ticket_Attachment> attachments,
     required String text,
+    required String time,
     double top = 4,
     double bottom = 4,
   }) => Padding(
@@ -343,6 +368,7 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
           photos: _photos,
           attachments: attachments,
           text: text,
+          time: time,
           onOpen: _open,
           opening: _opening,
         ),
@@ -352,7 +378,8 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
 
   /// Цвета пузыря — как у сообщений чата (`ChatCupertino.bubbleStyle`): на
   /// обоях входящий непрозрачный, как в чате; кружок значка файла — цвета
-  /// ссылки, у исходящих значок в нём цвета пузыря (белое на белом не видно).
+  /// ссылки, у исходящих значок в нём цвета пузыря (белое на белом не видно);
+  /// время — мета сообщения чата.
   TicketBubbleStyle _bubbleStyle(BuildContext context, {required bool outgoing}) {
     final chat = ChatCupertino.bubbleStyle(context);
     final textColor = outgoing ? chat.outgoingText.text : chat.incomingText.text;
@@ -366,18 +393,25 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
       metaColor: textColor.withValues(alpha: 0.75),
       progress: const CupertinoActivityIndicator(),
       textStyle: TextStyle(fontSize: AppFontSizes.body, height: 1.25, color: textColor),
-      text: (text, style) => Text(text, style: style),
+      timeStyle: TextStyle(fontSize: 12, height: 1.25, color: outgoing ? chat.outgoingMeta : chat.incomingMeta),
+      text: (text, style) => Text.rich(text, style: style),
     );
   }
 
+  /// Время в пузыре — «14:27», как у сообщений чата.
+  String _time(Timestamp at) => DateFormat.Hm().format(at.toDateTime().toLocal());
+
+  /// Комментарий со сменой статуса — текст плашки после него.
+  String? _statusNotice(BuildContext context, Ticket_Comment comment) => comment.statusAfter.value == 0
+      ? null
+      : context.t.screenTickets.card.statusChanged(status: ticketStatusText(context.t, comment.statusAfter));
+
   /// Комментарий переписки: пользователя — справа, поддержки — слева с именем
-  /// «Поддержка Iperon»; под пузырём — время и смена статуса, если комментарий
-  /// её сопровождал.
+  /// «Поддержка Iperon»; время — в пузыре, смена статуса — плашкой после
+  /// комментария (см. `ticketConversation`).
   Widget _comment(BuildContext context, Ticket_Comment comment) {
     final t = context.t.screenTickets.card;
     final outgoing = !comment.byAdmin;
-    final secondary = CupertinoColors.secondaryLabel.resolveFrom(context);
-    final status = comment.statusAfter.value == 0 ? null : ticketStatusText(context.t, comment.statusAfter);
 
     return Padding(
       padding: const EdgeInsetsDirectional.only(start: 12, end: 12, bottom: 4),
@@ -391,11 +425,14 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
               style: TextStyle(fontSize: AppFontSizes.caption, fontWeight: FontWeight.w600, color: ThemesCupertino.chatAccent(context)),
             ),
           if (comment.text.isNotEmpty || comment.attachments.isNotEmpty)
-            _message(context, outgoing: outgoing, attachments: comment.attachments, text: comment.text, bottom: 0),
-          Text(
-            [if (status != null) t.statusChanged(status: status), comment.createdAt.toDateTime().relativeFormat(context.t)].join(' · '),
-            style: TextStyle(fontSize: AppFontSizes.badge, color: secondary),
-          ),
+            _message(
+              context,
+              outgoing: outgoing,
+              attachments: comment.attachments,
+              text: comment.text,
+              bottom: 0,
+              time: _time(comment.createdAt),
+            ),
         ],
       ),
     );
