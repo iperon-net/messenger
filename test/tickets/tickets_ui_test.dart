@@ -4,8 +4,27 @@ import 'dart:typed_data';
 
 import 'package:cupertino_ui/cupertino_ui.dart' as c;
 import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:flutter/rendering.dart' show RenderBox;
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:flutter/widgets.dart' show Border, BoxDecoration, BuildContext, Builder, Color, DecoratedBox, Image, SizedBox, Size, Widget;
+import 'package:flutter/widgets.dart'
+    show
+        Border,
+        BoxDecoration,
+        BuildContext,
+        Builder,
+        Color,
+        DecoratedBox,
+        Element,
+        Icon,
+        IconTheme,
+        Image,
+        ListView,
+        Offset,
+        SizedBox,
+        Scrollable,
+        ScrollableState,
+        Size,
+        Widget;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -459,17 +478,20 @@ void main() {
         );
       }
 
-      // Текст внутри пузыря переписки по порядку: описание, затем комментарии.
-      Finder inBubble(int index, String text) => find.descendant(of: find.byType(TicketBubble).at(index), matching: find.text(text));
+      // Пузыри переписки сверху вниз: лента идёт снизу вверх, как в чате,
+      // поэтому в дереве порядок обратный (первый — последнее сообщение).
+      List<Finder> bubbles(WidgetTester tester) {
+        final elements = find.byType(TicketBubble).evaluate().toList();
+        double top(Element element) => (element.renderObject! as RenderBox).localToGlobal(Offset.zero).dy;
+        elements.sort((a, b) => top(a).compareTo(top(b)));
+        return [for (final element in elements) find.byElementPredicate((candidate) => identical(candidate, element))];
+      }
 
-      // Заливка пузыря переписки по порядку: описание, затем комментарии.
-      Color bubbleColor(WidgetTester tester, int index) =>
-          (tester
-                      .widget<DecoratedBox>(
-                        find.descendant(of: find.byType(TicketBubble).at(index), matching: find.byType(DecoratedBox)).first,
-                      )
-                      .decoration
-                  as BoxDecoration)
+      Finder inBubble(Finder bubble, String text) => find.descendant(of: bubble, matching: find.text(text));
+
+      // Заливка пузыря переписки.
+      Color bubbleColor(WidgetTester tester, Finder bubble) =>
+          (tester.widget<DecoratedBox>(find.descendant(of: bubble, matching: find.byType(DecoratedBox)).first).decoration as BoxDecoration)
               .color!;
 
       testWidgets('$platform: открытое — переписка и ввод; закрытие с подтверждением', (tester) async {
@@ -542,16 +564,16 @@ void main() {
 
         // Комментарий без текста: пузырь есть, альбом из трёх фото — рядом 1 + 2
         // (170 + 2 + 130) с отступами пузыря, как альбом в чатах, ниже — время.
-        final album = tester.getSize(find.byType(TicketBubble).last);
+        final album = tester.getSize(bubbles(tester).last);
         expect(album.height, greaterThan(170 + 2 + 130 + 8));
         expect(album.width, 260 + 8);
         expect(
-          find.descendant(of: find.byType(TicketBubble).last, matching: find.text(timeOf(1500))),
+          find.descendant(of: bubbles(tester).last, matching: find.text(timeOf(1500))),
           findsWidgets,
           reason: 'время сообщения без текста — строкой под вложениями',
         );
         // Описание: фото по пропорциям (портрет — до предела 340), файл и текст.
-        expect(tester.getSize(find.byType(TicketBubble).first).height, greaterThan(340));
+        expect(tester.getSize(bubbles(tester).first).height, greaterThan(340));
       });
 
       testWidgets('$platform: переписка — на обоях из «Тем для чатов», пузыри — цветами сообщений чата', (tester) async {
@@ -588,17 +610,17 @@ void main() {
           expect(area.top, 0);
           expect(area.size, const Size(800, 3000));
         }
-        expect(tester.getRect(find.byType(TicketBubble).first).overlaps(area), isTrue, reason: 'переписка — над обоями');
+        expect(tester.getRect(bubbles(tester).first).overlaps(area), isTrue, reason: 'переписка — над обоями');
 
         // Пузыри — цветами сообщений чата: описание исходящее, ответы поддержки входящие.
-        final context = tester.element(find.byType(TicketBubble).first);
+        final context = tester.element(bubbles(tester).first);
         final chat = material ? ChatMaterial.bubbleStyle(context) : ChatCupertino.bubbleStyle(context);
-        expect(bubbleColor(tester, 0), chat.outgoing, reason: 'описание — как исходящее сообщение');
-        expect(bubbleColor(tester, 1), chat.incoming, reason: 'ответ поддержки — как входящее');
-        expect(bubbleColor(tester, 2), chat.incoming);
+        expect(bubbleColor(tester, bubbles(tester)[0]), chat.outgoing, reason: 'описание — как исходящее сообщение');
+        expect(bubbleColor(tester, bubbles(tester)[1]), chat.incoming, reason: 'ответ поддержки — как входящее');
+        expect(bubbleColor(tester, bubbles(tester)[2]), chat.incoming);
       });
 
-      testWidgets('$platform: время — в пузырях, даты и смена статуса — плашками, как в ленте чата', (tester) async {
+      testWidgets('$platform: время — в пузырях, даты и смена статуса — плашками, лента снизу вверх, как в чате', (tester) async {
         final now = DateTime.now();
         int seconds(DateTime at) => at.millisecondsSinceEpoch ~/ 1000;
         final today = DateTime(now.year, now.month, now.day);
@@ -636,16 +658,30 @@ void main() {
         // Дни — плашками, как в чате: описание вчера, ответы поддержки сегодня.
         expect(find.text(t.screenChat.yesterday), findsOneWidget);
         expect(find.text(t.screenChat.today), findsOneWidget);
-        final description = tester.getTopLeft(find.byType(TicketBubble).first).dy;
-        final answer = tester.getTopLeft(find.byType(TicketBubble).at(1)).dy;
+        final description = tester.getTopLeft(bubbles(tester).first).dy;
+        final answer = tester.getTopLeft(bubbles(tester)[1]).dy;
         expect(tester.getBottomLeft(find.text(t.screenChat.yesterday)).dy, lessThanOrEqualTo(description));
         expect(description, lessThan(tester.getTopLeft(find.text(t.screenChat.today)).dy));
         expect(tester.getBottomLeft(find.text(t.screenChat.today)).dy, lessThanOrEqualTo(answer));
 
+        // Лента снизу вверх, как в чате: открывается в конце (смещение 0), шапка —
+        // над перепиской. Иначе при открытии показывалась середина переписки:
+        // прокрутка в конец срабатывала раньше, чем догружались фотографии.
+        final conversation = tester.widget<ListView>(find.ancestor(of: bubbles(tester).first, matching: find.byType(ListView)));
+        expect(conversation.reverse, isTrue);
+        expect(tester.getBottomLeft(find.byType(material ? m.Card : c.CupertinoListSection).first).dy, lessThanOrEqualTo(description));
+        final position = tester
+            .state<ScrollableState>(find.descendant(of: find.byWidget(conversation), matching: find.byType(Scrollable)).first)
+            .position;
+        expect(position.pixels, position.minScrollExtent);
+
+        // Имя поддержки — над пузырём, с его края (было на 12 левее пузыря).
+        expect(tester.getTopLeft(find.text(t.screenTickets.card.support).first).dx, tester.getTopLeft(bubbles(tester)[1]).dx);
+
         // Время — только в пузыре («21:10», «14:27»); подписи «сегодня в 14:27»
         // под пузырём больше нет — на обоях они сливались.
-        expect(inBubble(0, timeOf(seconds(yesterday))), findsWidgets);
-        expect(inBubble(1, timeOf(seconds(answered))), findsWidgets);
+        expect(inBubble(bubbles(tester)[0], timeOf(seconds(yesterday))), findsWidgets);
+        expect(inBubble(bubbles(tester)[1], timeOf(seconds(answered))), findsWidgets);
         expect(find.textContaining('в 14:'), findsNothing);
 
         // Смена статуса — плашкой после комментария, как сервисные в чате.
@@ -665,6 +701,37 @@ void main() {
           expect(decoration.color, ThemesCupertino.appBackground.resolveFrom(tester.element(field)));
           expect((decoration.border as Border).top.width, 0.5);
         }
+      });
+
+      testWidgets('$platform: стрелка отправки — акцент, когда есть что отправить, иначе серая, как в чате', (tester) async {
+        // Кэш (настоящая БД) — вне fake async зоны виджет-теста.
+        await tester.runAsync(() => open(Ticket_Status.STATUS_IN_PROGRESS));
+
+        await pumpCard(tester);
+        final context = tester.element(find.byType(material ? SettingsTicketMaterial : SettingsTicketCupertino));
+        final arrow = find.byIcon(material ? m.Icons.send : c.CupertinoIcons.arrow_up_circle_fill);
+        bool enabled() => material
+            ? tester
+                      .widget<m.IconButton>(
+                        find.ancestor(of: find.byTooltip(t.screenTickets.card.send), matching: find.byType(m.IconButton)),
+                      )
+                      .onPressed !=
+                  null
+            : tester.widget<c.CupertinoButton>(find.ancestor(of: arrow, matching: find.byType(c.CupertinoButton)).first).onPressed != null;
+
+        // Цвет значка: на Material его задаёт кнопка через IconTheme.
+        Color? arrowColor() => material ? IconTheme.of(tester.element(arrow)).color : tester.widget<Icon>(arrow).color;
+        final accent = material ? m.Theme.of(context).colorScheme.primary : c.CupertinoTheme.of(context).primaryColor;
+
+        // Пусто — неактивна и серая (цвет действий навбара в тёмной теме был белым).
+        expect(enabled(), isFalse);
+        expect(arrowColor(), material ? isNot(accent) : c.CupertinoColors.systemGrey3.resolveFrom(context));
+
+        await tester.enterText(find.byType(material ? m.TextField : c.CupertinoTextField), 'Привет');
+        // Кнопка Material меняет цвет анимацией.
+        await tester.pumpAndSettle();
+        expect(enabled(), isTrue);
+        expect(arrowColor(), accent);
       });
 
       testWidgets('$platform: выполненное — без ввода, «Новое обращение»', (tester) async {

@@ -60,6 +60,9 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
   int _seenComments = -1;
 
   static const _sectionMargin = EdgeInsets.fromLTRB(12, 0, 12, 10);
+
+  /// Пузырь — от края экрана; имя поддержки — над ним, с того же края.
+  static const _bubbleInset = 12.0;
   static const _tilePadding = EdgeInsetsDirectional.only(start: 14, end: 12, top: 8, bottom: 8);
 
   @override
@@ -150,10 +153,11 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
   }
 
   /// К последнему комментарию — после кадра, когда список знает свою высоту.
+  /// Лента идёт снизу вверх, её конец — смещение 0.
   void _scrollToEnd() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
-      _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+      _scroll.animateTo(_scroll.position.minScrollExtent, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
     });
   }
 
@@ -248,40 +252,51 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
                             child: ReadableWidth(
                               child: CupertinoScrollbar(
                                 controller: _scroll,
-                                child: ListView(
-                                  controller: _scroll,
-                                  padding: const EdgeInsets.only(top: 8, bottom: 8),
-                                  children: [
-                                    _header(context, ticket),
-                                    // Описание — первое сообщение в переписке
-                                    // (приёмка 2026-12-04), отдельного блока нет;
-                                    // вложения обращения — в этом же пузыре.
-                                    ...ticketConversation(
-                                      context,
-                                      [
-                                        (
-                                          at: ticket.createdAt.toDateTime(),
-                                          notice: null,
-                                          build: (context) => _message(
-                                            context,
-                                            outgoing: true,
-                                            attachments: ticket.attachments,
-                                            text: ticket.description,
-                                            top: 8,
-                                            time: _time(ticket.createdAt),
-                                          ),
-                                        ),
-                                        for (final comment in state.comments)
+                                // Как в чате: лента снизу вверх — открывается в конце
+                                // (счётчика непрочитанных здесь нет), и подгрузка
+                                // миниатюр, клавиатура и рост поля ввода её не сдвигают.
+                                // Короткая переписка — сверху, как раньше: список ужат
+                                // по содержимому, а не растянут на экран.
+                                child: Align(
+                                  alignment: AlignmentDirectional.topCenter,
+                                  child: ListView(
+                                    controller: _scroll,
+                                    reverse: true,
+                                    shrinkWrap: true,
+                                    padding: const EdgeInsets.only(top: 8, bottom: 8),
+                                    children: [
+                                      // Описание — первое сообщение в переписке
+                                      // (приёмка 2026-12-04), отдельного блока нет;
+                                      // вложения обращения — в этом же пузыре.
+                                      ...ticketConversation(
+                                        context,
+                                        [
                                           (
-                                            at: comment.createdAt.toDateTime(),
-                                            notice: _statusNotice(context, comment),
-                                            build: (context) => _comment(context, comment),
+                                            at: ticket.createdAt.toDateTime(),
+                                            notice: null,
+                                            build: (context) => _message(
+                                              context,
+                                              outgoing: true,
+                                              attachments: ticket.attachments,
+                                              text: ticket.description,
+                                              top: 8,
+                                              time: _time(ticket.createdAt),
+                                            ),
                                           ),
-                                      ],
-                                      // Плашки дат и смены статуса — как в чате.
-                                      pill: (text) => ChatPill(text: text, style: ChatCupertino.bubbleStyle(context)),
-                                    ),
-                                  ],
+                                          for (final comment in state.comments)
+                                            (
+                                              at: comment.createdAt.toDateTime(),
+                                              notice: _statusNotice(context, comment),
+                                              build: (context) => _comment(context, comment),
+                                            ),
+                                        ],
+                                        // Плашки дат и смены статуса — как в чате.
+                                        pill: (text) => ChatPill(text: text, style: ChatCupertino.bubbleStyle(context)),
+                                      ).reversed,
+                                      // Шапка — над перепиской, в конце ленты снизу вверх.
+                                      _header(context, ticket),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -358,7 +373,7 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
     double top = 4,
     double bottom = 4,
   }) => Padding(
-    padding: EdgeInsetsDirectional.only(start: outgoing ? 64 : 12, end: outgoing ? 12 : 64, top: top, bottom: bottom),
+    padding: EdgeInsetsDirectional.only(start: outgoing ? 64 : _bubbleInset, end: outgoing ? _bubbleInset : 64, top: top, bottom: bottom),
     child: Align(
       alignment: outgoing ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
       child: ConstrainedBox(
@@ -407,22 +422,25 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
       : context.t.screenTickets.card.statusChanged(status: ticketStatusText(context.t, comment.statusAfter));
 
   /// Комментарий переписки: пользователя — справа, поддержки — слева с именем
-  /// «Поддержка Iperon»; время — в пузыре, смена статуса — плашкой после
-  /// комментария (см. `ticketConversation`).
+  /// «Поддержка Iperon» над пузырём, с его края; время — в пузыре, смена
+  /// статуса — плашкой после комментария (см. `ticketConversation`).
   Widget _comment(BuildContext context, Ticket_Comment comment) {
     final t = context.t.screenTickets.card;
     final outgoing = !comment.byAdmin;
 
     return Padding(
-      padding: const EdgeInsetsDirectional.only(start: 12, end: 12, bottom: 4),
+      padding: const EdgeInsetsDirectional.only(bottom: 4),
       child: Column(
         crossAxisAlignment: outgoing ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         spacing: 3,
         children: [
           if (!outgoing)
-            Text(
-              t.support,
-              style: TextStyle(fontSize: AppFontSizes.caption, fontWeight: FontWeight.w600, color: ThemesCupertino.chatAccent(context)),
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: _bubbleInset),
+              child: Text(
+                t.support,
+                style: TextStyle(fontSize: AppFontSizes.caption, fontWeight: FontWeight.w600, color: ThemesCupertino.chatAccent(context)),
+              ),
             ),
           if (comment.text.isNotEmpty || comment.attachments.isNotEmpty)
             _message(
@@ -462,7 +480,7 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
   /// непрозрачная, с разделителем сверху, на обоях она отделяет ввод от ленты.
   Widget _composer(BuildContext context, TicketState state) {
     final t = context.t.screenTickets.card;
-    final action = ThemesCupertino.actionColor(context);
+    final primary = CupertinoTheme.of(context).primaryColor;
     final secondary = CupertinoColors.secondaryLabel.resolveFrom(context);
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -527,15 +545,26 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
                   if (state.sending)
                     const Padding(padding: EdgeInsets.all(10), child: CupertinoActivityIndicator())
                   else
-                    CupertinoButton(
-                      padding: EdgeInsets.zero,
-                      minimumSize: const Size(36, 36),
-                      onPressed: _send,
-                      child: Semantics(
-                        label: t.send,
-                        button: true,
-                        child: Icon(CupertinoIcons.arrow_up_circle_fill, size: 32, color: action),
-                      ),
+                    // Как в чатах: акцент, когда есть что отправить, иначе серая.
+                    ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: _input,
+                      builder: (context, value, _) {
+                        final canSend = value.text.trim().isNotEmpty || _draft.isNotEmpty;
+                        return CupertinoButton(
+                          padding: EdgeInsets.zero,
+                          minimumSize: const Size(36, 36),
+                          onPressed: canSend ? _send : null,
+                          child: Semantics(
+                            label: t.send,
+                            button: true,
+                            child: Icon(
+                              CupertinoIcons.arrow_up_circle_fill,
+                              size: 32,
+                              color: canSend ? primary : CupertinoColors.systemGrey3.resolveFrom(context),
+                            ),
+                          ),
+                        );
+                      },
                     ),
                 ],
               ),
