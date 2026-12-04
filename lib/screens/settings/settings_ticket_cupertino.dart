@@ -327,23 +327,19 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
   Widget _files(BuildContext context, List<Ticket_Attachment> attachments) =>
       _section(context, children: [for (final attachment in attachments) _file(context, attachment)]);
 
-  /// Вложение: значок типа, имя и размер; тап — скачать и открыть.
+  /// Вложение: значок типа и размер, без имени (у загруженных это хеши,
+  /// приёмка 2026-12-04); тап — скачать и открыть.
   Widget _file(BuildContext context, Ticket_Attachment attachment) {
     final key = TicketsRepository.idHex(attachment.cdnID);
     return CupertinoListTile(
       padding: _tilePadding,
-      leading: FaIcon(imageOrFileIcon(attachment.contentType), size: 20, color: CupertinoColors.secondaryLabel.resolveFrom(context)),
-      title: Text(
-        attachment.fileName,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: ThemesCupertino.actionColor(context)),
-      ),
-      additionalInfo: _downloading.contains(key)
+      leading: FaIcon(imageOrFileIcon(attachment.contentType), size: 20, color: ThemesCupertino.actionColor(context)),
+      title: _downloading.contains(key)
           ? const CupertinoActivityIndicator()
-          : attachment.size > 0
-          ? Text(ticketFileSizeText(context, attachment.size.toInt()))
-          : null,
+          : Text(
+              attachment.size > 0 ? ticketFileSizeText(context, attachment.size.toInt()) : '',
+              style: TextStyle(color: ThemesCupertino.actionColor(context)),
+            ),
       onTap: () => _open(context, attachment),
     );
   }
