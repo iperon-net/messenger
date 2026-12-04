@@ -19,11 +19,12 @@ import 'package:flutter/widgets.dart'
         Icon,
         IconTheme,
         Image,
-        ListView,
         Offset,
         SizedBox,
         Scrollable,
         ScrollableState,
+        SingleChildScrollView,
+        ScrollPosition,
         Size,
         Widget;
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -499,10 +500,10 @@ void main() {
       final platform = material ? 'Material' : 'Cupertino';
 
       // Экран высокий: переписка и ввод — под шапкой и сведениями об устройстве,
-      // в стандартном окне 800×600 они за краем ListView и не собираются.
+      // в стандартном окне 800×600 они за краем ленты и не собираются.
       // Обои — из `CommonCubit` (состояние устройства), как в окне чата.
-      Future<void> pumpCard(WidgetTester tester, {CommonCubit? withCommon}) async {
-        tester.view.physicalSize = const Size(800, 3000);
+      Future<void> pumpCard(WidgetTester tester, {CommonCubit? withCommon, Size size = const Size(800, 3000)}) async {
+        tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
         await pump(
@@ -525,6 +526,14 @@ void main() {
       }
 
       Finder inBubble(Finder bubble, String text) => find.descendant(of: bubble, matching: find.text(text));
+
+      /// Позиция прокрутки ленты переписки.
+      ScrollPosition feedPosition(WidgetTester tester) => tester
+          .state<ScrollableState>(find.ancestor(of: find.byType(TicketBubble).first, matching: find.byType(Scrollable)).first)
+          .position;
+
+      /// Шапка обращения.
+      Finder header() => find.byType(material ? m.Card : c.CupertinoListSection).first;
 
       // Заливка пузыря переписки.
       Color bubbleColor(WidgetTester tester, Finder bubble) =>
@@ -704,12 +713,12 @@ void main() {
         // Лента снизу вверх, как в чате: открывается в конце (смещение 0), шапка —
         // над перепиской. Иначе при открытии показывалась середина переписки:
         // прокрутка в конец срабатывала раньше, чем догружались фотографии.
-        final conversation = tester.widget<ListView>(find.ancestor(of: bubbles(tester).first, matching: find.byType(ListView)));
-        expect(conversation.reverse, isTrue);
+        final feed = tester.widget<SingleChildScrollView>(
+          find.ancestor(of: bubbles(tester).first, matching: find.byType(SingleChildScrollView)),
+        );
+        expect(feed.reverse, isTrue);
         expect(tester.getBottomLeft(find.byType(material ? m.Card : c.CupertinoListSection).first).dy, lessThanOrEqualTo(description));
-        final position = tester
-            .state<ScrollableState>(find.descendant(of: find.byWidget(conversation), matching: find.byType(Scrollable)).first)
-            .position;
+        final position = feedPosition(tester);
         expect(position.pixels, position.minScrollExtent);
 
         // Имя поддержки — над пузырём, с его края (было на 12 левее пузыря).
@@ -769,6 +778,69 @@ void main() {
         await tester.pumpAndSettle();
         expect(enabled(), isTrue);
         expect(arrowColor(), accent);
+      });
+
+      testWidgets('$platform: длинная переписка — диапазон прокрутки одинаков по всей ленте', (tester) async {
+        // Вьюпорт как телефон: переписка длиннее ленты. Кэш (настоящая БД) — вне
+        // fake async зоны виджет-теста.
+        await tester.runAsync(() async {
+          await repositories.tickets.upsertCard(
+            card(first, status: Ticket_Status.STATUS_IN_PROGRESS),
+            comments: [
+              for (var i = 1; i <= 50; i++)
+                comment(
+                  Uint8List.fromList(List.filled(12, i)),
+                  'Ответ $i${i % 4 == 0 ? ' — длинный текст, который занимает несколько строк и делает высоту пузыря заметно больше остальных' : ''}',
+                  byAdmin: i.isOdd,
+                  seconds: 1500 + i * 60,
+                ),
+            ],
+          );
+          cubit = TicketCubit(
+            id: TicketsRepository.idHex(first),
+            api: api,
+            repositories: repositories,
+            logger: getIt.get<Logger>(),
+            utils: utils,
+          );
+          await cubit.initialization();
+        });
+        await pumpCard(tester, size: const Size(800, 1400));
+
+        final position = feedPosition(tester);
+        final range = position.maxScrollExtent;
+        final viewport = position.viewportDimension;
+        expect(range, greaterThan(0), reason: 'переписка длиннее ленты');
+        expect(position.pixels, position.minScrollExtent, reason: 'открывается в конце');
+
+        // Едем к началу: высота переписки известна точно, а не оценивается по
+        // уже построенным сообщениям — иначе диапазон меняется на каждом шаге, и
+        // от него дёргается индикатор прокрутки (приёмка 2026-12-05).
+        for (var offset = 0.0; offset < range; offset += 120) {
+          position.jumpTo(offset);
+          await tester.pump();
+          expect(position.maxScrollExtent, range, reason: 'смещение $offset');
+          expect(position.viewportDimension, viewport, reason: 'смещение $offset');
+        }
+
+        // Начало ленты — шапка обращения над перепиской.
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pump();
+        expect(position.maxScrollExtent, range);
+        expect(tester.getBottomLeft(header()).dy, lessThanOrEqualTo(tester.getTopLeft(bubbles(tester).first).dy));
+      });
+
+      testWidgets('$platform: короткая переписка — сверху, свободное место под ней', (tester) async {
+        // Кэш (настоящая БД) — вне fake async зоны виджет-теста.
+        await tester.runAsync(() => open(Ticket_Status.STATUS_IN_PROGRESS));
+        await pumpCard(tester);
+
+        // Шапка — у верхнего края ленты (плюс поле ленты), а не прилипла к вводу,
+        // как сообщение чата: лента снизу вверх, и без минимальной высоты
+        // содержимого короткая переписка оказалась бы внизу.
+        final top = tester.getTopLeft(find.ancestor(of: find.byType(TicketBubble).first, matching: find.byType(Scrollable)).first).dy;
+        expect(tester.getTopLeft(header()).dy, closeTo(top + (material ? 10 : 8), 0.5));
+        expect(feedPosition(tester).maxScrollExtent, 0);
       });
 
       testWidgets('$platform: выполненное — без ввода, «Новое обращение»', (tester) async {

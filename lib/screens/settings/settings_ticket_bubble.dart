@@ -255,6 +255,54 @@ List<Widget> ticketConversation(BuildContext context, List<TicketMessage> messag
   return items;
 }
 
+/// Лента переписки — как лента чата: снизу вверх, свежий комментарий — у
+/// смещения 0. Длинная открывается в конце без программной прокрутки и не
+/// сдвигается ни подгрузкой миниатюр, ни клавиатурой и ростом поля ввода;
+/// короткая — сверху, как карточка: свободное место остаётся под перепиской.
+/// Высота области ленты должна быть ограничена (`Expanded`).
+///
+/// Не `ListView(shrinkWrap: true)`: такой вьюпорт ленивый и меряет высоту
+/// содержимого по оценке, при прокрутке она меняется скачками на сотни
+/// пикселей — от неё зависит индикатор прокрутки, и он дёргался (приёмка
+/// 2026-12-05). Здесь высота точная: строки собираются все сразу (пузыри и так
+/// строились все — передавались списком, а не строителем), каждая — в своём
+/// слое, чтобы прокрутка не перерисовывала переписку.
+class TicketFeed extends StatelessWidget {
+  const TicketFeed({super.key, required this.controller, required this.padding, required this.header, required this.conversation});
+
+  final ScrollController controller;
+
+  /// Поля переписки — внутри прокрутки.
+  final EdgeInsetsGeometry padding;
+
+  /// Шапка обращения — над перепиской.
+  final Widget header;
+
+  /// Переписка сверху вниз, от описания к свежему комментарию, с плашками
+  /// дат и смены статуса — как её собирает [ticketConversation].
+  final List<Widget> conversation;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => SingleChildScrollView(
+      controller: controller,
+      reverse: true,
+      padding: padding,
+      child: ConstrainedBox(
+        // Не ниже самой ленты: короткая переписка стоит сверху, а не прилипает
+        // к вводу, как сообщение чата.
+        constraints: BoxConstraints(minHeight: constraints.maxHeight - padding.vertical),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final row in [header, ...conversation]) RepaintBoundary(child: row),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 /// Сколько плиток в каждом ряду — как альбом в чатах (до 5 вложений).
 List<int> _albumRows(int count) => switch (count) {
   2 => const [2],
