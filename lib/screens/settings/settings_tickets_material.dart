@@ -118,24 +118,38 @@ class TicketCategoryIconMaterial extends StatelessWidget {
   }
 }
 
-/// Счётчик комментариев в списке обращений — круглый бейдж как непрочитанные
-/// в списках чатов (приёмка 2026-12-04).
+/// Счётчик комментариев в списке обращений — круглый бейдж, 22×22, как
+/// непрочитанные в списках чатов (приёмка 2026-12-04).
+///
+/// Без `alignment`: в `trailing` у `ListTile` место по вертикали отдано
+/// целиком, и контейнер с `alignment` растягивался на высоту строки вместо
+/// круга. Минимальные размеры контейнера передаются тексту, поэтому он
+/// центрируется сам (`textAlign`), а бейдж растёт только с масштабом шрифта.
 class TicketCommentsBadgeMaterial extends StatelessWidget {
   const TicketCommentsBadgeMaterial({super.key, required this.count});
 
   final int count;
 
+  static const double _side = 22;
+  // Строка текста: 18 + поля 2 × 2 = 22 — круг для одной цифры.
+  static const double _line = 18;
+
   @override
   Widget build(BuildContext context) {
-    final primary = Theme.of(context).colorScheme.primary;
+    final scheme = Theme.of(context).colorScheme;
     return Container(
-      constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(color: primary, borderRadius: BorderRadius.circular(10)),
+      constraints: const BoxConstraints(minWidth: _side, minHeight: _side),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: (_side - _line) / 2),
+      decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(_side / 2)),
       child: Text(
         ChatTileContent.badge(count),
-        style: const TextStyle(fontSize: 14, color: Colors.white, fontWeight: FontWeight.w500),
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: AppFontSizes.badge,
+          height: _line / AppFontSizes.badge,
+          color: scheme.onPrimary,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }

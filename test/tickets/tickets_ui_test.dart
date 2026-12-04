@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:cupertino_ui/cupertino_ui.dart' as c;
@@ -183,6 +184,42 @@ void main() {
         expect(find.text(t.screenTickets.statusNew), findsOneWidget);
         expect(find.text(t.screenTickets.stale), findsOneWidget, reason: 'обновить не удалось — заметка над кэшем');
         expect(api.unaryCalls.single.type, MessageType.TICKETS);
+      });
+
+      testWidgets('$platform: счётчик комментариев — круглый бейдж одной высоты для одной и двух цифр', (tester) async {
+        api.enqueueUnaryResult(MessageType.TICKETS, offline);
+        await tester.runAsync(() async {
+          await repositories.tickets.upsertItems([
+            item(first, subject: 'Один ответ', commentsCount: 1),
+            item(adminComment, subject: 'Двенадцать ответов', commentsCount: 12),
+          ]);
+          cubit = TicketsCubit();
+          await cubit.initialization();
+        });
+
+        await pump(
+          tester,
+          BlocProvider.value(value: cubit, child: material ? const SettingsTicketsMaterial() : const SettingsTicketsCupertino()),
+          material: material,
+        );
+
+        final badge = material ? TicketCommentsBadgeMaterial : TicketCommentsBadgeCupertino;
+        Size sizeOf(String count) => tester.getSize(
+          find.ancestor(
+            of: find.descendant(of: find.byType(badge), matching: find.text(count)),
+            matching: find.byType(badge),
+          ),
+        );
+        double textWidth(String count) => tester.getSize(find.descendant(of: find.byType(badge), matching: find.text(count))).width;
+
+        // Круг не ниже стороны бейджа и не шире текста с полями; в `trailing`
+        // строки место по вертикали отдано целиком — бейдж не должен растягиваться.
+        final side = material ? 22.0 : 20.0;
+        for (final count in ['1', '12']) {
+          final size = sizeOf(count);
+          expect(size.height, side, reason: 'высота бейджа «$count»');
+          expect(size.width, max<double>(side, textWidth(count) + 12), reason: 'ширина бейджа «$count»');
+        }
       });
 
       testWidgets('$platform: пусто и сервер не ответил — «Повторить» и «Новое обращение»; повтор загружает список', (tester) async {
