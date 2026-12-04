@@ -422,10 +422,10 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
           children: [
             if (_draft.isNotEmpty)
               SizedBox(
-                height: 84,
+                height: TicketFileChipCupertino.size + 16,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(14, 10, 20, 0),
+                  padding: const EdgeInsets.fromLTRB(14, 10, 20, 6),
                   itemCount: _draft.length,
                   separatorBuilder: (context, index) => const SizedBox(width: 10),
                   itemBuilder: (context, index) => TicketFileChipCupertino(

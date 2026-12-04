@@ -135,10 +135,6 @@ Future<void> openTicketFile(
   }
 }
 
-/// Значок по типу файла: картинка или документ.
-FaIconData imageOrFileIcon(String contentType) =>
-    contentType.startsWith('image/') ? FontAwesomeIcons.solidImage : FontAwesomeIcons.solidFile;
-
 /// Значок по типу файла — един для всех показов вложения (миниатюра-заглушка,
 /// строка файла, черновик). Имени у загруженных файлов нет (хеши), поэтому тип
 /// виден по значку: архив, таблица, документ, видео, аудио. Тип — с расширения

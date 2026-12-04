@@ -250,9 +250,9 @@ class _SettingsTicketCreateCupertinoState extends State<SettingsTicketCreateCupe
                     children: [
                       if (state.files.isNotEmpty)
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+                          padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
                           child: SizedBox(
-                            height: 84,
+                            height: TicketFileChipCupertino.size + 16,
                             child: ListView.separated(
                               scrollDirection: Axis.horizontal,
                               itemCount: state.files.length,

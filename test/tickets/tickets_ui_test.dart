@@ -10,6 +10,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grpc/grpc.dart' show StatusCode;
+import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart' as m;
 import 'package:messenger/api.dart';
@@ -307,6 +308,21 @@ void main() {
 
         expect(find.text(t.screenTickets.error.subject(count: 100)), findsOneWidget);
         expect(api.unaryCalls, isEmpty);
+      });
+
+      testWidgets('$platform: черновик вложения — миниатюра без имени файла', (tester) async {
+        final file = File('${dir.path}/64b8e4711cbd30e840.jpg');
+        await tester.runAsync(() async => file.writeAsBytes(await testPng(60, 80)));
+        await tester.runAsync(() => cubit.addFiles([XFile(file.path)]));
+        await pump(
+          tester,
+          BlocProvider.value(value: cubit, child: material ? const SettingsTicketCreateMaterial() : const SettingsTicketCreateCupertino()),
+          material: material,
+        );
+
+        expect(find.byType(material ? TicketFileChipMaterial : TicketFileChipCupertino), findsOneWidget);
+        // Имя выбранного из галереи файла — хеш, его не показывают (приёмка 2026-12-04).
+        expect(find.text('64b8e4711cbd30e840.jpg'), findsNothing);
       });
 
       testWidgets('$platform: пока отправляется — форма заблокирована (уходит снимок на момент отправки)', (tester) async {

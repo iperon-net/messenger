@@ -273,9 +273,14 @@ Widget ticketEmptyStateCupertino(BuildContext context, {required bool failed, re
   );
 }
 
-/// Выбранный файл: превью для картинки, иначе значок типа; снять — крестиком.
+/// Выбранный файл: квадрат с превью картинки или значком типа файла, без
+/// имени (у выбранных из галереи это хеши, приёмка 2026-12-04); снять —
+/// крестиком.
 class TicketFileChipCupertino extends StatelessWidget {
   const TicketFileChipCupertino({required this.file, required this.onRemove, super.key});
+
+  /// Сторона миниатюры.
+  static const double size = 72;
 
   final TicketFile file;
   final VoidCallback? onRemove;
@@ -283,56 +288,49 @@ class TicketFileChipCupertino extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final image = file.contentType.startsWith('image/');
+    final secondary = CupertinoColors.secondaryLabel.resolveFrom(context);
+
     return SizedBox(
-      width: 64,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      width: size,
+      height: size,
+      child: Stack(
+        clipBehavior: Clip.none,
         children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              width: size,
+              height: size,
+              color: CupertinoColors.systemFill.resolveFrom(context),
+              child: image
+                  ? Image.file(
+                      file.file,
+                      fit: BoxFit.cover,
+                      cacheWidth: (size * 3).round(),
+                      errorBuilder: (_, error, stackTrace) =>
+                          Center(child: FaIcon(ticketFileIcon(file.contentType, file.name), size: 26, color: secondary)),
+                    )
+                  : Center(child: FaIcon(ticketFileIcon(file.contentType, file.name), size: 26, color: secondary)),
+            ),
+          ),
+          if (onRemove != null)
+            Positioned(
+              top: -6,
+              right: -6,
+              child: GestureDetector(
+                onTap: onRemove,
                 child: Container(
-                  width: 56,
-                  height: 56,
-                  color: CupertinoColors.systemFill.resolveFrom(context),
-                  child: image ? Image.file(file.file, fit: BoxFit.cover, errorBuilder: (_, _, _) => _icon(context)) : _icon(context),
+                  width: 20,
+                  height: 20,
+                  decoration: BoxDecoration(color: secondary, shape: BoxShape.circle),
+                  child: Center(child: FaIcon(FontAwesomeIcons.xmark, size: 10, color: ThemesCupertino.groupedCard.resolveFrom(context))),
                 ),
               ),
-              if (onRemove != null)
-                Positioned(
-                  top: -6,
-                  right: -6,
-                  child: GestureDetector(
-                    onTap: onRemove,
-                    child: Container(
-                      width: 20,
-                      height: 20,
-                      decoration: BoxDecoration(color: CupertinoColors.secondaryLabel.resolveFrom(context), shape: BoxShape.circle),
-                      child: Center(
-                        child: FaIcon(FontAwesomeIcons.xmark, size: 10, color: ThemesCupertino.groupedCard.resolveFrom(context)),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            file.name,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: AppFontSizes.badge, color: CupertinoColors.secondaryLabel.resolveFrom(context)),
-          ),
+            ),
         ],
       ),
     );
   }
-
-  Widget _icon(BuildContext context) =>
-      Center(child: FaIcon(imageOrFileIcon(file.contentType), size: 22, color: CupertinoColors.secondaryLabel.resolveFrom(context)));
 }
 
 /// Заметка над кэшированным списком: обновить не удалось, показаны

@@ -258,9 +258,14 @@ Widget ticketEmptyStateMaterial(BuildContext context, {required bool failed, req
   );
 }
 
-/// Выбранный файл: превью для картинки, иначе значок типа; снять — крестиком.
+/// Выбранный файл: квадрат с превью картинки или значком типа файла, без
+/// имени (у выбранных из галереи это хеши, приёмка 2026-12-04); снять —
+/// крестиком.
 class TicketFileChipMaterial extends StatelessWidget {
   const TicketFileChipMaterial({required this.file, required this.onRemove, super.key});
+
+  /// Сторона миниатюры.
+  static const double size = 72;
 
   final TicketFile file;
   final VoidCallback? onRemove;
@@ -270,57 +275,48 @@ class TicketFileChipMaterial extends StatelessWidget {
     final image = file.contentType.startsWith('image/');
     final scheme = Theme.of(context).colorScheme;
     final muted = scheme.onSurfaceVariant;
+
     return SizedBox(
-      width: 72,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      width: size,
+      height: size,
+      child: Stack(
+        clipBehavior: Clip.none,
         children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: Container(
-                  width: 56,
-                  height: 56,
-                  color: scheme.surfaceContainerHighest,
-                  child: image
-                      ? Image.file(
-                          file.file,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, error, stackTrace) => Center(child: FaIcon(imageOrFileIcon(file.contentType), color: muted)),
-                        )
-                      : Center(child: FaIcon(imageOrFileIcon(file.contentType), color: muted)),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              width: size,
+              height: size,
+              color: scheme.surfaceContainerHighest,
+              child: image
+                  ? Image.file(
+                      file.file,
+                      fit: BoxFit.cover,
+                      cacheWidth: (size * 3).round(),
+                      errorBuilder: (_, error, stackTrace) =>
+                          Center(child: FaIcon(ticketFileIcon(file.contentType, file.name), size: 26, color: muted)),
+                    )
+                  : Center(child: FaIcon(ticketFileIcon(file.contentType, file.name), size: 26, color: muted)),
+            ),
+          ),
+          if (onRemove != null)
+            Positioned(
+              top: -6,
+              right: -10,
+              child: IconButton(
+                tooltip: context.t.screenTickets.create.removeAttachment,
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(width: 22, height: 22),
+                onPressed: onRemove,
+                icon: Container(
+                  width: 20,
+                  height: 20,
+                  decoration: BoxDecoration(color: scheme.outline, shape: BoxShape.circle),
+                  child: Center(child: FaIcon(FontAwesomeIcons.xmark, size: 10, color: scheme.surface)),
                 ),
               ),
-              if (onRemove != null)
-                Positioned(
-                  top: -6,
-                  right: -10,
-                  child: IconButton(
-                    tooltip: context.t.screenTickets.create.removeAttachment,
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints.tightFor(width: 22, height: 22),
-                    onPressed: onRemove,
-                    icon: Container(
-                      width: 20,
-                      height: 20,
-                      decoration: BoxDecoration(color: scheme.outline, shape: BoxShape.circle),
-                      child: Center(child: FaIcon(FontAwesomeIcons.xmark, size: 10, color: scheme.surface)),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            file.name,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: AppFontSizes.badge, color: muted),
-          ),
+            ),
         ],
       ),
     );

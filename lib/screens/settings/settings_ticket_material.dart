@@ -379,10 +379,10 @@ class _SettingsTicketMaterialState extends State<SettingsTicketMaterial> {
           children: [
             if (_draft.isNotEmpty)
               SizedBox(
-                height: 92,
+                height: TicketFileChipMaterial.size + 16,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(16, 10, 22, 0),
+                  padding: const EdgeInsets.fromLTRB(16, 10, 22, 6),
                   itemCount: _draft.length,
                   separatorBuilder: (context, index) => const SizedBox(width: 10),
                   itemBuilder: (context, index) => TicketFileChipMaterial(
