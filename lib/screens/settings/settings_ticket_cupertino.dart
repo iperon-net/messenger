@@ -421,106 +421,122 @@ class _SettingsTicketCupertinoState extends State<SettingsTicketCupertino> {
   );
 
   /// Ввод комментария: вложение (скрепка), поле, отправка; над полем —
-  /// черновики вложений и ход отправки.
+  /// черновики вложений и ход отправки. Панель — как ввод чата (`_ComposeBar`):
+  /// непрозрачная, с разделителем сверху, на обоях она отделяет ввод от ленты.
   Widget _composer(BuildContext context, TicketState state) {
     final t = context.t.screenTickets.card;
     final action = ThemesCupertino.actionColor(context);
     final secondary = CupertinoColors.secondaryLabel.resolveFrom(context);
-    // Без своей подложки — как ввод чата: прямо на обоях.
-    return SafeArea(
-      top: false,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (_draft.isNotEmpty)
-            SizedBox(
-              height: TicketFileChipCupertino.size + 16,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(14, 10, 20, 6),
-                itemCount: _draft.length,
-                separatorBuilder: (context, index) => const SizedBox(width: 10),
-                itemBuilder: (context, index) => TicketFileChipCupertino(
-                  file: _draft[index],
-                  onRemove: state.sending
-                      ? null
-                      : () => setState(() {
-                          _draft.removeAt(index);
-                        }),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: ThemesCupertino.appBackground.resolveFrom(context),
+        border: Border(top: BorderSide(color: CupertinoColors.separator.resolveFrom(context), width: 0.5)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_draft.isNotEmpty)
+              SizedBox(
+                height: TicketFileChipCupertino.size + 16,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(14, 10, 20, 6),
+                  itemCount: _draft.length,
+                  separatorBuilder: (context, index) => const SizedBox(width: 10),
+                  itemBuilder: (context, index) => TicketFileChipCupertino(
+                    file: _draft[index],
+                    onRemove: state.sending
+                        ? null
+                        : () => setState(() {
+                            _draft.removeAt(index);
+                          }),
+                  ),
                 ),
               ),
-            ),
-          if (state.sending) _sendProgress(context, state.progress),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(6, 6, 8, 6),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                CupertinoButton(
-                  padding: EdgeInsets.zero,
-                  minimumSize: const Size(36, 36),
-                  onPressed: state.sending || _draft.length >= ticketMaxAttachments ? null : _pick,
-                  child: Semantics(
-                    label: context.t.screenTickets.create.addAttachment,
-                    button: true,
-                    child: FaIcon(FontAwesomeIcons.paperclip, size: 22, color: secondary),
-                  ),
-                ),
-                Expanded(
-                  child: CupertinoTextField(
-                    controller: _input,
-                    enabled: !state.sending,
-                    minLines: 1,
-                    maxLines: 5,
-                    textCapitalization: TextCapitalization.sentences,
-                    placeholder: t.inputPlaceholder,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: CupertinoColors.tertiarySystemFill.resolveFrom(context),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                if (state.sending)
-                  const Padding(padding: EdgeInsets.all(10), child: CupertinoActivityIndicator())
-                else
+            if (state.sending) _sendProgress(context, state.progress),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 6, 8, 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
                   CupertinoButton(
                     padding: EdgeInsets.zero,
                     minimumSize: const Size(36, 36),
-                    onPressed: _send,
+                    onPressed: state.sending || _draft.length >= ticketMaxAttachments ? null : _pick,
                     child: Semantics(
-                      label: t.send,
+                      label: context.t.screenTickets.create.addAttachment,
                       button: true,
-                      child: Icon(CupertinoIcons.arrow_up_circle_fill, size: 32, color: action),
+                      child: FaIcon(FontAwesomeIcons.paperclip, size: 22, color: secondary),
                     ),
                   ),
-              ],
+                  Expanded(
+                    child: CupertinoTextField(
+                      controller: _input,
+                      enabled: !state.sending,
+                      minLines: 1,
+                      maxLines: 5,
+                      textCapitalization: TextCapitalization.sentences,
+                      placeholder: t.inputPlaceholder,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: CupertinoColors.tertiarySystemFill.resolveFrom(context),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  if (state.sending)
+                    const Padding(padding: EdgeInsets.all(10), child: CupertinoActivityIndicator())
+                  else
+                    CupertinoButton(
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(36, 36),
+                      onPressed: _send,
+                      child: Semantics(
+                        label: t.send,
+                        button: true,
+                        child: Icon(CupertinoIcons.arrow_up_circle_fill, size: 32, color: action),
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  /// Закрытое или выполненное: вместо ввода — пояснение и «Новое обращение».
+  /// Закрытое или выполненное: вместо ввода — пояснение и «Новое обращение»;
+  /// панель — как ввод чата.
   Widget _finished(BuildContext context) {
     final t = context.t.screenTickets;
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 10,
-          children: [
-            Text(
-              t.card.finishedNote,
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: AppFontSizes.caption, color: CupertinoColors.secondaryLabel.resolveFrom(context)),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: ThemesCupertino.appBackground.resolveFrom(context),
+        border: Border(top: BorderSide(color: CupertinoColors.separator.resolveFrom(context), width: 0.5)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          width: double.infinity,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 10,
+              children: [
+                Text(
+                  t.card.finishedNote,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: AppFontSizes.caption, color: CupertinoColors.secondaryLabel.resolveFrom(context)),
+                ),
+                CupertinoButton.filled(onPressed: () => context.push('/settings/tickets/create'), child: Text(t.newTicket)),
+              ],
             ),
-            CupertinoButton.filled(onPressed: () => context.push('/settings/tickets/create'), child: Text(t.newTicket)),
-          ],
+          ),
         ),
       ),
     );
