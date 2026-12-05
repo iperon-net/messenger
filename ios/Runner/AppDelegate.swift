@@ -143,6 +143,12 @@ import flutter_callkit_incoming
         case "clearNowPlaying":
           MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
           result(nil)
+        // Снимок AVAudioSession для диагностики звука звонка (только чтение):
+        // категория/режим/опции, частота, входы и выходы маршрута, громкости. По
+        // логу видно, ушла ли сессия в не тот режим и куда реально идёт звук.
+        // См. lib/call_audio_diagnostics.dart.
+        case "sessionState":
+          result(AudioSessionSnapshot.current())
         default:
           result(FlutterMethodNotImplemented)
         }
@@ -506,6 +512,51 @@ final class CallProximity: NSObject {
   private func update() {
     let onReceiver = AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .builtInReceiver }
     UIDevice.current.isProximityMonitoringEnabled = wanted && onReceiver
+  }
+}
+
+/// Снимок `AVAudioSession` для диагностики звука звонка (метод `sessionState`
+/// канала net.iperon.messenger/call_audio): категория, режим, опции, частота,
+/// входы/выходы текущего маршрута, усиление и громкость. Только чтение. См.
+/// lib/call_audio_diagnostics.dart.
+enum AudioSessionSnapshot {
+  static func current() -> [String: Any] {
+    let session = AVAudioSession.sharedInstance()
+    let route = session.currentRoute
+    return [
+      "category": session.category.rawValue,
+      "mode": session.mode.rawValue,
+      "options": optionNames(session.categoryOptions),
+      "sampleRate": session.sampleRate,
+      "ioBufferMs": session.ioBufferDuration * 1000,
+      "inputChannels": session.inputNumberOfChannels,
+      "outputChannels": session.outputNumberOfChannels,
+      "inputAvailable": session.isInputAvailable,
+      "inputGain": session.inputGain,
+      "otherAudioPlaying": session.isOtherAudioPlaying,
+      "outputVolume": session.outputVolume,
+      "inputs": route.inputs.map { "\($0.portType.rawValue):\($0.portName)" },
+      "outputs": route.outputs.map { "\($0.portType.rawValue):\($0.portName)" },
+    ]
+  }
+
+  /// Имена установленных опций категории (сырой OptionSet в логе нечитаем).
+  private static let knownOptions: [(option: AVAudioSession.CategoryOptions, name: String)] = [
+    (.mixWithOthers, "mixWithOthers"),
+    (.duckOthers, "duckOthers"),
+    (.interruptSpokenAudioAndMixWithOthers, "interruptSpokenAudio"),
+    (.allowBluetoothHFP, "allowBluetoothHFP"),
+    (.defaultToSpeaker, "defaultToSpeaker"),
+    (.allowBluetoothA2DP, "allowBluetoothA2DP"),
+    (.allowAirPlay, "allowAirPlay"),
+  ]
+
+  private static func optionNames(_ options: AVAudioSession.CategoryOptions) -> [String] {
+    var names = knownOptions.filter { options.contains($0.option) }.map(\.name)
+    let known = knownOptions.map(\.option).reduce(AVAudioSession.CategoryOptions()) { $0.union($1) }
+    let rest = options.subtracting(known).rawValue
+    if rest != 0 { names.append("other:\(rest)") }
+    return names
   }
 }
 

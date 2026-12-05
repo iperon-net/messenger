@@ -21,6 +21,7 @@ import 'package:grpc/grpc.dart' show StatusCode;
 import 'package:livekit_client/livekit_client.dart';
 
 import 'api.dart';
+import 'call_audio_diagnostics.dart';
 import 'call_pip_ios.dart';
 import 'call_proximity.dart';
 import 'auth.dart';
@@ -422,6 +423,10 @@ class Calls {
   /// Трафик звонка для «Использования трафика» — живёт вместе с [_room].
   CallTraffic? _traffic;
 
+  /// Диагностика звука звонка (статистика аудио, аудиосессия) — живёт вместе с
+  /// [_room].
+  CallAudioDiagnostics? _audioDiag;
+
   // Сквозное шифрование (E2EE) звонка. Медиа-кадры шифрует FrameCryptor LiveKit
   // симметричным ключом комнаты, которого SFU не знает. Ключ — ECDH эфемерных пар
   // X25519 + HKDF ([CallKeys]). Обмен публичными ключами — через сервер, но без
@@ -447,6 +452,9 @@ class Calls {
   // Публичный ключ собеседника (base64 из атрибута), из которого выведен текущий
   // ключ комнаты — чтобы не выводить его повторно на тот же ключ.
   String? _e2eePeerKey;
+  // Последнее состояние шифратора по дорожке (`rx:<sid>` / `tx:<sid>`) — для
+  // диагностики пишем в лог только изменения. Чистится в [_teardown].
+  final _e2eeStates = <String, E2EEState>{};
 
   // Активные видеодорожки для рендера (аудио LiveKit проигрывает сам). Живут
   // здесь, а не в снимке (VideoTrack не immutable); UI читает их геттерами и
@@ -1142,6 +1150,7 @@ class Calls {
         logger.handle(error, stackTrace);
       }
     }
+    _audioDiagEvent(muted ? 'mic-off' : 'mic-on');
   }
 
   /// Включает/выключает камеру (для видеозвонка).
@@ -1218,6 +1227,7 @@ class Calls {
       logger.handle(error, stackTrace);
     }
     _emit(_snapshot.copyWith(speakerOn: on));
+    _audioDiagEvent(on ? 'speaker-on' : 'speaker-off');
   }
 
   /// Переиздаёт предпочтение динамика, если у пользователя выбрана громкая связь.
@@ -1269,7 +1279,11 @@ class Calls {
   /// поверх этого ещё и пересоздаёт видеорендереры (нативная поверхность после
   /// фона теряется). No-op вне активного видеозвонка.
   Future<void> resumeVideoAfterBackground() async {
-    if (!_hasActiveCall || !_snapshot.video) return;
+    if (!_hasActiveCall) return;
+    // Диагностика звука: после возврата из фона аудиосессия и маршрут могли
+    // измениться (и на аудиозвонке тоже).
+    _audioDiagEvent('resumed');
+    if (!_snapshot.video) return;
     final restore = _videoPausedByBackground && !_snapshot.cameraOff;
     _videoPausedByBackground = false;
     final participant = _room?.localParticipant;
@@ -1567,6 +1581,8 @@ class Calls {
       _room = room;
       _traffic?.stop();
       _traffic = CallTraffic(room)..start();
+      _audioDiag?.stop();
+      _audioDiag = CallAudioDiagnostics(room)..start();
       _diag2('Room CREATED seq=$seq attempt=$attempt room#=${identityHashCode(room)} url=${response.url}');
       _roomListener = room.createListener();
       _wireRoomEvents(_roomListener!);
@@ -1600,6 +1616,8 @@ class Calls {
         _room = null;
         _traffic?.stop();
         _traffic = null;
+        _audioDiag?.stop();
+        _audioDiag = null;
         _remoteVideoTrack = null;
         // iOS PiP: отцепляем нативный рендерер от дорожки умирающей комнаты до её
         // разбора (см. [CallPipIos]).
@@ -1661,6 +1679,8 @@ class Calls {
     } catch (error, stackTrace) {
       logger.handle(error, stackTrace);
     }
+    // Диагностика звука: сессия и маршрут после начальной настройки звонка.
+    unawaited(CallAudioDiagnostics.logSession('connected'));
 
     // Собеседник мог войти в комнату раньше нас (мы принимаем звонок) — тогда
     // события ParticipantConnected/TrackSubscribed уже прошли; переводим в
@@ -1737,6 +1757,8 @@ class Calls {
         // Сессия активна (запись разрешена) — можно выставить режим мьюта.
         await _applyMicMuteMode();
       }
+      // Диагностика звука: какая сессия получилась до подключения комнаты.
+      unawaited(CallAudioDiagnostics.logSession('configured'));
     } catch (error, stackTrace) {
       logger.handle(error, stackTrace);
     }
@@ -1820,9 +1842,27 @@ class Calls {
       // Движок поднят и сессия активирована CallKit (запись разрешена) — теперь
       // безопасно выставить режим мьюта `inputMixer` (см. [_applyMicMuteMode]).
       if (active) await _applyMicMuteMode();
+      // Диагностика звука: сессия, активированная CallKit, и что идёт после.
+      _audioDiagEvent(active ? 'callkit-on' : 'callkit-off');
     } catch (error, stackTrace) {
       logger.handle(error, stackTrace);
     }
+  }
+
+  /// Диагностика звука (см. [CallAudioDiagnostics]): снимок аудиосессии по
+  /// событию звонка и выборка RTP-статистики через 3 секунды — сразу после
+  /// события приросты ещё нулевые. Комнаты нет (событие до подключения) — только
+  /// снимок.
+  void _audioDiagEvent(String reason) {
+    unawaited(CallAudioDiagnostics.logSession(reason));
+    final diag = _audioDiag;
+    if (diag == null) return;
+    unawaited(
+      Future<void>.delayed(const Duration(seconds: 3), () async {
+        // Звонок завершился или комната пересоздана за эти 3 секунды.
+        if (identical(diag, _audioDiag)) await diag.sampleNow();
+      }),
+    );
   }
 
   Future<void> _publishLocalMedia({required bool video}) async {
@@ -1946,7 +1986,9 @@ class Calls {
       final sas = await crypto.callKeys.deriveSas(roomKey);
       _e2eePeerKey = encoded;
       _dbg('e2ee on');
-      logger.info('call: e2ee key established');
+      // SAS — публичная строка сверки (те же эмодзи, что на экране звонка): по
+      // двум логам устройств видно, вывели ли стороны один и тот же ключ.
+      logger.info('call: e2ee key established sas=${sas.join()}');
       if (_hasActiveCall) _emit(_snapshot.copyWith(encryption: CallEncryption.encrypted, sas: sas));
     } catch (error, stackTrace) {
       logger.handle(error, stackTrace);
@@ -2295,6 +2337,7 @@ class Calls {
     }
     final sas = await crypto.callKeys.deriveSas(roomKey);
     _dbg('e2ee key #$index');
+    logger.info('call: group e2ee key #$index sas=${sas.join()}');
     if (_hasActiveCall) _emit(_snapshot.copyWith(encryption: CallEncryption.encrypted, sas: sas));
   }
 
@@ -2400,6 +2443,9 @@ class Calls {
           // Переиздаём предпочтение динамика (не forced — гарнитура сохраняет
           // приоритет), как это уже делается на [toggleMic].
           unawaited(_reassertSpeakerRoute());
+          // Диагностика звука: снимок сессии после (пере)запуска движка и первые
+          // кадры собеседника в статистике.
+          _audioDiagEvent('remote-audio');
         }
         // Подписались на аудиодорожку собеседника — считываем её начальное
         // mute-состояние. TrackMuted/Unmuted летят только ПОСЛЕ подписки (SDK
@@ -2443,6 +2489,15 @@ class Calls {
       })
       // Групповой звонок: подсветка говорящего (и фокус мини-окна).
       ..on<ActiveSpeakersChangedEvent>((event) => _syncParticipants())
+      // Диагностика E2EE: нативный шифратор шлёт состояние дорожки при изменении.
+      // `rx` в kMissingKey/kDecryptionFailed = «нет звука»: кадры собеседника
+      // отбрасываются до декодера. Одинаковые подряд состояния не дублируем.
+      ..on<TrackE2EEStateEvent>((event) {
+        final key = '${event.participant is LocalParticipant ? 'tx' : 'rx'}:${event.publication.sid}';
+        if (_e2eeStates[key] == event.state) return;
+        _e2eeStates[key] = event.state;
+        logger.info('call: e2ee $key ${event.state.name}');
+      })
       // Новая своя дорожка (включили камеру после смены ключа) — её шифратор
       // LiveKit создаёт с индексом 0; переводим на текущий.
       ..on<LocalTrackPublishedEvent>((event) {
@@ -2817,6 +2872,7 @@ class Calls {
       _callKeyPair = null;
       _e2eeKeyProvider = null;
       _e2eePeerKey = null;
+      _e2eeStates.clear();
       // Звонок завершён — отпускаем удержание стрима (вернётся к foreground-гейту).
       api.setCallActive(false);
 
@@ -2833,6 +2889,8 @@ class Calls {
       // Статистику больше не читаем: дальше разбор peer connection.
       _traffic?.stop();
       _traffic = null;
+      _audioDiag?.stop();
+      _audioDiag = null;
 
       if (room != null) {
         // `disconnect()` — ПЕРВЫМ действием разбора, до диспоза слушателя и всего
