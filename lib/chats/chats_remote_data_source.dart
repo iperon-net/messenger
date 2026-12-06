@@ -1874,6 +1874,17 @@ class ChatsRemoteDataSource implements ChatsDataSource {
         } else {
           await tx.upsertGroupMembers(userID: me, chatID: chat, members: page.members);
         }
+        // Канал: вступления и выходы журналом не рассылаются, и число
+        // подписчиков в кэше иначе остаётся со времени последней перезагрузки
+        // диалогов — берём из ответа (на сервере оно с несброшенной дельтой).
+        // Сведения перечитаны в той же транзакции: с момента запроса могло
+        // прийти chatInfo.
+        if (group.info.type == pb.ChatType.CHAT_TYPE_CHANNEL && page.total > 0) {
+          final fresh = await tx.group(userID: me, chatID: chat);
+          if (fresh != null && fresh.info.membersCount != page.total) {
+            await tx.setGroupInfo(userID: me, info: fresh.info.deepCopy()..membersCount = page.total);
+          }
+        }
       });
       final after = {for (final r in await _store.groupMembers(userID: me, chatID: chat)) _memberKey(r)};
       // Кэш известных изменился — «известные» ([members]) перечитаются.
