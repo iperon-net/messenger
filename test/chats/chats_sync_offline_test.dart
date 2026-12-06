@@ -1138,6 +1138,79 @@ void main() {
     expect(cached?.rank, 'староста');
     expect(cached?.rights.changeInfo, isTrue);
   });
+
+  test('remote: страница подписчиков канала обновляет число в кэше — состав канала журналом не рассылается', () async {
+    final channel = List<int>.filled(12, 6);
+    await store.upsertDialog(
+      userID: me,
+      dialog: pb.Dialog(chatID: channel, type: pb.ChatType.CHAT_TYPE_CHANNEL),
+    );
+    await store.upsertGroup(
+      userID: me,
+      // В кэше — число со времени последней перезагрузки диалогов: с тех пор
+      // подписались ещё двое, а вступления в канал журналом не приходят.
+      dialog: pb.Dialog(
+        chatID: channel,
+        type: pb.ChatType.CHAT_TYPE_CHANNEL,
+        role: pb.ChatRole.CHAT_ROLE_OWNER,
+        chat: pb.ChatInfo(chatID: channel, type: pb.ChatType.CHAT_TYPE_CHANNEL, title: 'Канал', membersCount: 4, ownerUserID: me),
+      ),
+    );
+    utils.network = true;
+    api.enqueueUnaryResponse(
+      MessageType.CHATS,
+      pb.Chats_Response(
+        members: pb.Chats_MembersResult(
+          members: [
+            pb.ChatMember(userID: me, role: pb.ChatRole.CHAT_ROLE_OWNER, joinedAt: Int64(1)),
+            for (var n = 1; n < 6; n++)
+              pb.ChatMember(userID: List<int>.filled(12, n + 2), role: pb.ChatRole.CHAT_ROLE_READER, joinedAt: Int64(n + 1)),
+          ],
+          total: 6,
+        ),
+      ).writeToBuffer(),
+    );
+
+    final page = await ChatsRemoteDataSource.instance.membersPage(idHex(channel));
+
+    expect((page.total, page.members.length), (6, 6));
+    // Шапка «N подписчиков» читает кэш — число в нём с ответа (на сервере оно
+    // с несброшенной дельтой), прочие сведения не тронуты.
+    final cached = await store.group(userID: me, chatID: channel);
+    expect((cached?.info.membersCount, cached?.info.title), (6, 'Канал'));
+  });
+
+  test('remote: страница участников группы число в кэше не перезаписывает — его ведёт журнал', () async {
+    final group = List<int>.filled(12, 12);
+    await store.upsertDialog(
+      userID: me,
+      dialog: pb.Dialog(chatID: group, type: pb.ChatType.CHAT_TYPE_GROUP),
+    );
+    await store.upsertGroup(
+      userID: me,
+      dialog: pb.Dialog(
+        chatID: group,
+        type: pb.ChatType.CHAT_TYPE_GROUP,
+        role: pb.ChatRole.CHAT_ROLE_OWNER,
+        chat: pb.ChatInfo(chatID: group, type: pb.ChatType.CHAT_TYPE_GROUP, title: 'Группа', membersCount: 5, ownerUserID: me),
+      ),
+    );
+    utils.network = true;
+    // Ответ сервер собрал раньше, чем журналом пришло chatMembers о пятом.
+    api.enqueueUnaryResponse(
+      MessageType.CHATS,
+      pb.Chats_Response(
+        members: pb.Chats_MembersResult(
+          members: [pb.ChatMember(userID: me, role: pb.ChatRole.CHAT_ROLE_OWNER, joinedAt: Int64(1))],
+          total: 4,
+        ),
+      ).writeToBuffer(),
+    );
+
+    await ChatsRemoteDataSource.instance.membersPage(idHex(group));
+
+    expect((await store.group(userID: me, chatID: group))?.info.membersCount, 5);
+  });
 }
 
 final class GatedFakeApi extends FakeApi {
@@ -1172,6 +1245,15 @@ final class FakeUtils implements Utils {
   Future<bool> hasNetwork() async => network;
 
   @override
+  String composeDisplayName({
+    String contactName = '',
+    required String firstName,
+    required String lastName,
+    required String phoneNumber,
+    required String username,
+  }) => [firstName, lastName].where((part) => part.isNotEmpty).join(' ');
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -1201,7 +1283,32 @@ final class FakeRepositories implements Repositories {
   @override
   late final SecretChatsRepository secretChats = FakeSecretChats();
 
+  /// Профили и контакты — пустые: имён участников списка
+  /// (ChatsRemoteDataSource.membersPage) тестам не нужно.
+  @override
+  late final Profiles profiles = FakeProfiles();
+
+  @override
+  late final Contacts contacts = FakeContacts();
+
   FakeRepositories(this.db, this.chats);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class FakeProfiles implements Profiles {
+  @override
+  Future<Map<String, models.Profile>> getByUserIDs({required List<List<int>> userIDs, required String Function(List<int>) toHex}) async =>
+      const {};
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class FakeContacts implements Contacts {
+  @override
+  Future<List<ContactCacheEntry>> getAll() async => const [];
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
