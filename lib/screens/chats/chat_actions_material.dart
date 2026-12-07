@@ -96,9 +96,9 @@ Future<bool?> askDeleteChatMaterial(BuildContext context, models.Chat chat) asyn
     context: context,
     builder: (dialogContext) => AlertDialog(
       title: Text(t.deleteChatTitle),
-      content: Text(t.deleteChatMessage(title: ChatTileContent.title(context.t, chat))),
+      content: Text(t.deleteChatMessage(title: ChatTileContent.title(dialogContext.t, chat))),
       actions: [
-        TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.cancel)),
+        TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.cancel)),
         TextButton(
           style: TextButton.styleFrom(foregroundColor: Theme.of(dialogContext).colorScheme.error),
           onPressed: () => Navigator.of(dialogContext).pop(true),
@@ -202,7 +202,7 @@ Future<void> showFolderActionsMaterial(BuildContext context, models.ChatFolder f
       title: Text(t.deleteFolderTitle(title: title)),
       content: Text(t.deleteFolderMessage),
       actions: [
-        TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+        TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
         TextButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.delete)),
       ],
     ),
@@ -231,7 +231,7 @@ Future<void> _secretChatActionsMaterial(BuildContext context, models.Chat chat, 
       title: Text(t.delete),
       content: Text(t.deleteConfirm),
       actions: [
-        TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+        TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
         TextButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.delete)),
       ],
     ),
@@ -249,7 +249,7 @@ Future<void> _repliesActionsMaterial(BuildContext context, ChatsCubit cubit) asy
         children: [
           ListTile(
             leading: const Icon(Icons.mark_chat_read_outlined),
-            title: Text(context.t.screenChats.readAll),
+            title: Text(sheetContext.t.screenChats.readAll),
             onTap: () => Navigator.of(sheetContext).pop(true),
           ),
         ],

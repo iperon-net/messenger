@@ -84,7 +84,7 @@ class _SettingsTicketCreateMaterialState extends State<SettingsTicketCreateMater
               child: Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: Text(
-                  context.t.screenTickets.create.category.toUpperCase(),
+                  sheetContext.t.screenTickets.create.category.toUpperCase(),
                   style: TextStyle(fontSize: AppFontSizes.caption, color: Theme.of(sheetContext).colorScheme.onSurfaceVariant),
                 ),
               ),
@@ -102,7 +102,7 @@ class _SettingsTicketCreateMaterialState extends State<SettingsTicketCreateMater
                     Ticket_Category.CATEGORY_FEATURE,
                     Ticket_Category.CATEGORY_QUESTION,
                   ])
-                    RadioListTile<Ticket_Category>(title: Text(ticketCategoryText(context.t, category)), value: category),
+                    RadioListTile<Ticket_Category>(title: Text(ticketCategoryText(sheetContext.t, category)), value: category),
                 ],
               ),
             ),

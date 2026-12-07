@@ -45,7 +45,7 @@ class SettingsStorageMaterial extends StatelessWidget {
         title: Text(title),
         content: message == null ? null : Text(message),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             style: TextButton.styleFrom(foregroundColor: Theme.of(dialogContext).colorScheme.error),

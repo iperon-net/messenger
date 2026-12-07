@@ -49,7 +49,7 @@ Future<void> _notice(BuildContext context, String text) async {
       context: context,
       builder: (dialogContext) => c.CupertinoAlertDialog(
         content: Text(text),
-        actions: [c.CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.ok))],
+        actions: [c.CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.ok))],
       ),
     );
   } else {

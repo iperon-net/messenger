@@ -34,7 +34,7 @@ Future<DateTime?> showScheduleDateCupertino(BuildContext context, {DateTime? ini
                 const Spacer(),
                 NavBarButtonCupertino(
                   NavBarAction.done,
-                  label: context.t.screenChat.schedule,
+                  label: popupContext.t.screenChat.schedule,
                   onPressed: () => Navigator.of(popupContext).pop(selected),
                 ),
                 const SizedBox(width: 16),
@@ -99,7 +99,7 @@ class ScheduledMessagesCupertino extends StatelessWidget {
           builder: (dialogContext) => CupertinoAlertDialog(
             title: Text(t.deleteScheduledTitle),
             actions: [
-              CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+              CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
               CupertinoDialogAction(
                 isDestructiveAction: true,
                 onPressed: () => Navigator.of(dialogContext).pop(true),

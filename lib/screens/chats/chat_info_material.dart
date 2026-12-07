@@ -212,11 +212,11 @@ class _ChatInfoMaterialState extends State<ChatInfoMaterial> {
         title: Text(confirm.title),
         content: confirm.message == null ? null : Text(confirm.message!),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
           TextButton(
             style: TextButton.styleFrom(foregroundColor: Theme.of(dialogContext).colorScheme.error),
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(chatLeaveLabel(context.t, chat)),
+            child: Text(chatLeaveLabel(dialogContext.t, chat)),
           ),
         ],
       ),
@@ -237,7 +237,7 @@ class _ChatInfoMaterialState extends State<ChatInfoMaterial> {
         title: Text(t.communityDefaultsTitle),
         content: Text(t.communityDefaultsMessage),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
           TextButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.communityDefaultsReset)),
         ],
       ),
@@ -276,7 +276,7 @@ class _ChatInfoMaterialState extends State<ChatInfoMaterial> {
                 child: Text(member.name, style: Theme.of(sheetContext).textTheme.titleMedium),
               ),
               item(HugeIcons.strokeRoundedMessage01, t.sendMessage, 'message'),
-              if (promote) item(HugeIcons.strokeRoundedUserStar01, promoteMemberLabel(context.t, chat, member), 'admin'),
+              if (promote) item(HugeIcons.strokeRoundedUserStar01, promoteMemberLabel(sheetContext.t, chat, member), 'admin'),
               if (manage) ...[
                 item(
                   member.role == models.ChatRole.reader ? HugeIcons.strokeRoundedPencilEdit02 : HugeIcons.strokeRoundedView,
@@ -299,7 +299,7 @@ class _ChatInfoMaterialState extends State<ChatInfoMaterial> {
             title: Text(title),
             content: Text(message),
             actions: [
-              TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+              TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
               TextButton(
                 style: TextButton.styleFrom(foregroundColor: Theme.of(dialogContext).colorScheme.error),
                 onPressed: () => Navigator.of(dialogContext).pop(true),

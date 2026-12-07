@@ -43,7 +43,7 @@ class _SettingsPasskeysCupertino extends State<SettingsPasskeysCupertino> {
       context: context,
       builder: (dialogContext) => CupertinoAlertDialog(
         content: Text(message),
-        actions: [CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.ok))],
+        actions: [CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.ok))],
       ),
     );
   }
@@ -52,14 +52,14 @@ class _SettingsPasskeysCupertino extends State<SettingsPasskeysCupertino> {
     final result = await showCupertinoDialog<bool>(
       context: context,
       builder: (dialogContext) => CupertinoAlertDialog(
-        title: Text(context.t.passkey.deleteConfirmTitle),
-        content: Text(context.t.passkey.deleteConfirmMessage),
+        title: Text(dialogContext.t.passkey.deleteConfirmTitle),
+        content: Text(dialogContext.t.passkey.deleteConfirmMessage),
         actions: [
-          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
           CupertinoDialogAction(
             isDestructiveAction: true,
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(context.t.passkey.delete),
+            child: Text(dialogContext.t.passkey.delete),
           ),
         ],
       ),

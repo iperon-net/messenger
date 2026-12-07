@@ -137,11 +137,11 @@ class _ProfileViewState extends State<_ProfileView> {
         title: Text(confirm.title),
         content: confirm.message == null ? null : Text(confirm.message!),
         actions: [
-          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
           CupertinoDialogAction(
             isDestructiveAction: true,
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(chatLeaveLabel(context.t, chat)),
+            child: Text(chatLeaveLabel(dialogContext.t, chat)),
           ),
         ],
       ),
@@ -164,7 +164,7 @@ class _ProfileViewState extends State<_ProfileView> {
           title: Text(t.blockTitle(name: profile.displayName)),
           content: Text(t.blockMessage),
           actions: [
-            CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+            CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
             CupertinoDialogAction(isDestructiveAction: true, onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.block)),
           ],
         ),

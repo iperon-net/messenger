@@ -61,7 +61,7 @@ class _ChatFolderEditCupertino extends State<ChatFolderEditCupertino> {
         context: context,
         builder: (dialogContext) => CupertinoAlertDialog(
           content: Text(error),
-          actions: [CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.ok))],
+          actions: [CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.ok))],
         ),
       );
       return;
@@ -119,7 +119,7 @@ class _ChatFolderEditCupertino extends State<ChatFolderEditCupertino> {
         title: Text(s.discardTitle),
         content: Text(s.discardMessage),
         actions: [
-          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
           CupertinoDialogAction(isDestructiveAction: true, onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(s.discard)),
         ],
       ),

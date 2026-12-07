@@ -127,7 +127,7 @@ Future<bool> _confirmDestructive(BuildContext context, {required String title, r
             title: Text(title),
             content: Text(message),
             actions: [
-              c.CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+              c.CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
               c.CupertinoDialogAction(
                 isDestructiveAction: true,
                 onPressed: () => Navigator.of(dialogContext).pop(true),
@@ -144,7 +144,7 @@ Future<bool> _confirmDestructive(BuildContext context, {required String title, r
           title: Text(title),
           content: Text(message),
           actions: [
-            m.TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+            m.TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
             m.TextButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(action)),
           ],
         ),
@@ -691,7 +691,7 @@ Future<void> _showNotice(BuildContext context, String text, {String? title}) asy
       builder: (dialogContext) => c.CupertinoAlertDialog(
         title: title == null ? null : Text(title),
         content: Text(text),
-        actions: [c.CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.ok))],
+        actions: [c.CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.ok))],
       ),
     );
   } else {

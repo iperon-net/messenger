@@ -148,9 +148,9 @@ Future<bool?> askDeleteChatCupertino(BuildContext context, models.Chat chat) asy
     context: context,
     builder: (dialogContext) => CupertinoAlertDialog(
       title: Text(t.deleteChatTitle),
-      content: Text(t.deleteChatMessage(title: ChatTileContent.title(context.t, chat))),
+      content: Text(t.deleteChatMessage(title: ChatTileContent.title(dialogContext.t, chat))),
       actions: [
-        CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+        CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
         CupertinoDialogAction(isDestructiveAction: true, onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.delete)),
       ],
     ),
@@ -309,7 +309,7 @@ Future<void> _confirmDeleteFolder(BuildContext context, ChatsCubit cubit, models
       title: Text(t.deleteFolderTitle(title: title)),
       content: Text(t.deleteFolderMessage),
       actions: [
-        CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+        CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
         CupertinoDialogAction(isDestructiveAction: true, onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.delete)),
       ],
     ),
@@ -326,7 +326,7 @@ Future<bool> _confirmSecretDelete(BuildContext context) async {
       title: Text(t.delete),
       content: Text(t.deleteConfirm),
       actions: [
-        CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+        CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
         CupertinoDialogAction(isDestructiveAction: true, onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.delete)),
       ],
     ),

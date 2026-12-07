@@ -306,14 +306,14 @@ class _ContactsCupertinoState extends State<ContactsCupertino> with SearchHideOn
     final confirmed = await showCupertinoDialog<bool>(
       context: context,
       builder: (dialogContext) => CupertinoAlertDialog(
-        title: Text(context.t.screenContacts.removeTitle),
-        content: Text(context.t.screenContacts.removeMessage),
+        title: Text(dialogContext.t.screenContacts.removeTitle),
+        content: Text(dialogContext.t.screenContacts.removeMessage),
         actions: [
-          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
           CupertinoDialogAction(
             isDestructiveAction: true,
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(context.t.screenContacts.remove),
+            child: Text(dialogContext.t.screenContacts.remove),
           ),
         ],
       ),
@@ -355,7 +355,7 @@ class _ContactsCupertinoState extends State<ContactsCupertino> with SearchHideOn
       context: context,
       builder: (dialogContext) => CupertinoAlertDialog(
         content: Text(message),
-        actions: [CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.done))],
+        actions: [CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.done))],
       ),
     );
   }

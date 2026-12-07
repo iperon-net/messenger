@@ -59,13 +59,13 @@ class _SettingsEmojiStatusCupertinoState extends State<SettingsEmojiStatusCupert
         showCupertinoDialog<void>(
           context: context,
           builder: (dialogContext) => CupertinoAlertDialog(
-            title: Text(state.error == 'common.noConnectionMessage' ? context.t.common.noConnectionTitle : t.error),
-            content: Text(context.t[state.error]),
+            title: Text(state.error == 'common.noConnectionMessage' ? dialogContext.t.common.noConnectionTitle : t.error),
+            content: Text(dialogContext.t[state.error]),
             actions: [
               CupertinoDialogAction(
                 isDefaultAction: true,
                 onPressed: () => Navigator.of(dialogContext).pop(),
-                child: Text(context.t.common.close),
+                child: Text(dialogContext.t.common.close),
               ),
             ],
           ),

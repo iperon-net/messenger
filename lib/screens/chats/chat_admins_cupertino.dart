@@ -161,11 +161,11 @@ Future<void> _editOwnRank(BuildContext context, models.ChatMember self) async {
         ],
       ),
       actions: [
-        CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.cancel)),
+        CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.cancel)),
         CupertinoDialogAction(
           isDefaultAction: true,
           onPressed: () => Navigator.of(dialogContext).pop(controller.text),
-          child: Text(context.t.common.save),
+          child: Text(dialogContext.t.common.save),
         ),
       ],
     ),
@@ -302,7 +302,7 @@ class _ChatAdminRightsCupertino extends State<ChatAdminRightsCupertino> {
           title: Text(title),
           content: Text(message),
           actions: [
-            CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+            CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
             CupertinoDialogAction(isDestructiveAction: true, onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(label)),
           ],
         ),
@@ -386,7 +386,7 @@ class _ChatAdminRightsCupertino extends State<ChatAdminRightsCupertino> {
           ],
         ),
         actions: [
-          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.cancel)),
+          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.cancel)),
           CupertinoDialogAction(
             isDestructiveAction: true,
             onPressed: () => Navigator.of(dialogContext).pop(controller.text),
@@ -408,7 +408,7 @@ class _ChatAdminRightsCupertino extends State<ChatAdminRightsCupertino> {
         title: Text(t.cloudPasswordRequiredTitle),
         content: Text(t.cloudPasswordRequiredMessage),
         actions: [
-          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
           CupertinoDialogAction(
             isDefaultAction: true,
             onPressed: () => Navigator.of(dialogContext).pop(true),

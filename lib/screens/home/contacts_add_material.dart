@@ -60,7 +60,7 @@ class _ContactsAddMaterialState extends State<ContactsAddMaterial> {
         title: Text(t.removeTitle),
         content: Text(t.removeMessage),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
           TextButton(
             style: TextButton.styleFrom(foregroundColor: Theme.of(dialogContext).colorScheme.error),
             onPressed: () => Navigator.of(dialogContext).pop(true),

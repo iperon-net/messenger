@@ -361,7 +361,7 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
               : (count == 1 ? t.deleteMessage : t.deleteSelectedMessage),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.cancel)),
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.cancel)),
           TextButton(
             style: TextButton.styleFrom(foregroundColor: Theme.of(dialogContext).colorScheme.error),
             onPressed: () => Navigator.of(dialogContext).pop(!chat.isSelf),
@@ -1070,7 +1070,11 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
                 ListTile(
                   leading: const Icon(Icons.download_outlined),
                   title: Text(
-                    chatMediaSaveLabel(context.t, message, downloadsDir: context.read<CommonCubit>().state.settingsDevice.downloadsDir),
+                    chatMediaSaveLabel(
+                      sheetContext.t,
+                      message,
+                      downloadsDir: sheetContext.read<CommonCubit>().state.settingsDevice.downloadsDir,
+                    ),
                   ),
                   onTap: () => Navigator.of(sheetContext).pop('saveMedia'),
                 ),
@@ -1082,7 +1086,7 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
                 if (AppPlatform.isDesktop && message.kind == models.MessageKind.file && !message.isAlbum)
                   ListTile(
                     leading: const Icon(Icons.folder_open_outlined),
-                    title: Text(chatFileRevealLabel(context.t)),
+                    title: Text(chatFileRevealLabel(sheetContext.t)),
                     onTap: () => Navigator.of(sheetContext).pop('revealFile'),
                   ),
               ],
@@ -1146,7 +1150,7 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
               if (!message.outgoing && !message.service && ReportTarget.fromChat(chat, messages: [message]) != null)
                 ListTile(
                   leading: Icon(Icons.flag_outlined, color: error),
-                  title: Text(context.t.report.title, style: TextStyle(color: error)),
+                  title: Text(sheetContext.t.report.title, style: TextStyle(color: error)),
                   onTap: () => Navigator.of(sheetContext).pop('report'),
                 ),
               ListTile(

@@ -55,7 +55,7 @@ class _ContactsAddCupertinoState extends State<ContactsAddCupertino> {
         title: Text(t.removeTitle),
         content: Text(t.removeMessage),
         actions: [
-          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
           CupertinoDialogAction(isDestructiveAction: true, onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.remove)),
         ],
       ),

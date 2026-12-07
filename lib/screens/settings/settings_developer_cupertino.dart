@@ -80,7 +80,7 @@ class SettingsDeveloperCupertino extends StatelessWidget {
                       builder: (dialogContext) => CupertinoAlertDialog(
                         content: Text(message),
                         actions: [
-                          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.ok)),
+                          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.ok)),
                         ],
                       ),
                     );
@@ -99,7 +99,7 @@ class SettingsDeveloperCupertino extends StatelessWidget {
                       builder: (dialogContext) => CupertinoAlertDialog(
                         content: Text(message),
                         actions: [
-                          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.ok)),
+                          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.ok)),
                         ],
                       ),
                     );
@@ -121,7 +121,7 @@ class SettingsDeveloperCupertino extends StatelessWidget {
                       builder: (dialogContext) => CupertinoAlertDialog(
                         content: Text(message),
                         actions: [
-                          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.ok)),
+                          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.ok)),
                         ],
                       ),
                     );
@@ -145,7 +145,10 @@ class SettingsDeveloperCupertino extends StatelessWidget {
                         builder: (dialogContext) => CupertinoAlertDialog(
                           content: Text(message),
                           actions: [
-                            CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.ok)),
+                            CupertinoDialogAction(
+                              onPressed: () => Navigator.of(dialogContext).pop(),
+                              child: Text(dialogContext.t.common.ok),
+                            ),
                           ],
                         ),
                       );
@@ -226,8 +229,8 @@ class _DeveloperAccountsCupertinoState extends State<_DeveloperAccountsCupertino
       await showCupertinoDialog<void>(
         context: context,
         builder: (dialogContext) => CupertinoAlertDialog(
-          title: Text(context.t.screenDeveloper.accountsCallActive),
-          actions: [CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.ok))],
+          title: Text(dialogContext.t.screenDeveloper.accountsCallActive),
+          actions: [CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.ok))],
         ),
       );
       return;

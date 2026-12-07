@@ -205,11 +205,11 @@ class _ChatInfoCupertinoState extends State<ChatInfoCupertino> {
         title: Text(confirm.title),
         content: confirm.message == null ? null : Text(confirm.message!),
         actions: [
-          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
           CupertinoDialogAction(
             isDestructiveAction: true,
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(chatLeaveLabel(context.t, chat)),
+            child: Text(chatLeaveLabel(dialogContext.t, chat)),
           ),
         ],
       ),
@@ -230,7 +230,7 @@ class _ChatInfoCupertinoState extends State<ChatInfoCupertino> {
         title: Text(t.communityDefaultsTitle),
         content: Text(t.communityDefaultsMessage),
         actions: [
-          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
           CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.communityDefaultsReset)),
         ],
       ),
@@ -273,7 +273,7 @@ class _ChatInfoCupertinoState extends State<ChatInfoCupertino> {
             title: Text(title),
             content: Text(message),
             actions: [
-              CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+              CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
               CupertinoDialogAction(isDestructiveAction: true, onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(label)),
             ],
           ),

@@ -47,7 +47,7 @@ class SettingsStorageCupertino extends StatelessWidget {
         title: Text(t.clearCacheTitle),
         content: Text(t.clearCacheMessage),
         actions: [
-          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
           CupertinoDialogAction(isDestructiveAction: true, onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.clear)),
         ],
       ),

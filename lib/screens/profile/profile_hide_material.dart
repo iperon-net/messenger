@@ -38,8 +38,8 @@ class _ProfileHideMaterial extends State<ProfileHideMaterial> {
           showDialog<void>(
             context: context,
             builder: (dialogContext) => AlertDialog(
-              content: Text(context.t[state.error]),
-              actions: [TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.close))],
+              content: Text(dialogContext.t[state.error]),
+              actions: [TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.close))],
             ),
           );
           return;

@@ -47,7 +47,7 @@ class CallsTabMenu extends StatelessWidget {
         title: Text(t.clearTitle),
         content: Text(t.clearMessage),
         actions: [
-          c.CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+          c.CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
           c.CupertinoDialogAction(isDestructiveAction: true, onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.clear)),
         ],
       ),
@@ -77,7 +77,7 @@ class CallsTabMenu extends StatelessWidget {
         title: Text(t.clearTitle),
         content: Text(t.clearMessage),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
           TextButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.clear)),
         ],
       ),

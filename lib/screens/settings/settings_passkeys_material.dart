@@ -36,11 +36,11 @@ class _SettingsPasskeysMaterial extends State<SettingsPasskeysMaterial> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(context.t.passkey.deleteConfirmTitle),
-        content: Text(context.t.passkey.deleteConfirmMessage),
+        title: Text(dialogContext.t.passkey.deleteConfirmTitle),
+        content: Text(dialogContext.t.passkey.deleteConfirmMessage),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(context.t.passkey.delete)),
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(dialogContext.t.passkey.delete)),
         ],
       ),
     );

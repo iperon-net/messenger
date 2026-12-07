@@ -31,7 +31,7 @@ Future<bool?> askPinScopeMaterial(
     builder: (dialogContext) => AlertDialog(
       title: Text(title),
       actions: [
-        TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.cancel)),
+        TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.cancel)),
         TextButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.unpin)),
       ],
     ),

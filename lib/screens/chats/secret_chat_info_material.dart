@@ -21,7 +21,7 @@ class SecretChatInfoMaterial extends StatelessWidget {
         title: Text(t.delete),
         content: Text(t.deleteConfirm),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
           TextButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.delete)),
         ],
       ),

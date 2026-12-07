@@ -137,8 +137,8 @@ Future<void> _editOwnRank(BuildContext context, models.ChatMember self) async {
         ],
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.cancel)),
-        TextButton(onPressed: () => Navigator.of(dialogContext).pop(controller.text), child: Text(context.t.common.save)),
+        TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.cancel)),
+        TextButton(onPressed: () => Navigator.of(dialogContext).pop(controller.text), child: Text(dialogContext.t.common.save)),
       ],
     ),
   );
@@ -266,7 +266,7 @@ class _ChatAdminRightsMaterial extends State<ChatAdminRightsMaterial> {
           title: Text(title),
           content: Text(message),
           actions: [
-            TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+            TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
             TextButton(
               style: TextButton.styleFrom(foregroundColor: Theme.of(dialogContext).colorScheme.error),
               onPressed: () => Navigator.of(dialogContext).pop(true),
@@ -359,7 +359,7 @@ class _ChatAdminRightsMaterial extends State<ChatAdminRightsMaterial> {
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.cancel)),
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.cancel)),
           TextButton(
             style: TextButton.styleFrom(foregroundColor: Theme.of(dialogContext).colorScheme.error),
             onPressed: () => Navigator.of(dialogContext).pop(controller.text),
@@ -381,7 +381,7 @@ class _ChatAdminRightsMaterial extends State<ChatAdminRightsMaterial> {
         title: Text(t.cloudPasswordRequiredTitle),
         content: Text(t.cloudPasswordRequiredMessage),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
           TextButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.cloudPasswordSetup)),
         ],
       ),

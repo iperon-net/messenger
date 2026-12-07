@@ -27,9 +27,9 @@ class _SettingsAccountDeletionCupertinoState extends State<SettingsAccountDeleti
     await showCupertinoDialog<void>(
       context: context,
       builder: (dialogContext) => CupertinoAlertDialog(
-        title: Text(context.t.common.noConnectionTitle),
-        content: Text(context.t.accountDeletion.requestError),
-        actions: [CupertinoDialogAction(onPressed: () => Navigator.pop(dialogContext), child: Text(context.t.common.close))],
+        title: Text(dialogContext.t.common.noConnectionTitle),
+        content: Text(dialogContext.t.accountDeletion.requestError),
+        actions: [CupertinoDialogAction(onPressed: () => Navigator.pop(dialogContext), child: Text(dialogContext.t.common.close))],
       ),
     );
   }

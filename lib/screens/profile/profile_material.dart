@@ -130,7 +130,7 @@ class _ProfileViewState extends State<_ProfileView> {
           title: Text(t.blockTitle(name: profile.displayName)),
           content: Text(t.blockMessage),
           actions: [
-            TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+            TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
             TextButton(
               style: TextButton.styleFrom(foregroundColor: Theme.of(dialogContext).colorScheme.error),
               onPressed: () => Navigator.of(dialogContext).pop(true),

@@ -373,8 +373,8 @@ class _ToolbarAttachmentsCupertinoState extends State<ToolbarAttachmentsCupertin
     await showCupertinoDialog<void>(
       context: context,
       builder: (dialogContext) => CupertinoAlertDialog(
-        content: Text(context.t.screenMyProfile.galleryExportFailed),
-        actions: [CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.ok))],
+        content: Text(dialogContext.t.screenMyProfile.galleryExportFailed),
+        actions: [CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.ok))],
       ),
     );
   }

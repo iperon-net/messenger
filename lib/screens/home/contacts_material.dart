@@ -288,11 +288,11 @@ class _ContactsMaterialState extends State<ContactsMaterial> with SearchHideOnSc
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(context.t.screenContacts.removeTitle),
-        content: Text(context.t.screenContacts.removeMessage),
+        title: Text(dialogContext.t.screenContacts.removeTitle),
+        content: Text(dialogContext.t.screenContacts.removeMessage),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(context.t.screenContacts.remove)),
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(dialogContext.t.screenContacts.remove)),
         ],
       ),
     );

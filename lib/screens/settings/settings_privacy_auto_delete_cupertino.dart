@@ -52,12 +52,12 @@ class SettingsPrivacyAutoDeleteCupertino extends StatelessWidget {
                                   await showCupertinoDialog<void>(
                                     context: context,
                                     builder: (dialogContext) => CupertinoAlertDialog(
-                                      title: Text(context.t.common.noConnectionTitle),
-                                      content: Text(context.t.common.noConnectionMessage),
+                                      title: Text(dialogContext.t.common.noConnectionTitle),
+                                      content: Text(dialogContext.t.common.noConnectionMessage),
                                       actions: [
                                         CupertinoDialogAction(
                                           onPressed: () => Navigator.pop(dialogContext),
-                                          child: Text(context.t.common.close),
+                                          child: Text(dialogContext.t.common.close),
                                         ),
                                       ],
                                     ),

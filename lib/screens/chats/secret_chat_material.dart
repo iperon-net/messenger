@@ -258,7 +258,7 @@ class _SecretChatMaterialState extends State<SecretChatMaterial> with UnreadBack
         title: Text(t.deleteChatShort),
         content: Text(t.deleteClosedConfirm),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
           TextButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.deleteChatShort)),
         ],
       ),

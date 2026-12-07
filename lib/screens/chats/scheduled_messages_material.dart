@@ -83,7 +83,7 @@ class ScheduledMessagesMaterial extends StatelessWidget {
           builder: (dialogContext) => AlertDialog(
             title: Text(t.deleteScheduledTitle),
             actions: [
-              TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+              TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
               TextButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.delete)),
             ],
           ),

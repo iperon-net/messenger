@@ -97,7 +97,7 @@ mixin _AccountsCupertino<T extends StatefulWidget> on SettingsAccountsState<T> {
     context: context,
     builder: (dialogContext) => CupertinoAlertDialog(
       title: Text(text),
-      actions: [CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.ok))],
+      actions: [CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.ok))],
     ),
   );
 

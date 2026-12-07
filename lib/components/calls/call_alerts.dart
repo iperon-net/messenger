@@ -38,7 +38,7 @@ Future<void> _showCallAlert(BuildContext context, {required String title, requir
       builder: (dialogContext) => CupertinoAlertDialog(
         title: Text(title),
         content: Padding(padding: const EdgeInsets.only(top: 8), child: Text(message)),
-        actions: [CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.done))],
+        actions: [CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.done))],
       ),
     );
   }
@@ -63,7 +63,7 @@ Future<void> _showCallAlert(BuildContext context, {required String title, requir
             const SizedBox(height: 8),
             Text(message, textAlign: TextAlign.center),
             const SizedBox(height: 24),
-            FilledButton(onPressed: () => Navigator.of(sheetContext).pop(), child: Text(context.t.common.done)),
+            FilledButton(onPressed: () => Navigator.of(sheetContext).pop(), child: Text(sheetContext.t.common.done)),
           ],
         ),
       ),

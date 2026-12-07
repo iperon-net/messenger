@@ -83,7 +83,7 @@ class _AuthCupertinoScreen extends State<AuthCupertinoScreen> {
       context: context,
       builder: (dialogContext) => CupertinoAlertDialog(
         content: Text(message),
-        actions: [CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.ok))],
+        actions: [CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.ok))],
       ),
     );
   }

@@ -79,7 +79,7 @@ class _ChatInviteLinkEditMaterial extends State<ChatInviteLinkEditMaterial> {
         title: Text(t.revokeTitle),
         content: Text(t.revokeMessage),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(context.t.common.cancel)),
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.t.common.cancel)),
           TextButton(
             style: TextButton.styleFrom(foregroundColor: Theme.of(dialogContext).colorScheme.error),
             onPressed: () => Navigator.of(dialogContext).pop(true),

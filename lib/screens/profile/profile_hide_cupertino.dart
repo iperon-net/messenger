@@ -38,12 +38,12 @@ class _ProfileHideCupertino extends State<ProfileHideCupertino> {
           showCupertinoDialog<void>(
             context: context,
             builder: (dialogContext) => CupertinoAlertDialog(
-              content: Text(context.t[state.error]),
+              content: Text(dialogContext.t[state.error]),
               actions: [
                 CupertinoDialogAction(
                   isDefaultAction: true,
                   onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: Text(context.t.common.close),
+                  child: Text(dialogContext.t.common.close),
                 ),
               ],
             ),

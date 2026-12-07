@@ -97,7 +97,7 @@ Future<void> showTicketError(BuildContext context, TicketError error, {int flood
       context: context,
       builder: (dialogContext) => CupertinoAlertDialog(
         title: Text(message),
-        actions: [CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.ok))],
+        actions: [CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.ok))],
       ),
     );
   }
