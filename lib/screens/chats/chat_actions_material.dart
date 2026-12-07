@@ -53,9 +53,12 @@ Future<void> showChatActionsMaterial(BuildContext context, models.Chat chat) asy
             sheetContext,
             chat.muted ? Icons.notifications_outlined : Icons.notifications_off_outlined,
             chat.muted ? t.unmute : t.mute,
-            // Выключить — «Заглушить на…» (после закрытия листа).
+            // Выключить — «Заглушить на…» (после закрытия листа). Строки уже
+            // нет (чат убрали с другого устройства) — по её «мёртвому» контексту
+            // следующий лист не открывается (краш), и заглушать нечего.
             () async {
               if (chat.muted) return cubit.setMuted(chat, false);
+              if (!context.mounted) return;
               final choice = await pickChatMute(context);
               if (choice != null) await cubit.setMuted(chat, true, until: chatMuteUntil(choice));
             },
@@ -159,6 +162,8 @@ Future<void> showFolderActionsMaterial(BuildContext context, models.ChatFolder f
               title: Text(t.editFolder),
               onTap: () {
                 Navigator.of(sheetContext).pop();
+                // Экрана, открывшего лист, уже нет — нечего и открывать дальше.
+                if (!context.mounted) return;
                 showChatFolderEditMaterial(context, folder: folder);
               },
             ),
@@ -175,6 +180,7 @@ Future<void> showFolderActionsMaterial(BuildContext context, models.ChatFolder f
             title: Text(folder.isAll ? t.editFolders : t.reorderFolders),
             onTap: () {
               Navigator.of(sheetContext).pop();
+              if (!context.mounted) return;
               showChatFoldersMaterial(context);
             },
           ),

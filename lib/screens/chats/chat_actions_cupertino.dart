@@ -32,45 +32,35 @@ class ChatContextMenuCupertino extends StatelessWidget {
 
     // Меню — маршрут корневого навигатора; закрываем его сами и только потом
     // выполняем действие (иначе превью «мигнёт» уже изменённой строкой).
-    CupertinoContextMenuAction action(String label, IconData icon, VoidCallback run, {bool destructive = false}) {
-      return CupertinoContextMenuAction(
-        trailingIcon: icon,
-        isDestructiveAction: destructive,
-        onPressed: () {
-          Navigator.of(context, rootNavigator: true).pop();
-          run();
-        },
-        child: Text(label),
-      );
-    }
+    final menu = RowMenu(context, place: 'chats list row menu');
 
     return CupertinoContextMenu.builder(
       enableHapticFeedback: true,
       actions: chat.isReplies
           // «Ответы» (4.6) — только «Прочитать все».
-          ? [action(t.readAll, CupertinoIcons.chat_bubble, cubit.readReplies)]
+          ? [menu.action(t.readAll, CupertinoIcons.chat_bubble, cubit.readReplies)]
           : chat.isSecret
           // Секретный живёт только на устройстве — закрепы, папки и архив у
           // него нет, только удаление.
           ? [
-              action(context.t.secretChat.delete, CupertinoIcons.delete, () async {
+              menu.action(context.t.secretChat.delete, CupertinoIcons.delete, () async {
                 if (await _confirmSecretDelete(context)) await cubit.deleteSecret(chat);
               }, destructive: true),
             ]
           : [
               if (!chat.archived)
-                action(
+                menu.action(
                   chat.pinned ? t.unpin : t.pin,
                   chat.pinned ? CupertinoIcons.pin_slash : CupertinoIcons.pin,
                   () => cubit.setPinned(chat, !chat.pinned),
                 ),
-              action(
+              menu.action(
                 chat.hasUnread ? t.markRead : t.markUnread,
                 chat.hasUnread ? CupertinoIcons.chat_bubble : CupertinoIcons.chat_bubble_fill,
                 () => cubit.setRead(chat, chat.hasUnread),
               ),
-              if (chat.unreadReactions > 0) action(t.readReactions, CupertinoIcons.heart, () => cubit.readReactions(chat)),
-              action(
+              if (chat.unreadReactions > 0) menu.action(t.readReactions, CupertinoIcons.heart, () => cubit.readReactions(chat)),
+              menu.action(
                 chat.muted ? t.unmute : t.mute,
                 chat.muted ? CupertinoIcons.bell : CupertinoIcons.bell_slash,
                 // Выключить — «Заглушить на…» (после закрытия меню).
@@ -81,14 +71,14 @@ class ChatContextMenuCupertino extends StatelessWidget {
                 },
               ),
               if (!chat.isSelf)
-                action(
+                menu.action(
                   chat.archived ? t.fromArchive : t.toArchive,
                   chat.archived ? CupertinoIcons.tray_arrow_up : CupertinoIcons.archivebox,
                   () => cubit.setArchived(chat, !chat.archived),
                 ),
               // Личный — после закрытия меню отдельное меню «У меня» / «У меня и
               // собеседника» у строки; остальные — алерт.
-              action(t.deleteChat, CupertinoIcons.delete, () async {
+              menu.action(t.deleteChat, CupertinoIcons.delete, () async {
                 final forEveryone = await confirmDelete(afterContextMenu: true);
                 if (forEveryone != null) await cubit.delete(chat, forEveryone: forEveryone);
               }, destructive: true),
@@ -266,27 +256,17 @@ List<Widget> folderContextActionsCupertino(BuildContext context, models.ChatFold
 
   // Как у ChatContextMenuCupertino: сначала закрываем меню (маршрут корневого
   // навигатора), потом действие.
-  CupertinoContextMenuAction action(String label, IconData icon, VoidCallback run, {bool destructive = false}) {
-    return CupertinoContextMenuAction(
-      trailingIcon: icon,
-      isDestructiveAction: destructive,
-      onPressed: () {
-        Navigator.of(context, rootNavigator: true).pop();
-        run();
-      },
-      child: Text(label),
-    );
-  }
+  final menu = RowMenu(context, place: 'folder tab menu');
 
   final unread = cubit.state.unreadOf(folder).count > 0;
   return [
-    if (!folder.isAll) action(t.editFolder, CupertinoIcons.pencil, () => showChatFolderEditCupertino(context, folder: folder)),
-    if (unread) action(t.readAll, CupertinoIcons.chat_bubble_2, () => cubit.readAll(folder)),
+    if (!folder.isAll) menu.action(t.editFolder, CupertinoIcons.pencil, () => showChatFolderEditCupertino(context, folder: folder)),
+    if (unread) menu.action(t.readAll, CupertinoIcons.chat_bubble_2, () => cubit.readAll(folder)),
     if (folder.isAll)
-      action(t.editFolders, CupertinoIcons.folder, () => showChatFoldersCupertino(context))
+      menu.action(t.editFolders, CupertinoIcons.folder, () => showChatFoldersCupertino(context))
     else ...[
-      action(t.reorderFolders, CupertinoIcons.arrow_up_arrow_down, () => showChatFoldersCupertino(context)),
-      action(t.deleteFolder, CupertinoIcons.delete, () => _confirmDeleteFolder(context, cubit, folder, title), destructive: true),
+      menu.action(t.reorderFolders, CupertinoIcons.arrow_up_arrow_down, () => showChatFoldersCupertino(context)),
+      menu.action(t.deleteFolder, CupertinoIcons.delete, () => _confirmDeleteFolder(context, cubit, folder, title), destructive: true),
     ],
   ];
 }

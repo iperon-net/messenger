@@ -76,19 +76,11 @@ class ScheduledMessagesCupertino extends StatelessWidget {
   /// корневого навигатора, сначала закрываем его, потом действие.
   List<Widget> _menuActions(BuildContext context, models.Message message) {
     final t = context.t.screenChat;
-    CupertinoContextMenuAction item(String action, String label, IconData icon, {bool destructive = false}) => CupertinoContextMenuAction(
-      trailingIcon: icon,
-      isDestructiveAction: destructive,
-      onPressed: () {
-        Navigator.of(context, rootNavigator: true).pop();
-        _action(context, message, action);
-      },
-      child: Text(label),
-    );
+    final menu = RowMenu(context, place: 'scheduled message menu');
     return [
-      item('now', t.sendNow, CupertinoIcons.paperplane),
-      item('reschedule', t.reschedule, CupertinoIcons.calendar),
-      item('delete', t.delete, CupertinoIcons.delete, destructive: true),
+      menu.action(t.sendNow, CupertinoIcons.paperplane, () => _action(context, message, 'now')),
+      menu.action(t.reschedule, CupertinoIcons.calendar, () => _action(context, message, 'reschedule')),
+      menu.action(t.delete, CupertinoIcons.delete, () => _action(context, message, 'delete'), destructive: true),
     ];
   }
 

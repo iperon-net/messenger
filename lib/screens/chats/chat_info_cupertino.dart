@@ -279,30 +279,29 @@ class _ChatInfoCupertinoState extends State<ChatInfoCupertino> {
           ),
         ) ??
         false;
+    final menu = RowMenu(context, place: 'chat member menu');
     return [
-      rowMenuAction(context, t.sendMessage, CupertinoIcons.chat_bubble, () => _messageMember(context, member)),
+      menu.action(t.sendMessage, CupertinoIcons.chat_bubble, () => _messageMember(context, member)),
       if (promote)
-        rowMenuAction(
-          context,
+        menu.action(
           promoteMemberLabel(context.t, chat, member),
           CupertinoIcons.star,
           () => showChatAdminRightsCupertino(context, cubit, member),
         ),
       if (manage) ...[
-        rowMenuAction(
-          context,
+        menu.action(
           member.role == models.ChatRole.reader ? t.allowWriting : t.makeReadOnly,
           member.role == models.ChatRole.reader ? CupertinoIcons.pencil : CupertinoIcons.eye,
           () => cubit.setMemberRole(member, member.role == models.ChatRole.reader ? models.ChatRole.writer : models.ChatRole.reader),
         ),
-        rowMenuAction(context, t.removeMember, CupertinoIcons.person_badge_minus, () async {
+        menu.action(t.removeMember, CupertinoIcons.person_badge_minus, () async {
           final text = memberRemoveConfirm(context.t, chat, member, ban: false);
           if (await confirm(text.title, text.message, t.removeMember)) {
             await cubit.removeMember(member);
           }
         }, destructive: true),
         if (ban)
-          rowMenuAction(context, t.banMember, CupertinoIcons.nosign, () async {
+          menu.action(t.banMember, CupertinoIcons.nosign, () async {
             final text = memberRemoveConfirm(context.t, chat, member, ban: true);
             if (await confirm(text.title, text.message, t.banMember)) {
               await cubit.removeMember(member, ban: true);

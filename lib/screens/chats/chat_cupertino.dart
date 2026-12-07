@@ -41,6 +41,9 @@ import 'voice_recorder.dart';
 import '../report/report_common.dart';
 import '../report/report_cupertino.dart';
 
+/// Меню сообщения в ленте — «место» ([RowMenu.place]) для диагностики.
+const _messageMenu = 'chat message menu';
+
 /// Окно чата (iOS): шапка с аватаром и «печатает…», лента пузырей, поле ввода
 /// с markdown-ярлыками и скрепкой; в канале вместо поля — «Выключить звук».
 /// Действия над сообщением — по long-press. Пока только UX-демо, см.
@@ -863,6 +866,9 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
     // 02-delete-service-messages).
     if (message.service && !_cubit.canDelete(message)) return bubble;
     final quoteText = GlobalKey<QuotableTextState>();
+    // «Цитировать» закрывает то же меню-маршрут: экран мог уйти, пока выделяли
+    // (см. [RowMenu]).
+    final closeMenu = RowMenu(context, place: _messageMenu, details: () => _messageGone(message));
     Widget quotable(Widget text) => QuotableText(
       key: quoteText,
       text: message.text,
@@ -875,7 +881,7 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
         child: CupertinoAdaptiveTextSelectionToolbar.buttonItems(anchors: anchors, buttonItems: items),
       ),
       onQuote: (quote) {
-        Navigator.of(context, rootNavigator: true).pop();
+        if (!closeMenu.close('quote')) return;
         _cubit.startReply(message, quote: quote);
         _focus.requestFocus();
       },
@@ -902,6 +908,12 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
     if (emoji != null && mounted) await _cubit.toggleReaction(message, emoji);
   }
 
+  /// Диагностика для меню сообщения (см. [RowMenu]): жив ли экран и осталось
+  /// ли сообщение в ленте — по отчётам видно, что убирает строку под открытым
+  /// меню.
+  String _messageGone(models.Message message) =>
+      'screenMounted=$mounted; messageInState=${_cubit.state.messages.any((m) => m.id == message.id)}';
+
   List<Widget> _menuActions(BuildContext context, models.Chat chat, models.Message message, ScopeAsk ask) {
     final t = context.t.screenChat;
     final canWrite = chat.canPost && !_cubit.state.commentsBlocked;
@@ -912,19 +924,10 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
     final more = features.reactions && canPickMore(chat, message: message);
 
     // Меню — маршрут корневого навигатора: сначала закрываем его, потом
-    // действие (иначе превью «мигнёт» уже изменённым пузырём).
-    void close() => Navigator.of(context, rootNavigator: true).pop();
-    CupertinoContextMenuAction action(String label, IconData icon, VoidCallback run, {bool destructive = false}) {
-      return CupertinoContextMenuAction(
-        trailingIcon: icon,
-        isDestructiveAction: destructive,
-        onPressed: () {
-          close();
-          run();
-        },
-        child: Text(label),
-      );
-    }
+    // действие (иначе превью «мигнёт» уже изменённым пузырём). Меню переживает
+    // строку (сообщение удалили с другого устройства) — навигатор берётся,
+    // пока контекст строки жив, см. [RowMenu].
+    final menu = RowMenu(context, place: _messageMenu, details: () => _messageGone(message));
 
     final mediaCopyable = chatMediaActionable(message) && message.kind != models.MessageKind.file;
 
@@ -933,7 +936,7 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
     if (message.service) {
       return [
         if (_cubit.canDelete(message))
-          action(t.delete, CupertinoIcons.delete, () async {
+          menu.action(t.delete, CupertinoIcons.delete, () async {
             if (!chatDeleteScoped(chat)) return _confirmDelete(context, chat, message);
             final forEveryone = await ask(afterContextMenu: true);
             if (forEveryone != null && context.mounted) {
@@ -949,12 +952,12 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
           selected: message.myReactions,
           selectedBackground: CupertinoColors.systemGrey4.resolveFrom(context),
           onSelected: (emoji) {
-            close();
+            if (!menu.close('reaction')) return;
             _cubit.toggleReaction(message, emoji);
           },
           onMore: more
               ? () {
-                  close();
+                  if (!menu.close('more reactions')) return;
                   _pickReaction(message);
                 }
               : null,
@@ -968,7 +971,7 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
             trailingIcon: chat.type == models.ChatType.private ? CupertinoIcons.checkmark_alt : CupertinoIcons.eye,
             onPressed: info != null && info.readers.isNotEmpty
                 ? () {
-                    close();
+                    if (!menu.close('read info')) return;
                     showMessageReaders(context, info.readers);
                   }
                 : null,
@@ -977,28 +980,28 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
         ),
       // Кто поставил реакции (группа).
       if (_cubit.canListReactions(message))
-        action(t.reactionsList, CupertinoIcons.heart, () => showReactionsList(context, _cubit, message)),
+        menu.action(t.reactionsList, CupertinoIcons.heart, () => showReactionsList(context, _cubit, message)),
       if (message.status == models.MessageStatus.failed)
-        action(t.retrySend, CupertinoIcons.arrow_clockwise, () => _cubit.retrySend(message)),
+        menu.action(t.retrySend, CupertinoIcons.arrow_clockwise, () => _cubit.retrySend(message)),
       if (canWrite)
-        action(t.reply, CupertinoIcons.reply, () {
+        menu.action(t.reply, CupertinoIcons.reply, () {
           _cubit.startReply(message);
           _focus.requestFocus();
         }),
       // Фото / видео — копируются сами (вставить в другой мессенджер), подпись — отдельно.
       // Защита содержимого — ни копирования, ни сохранения, ни пересылки.
       if (mediaCopyable && !chat.noForwards)
-        action(t.copy, CupertinoIcons.doc_on_doc, () => copyChatMedia(context, message))
+        menu.action(t.copy, CupertinoIcons.doc_on_doc, () => copyChatMedia(context, message))
       else if (message.text.isNotEmpty && !chat.noForwards)
-        action(t.copy, CupertinoIcons.doc_on_doc, () => Clipboard.setData(ClipboardData(text: message.text))),
+        menu.action(t.copy, CupertinoIcons.doc_on_doc, () => Clipboard.setData(ClipboardData(text: message.text))),
       if (mediaCopyable && message.text.isNotEmpty && !chat.noForwards)
-        action(t.copyText, CupertinoIcons.text_quote, () => Clipboard.setData(ClipboardData(text: message.text))),
+        menu.action(t.copyText, CupertinoIcons.text_quote, () => Clipboard.setData(ClipboardData(text: message.text))),
       if (chatMediaActionable(message) && !chat.noForwards) ...[
-        action(chatMediaSaveLabel(context.t, message), CupertinoIcons.arrow_down_to_line, () => saveChatMedia(context, message)),
-        action(t.shareMedia, CupertinoIcons.share, () => shareChatMedia(context, message)),
+        menu.action(chatMediaSaveLabel(context.t, message), CupertinoIcons.arrow_down_to_line, () => saveChatMedia(context, message)),
+        menu.action(t.shareMedia, CupertinoIcons.share, () => shareChatMedia(context, message)),
       ],
       if (canWrite && features.pinnedMessages && _pinnable(message) && _cubit.canTogglePin(message))
-        action(message.pinned ? t.unpin : t.pin, message.pinned ? CupertinoIcons.pin_slash : CupertinoIcons.pin, () async {
+        menu.action(message.pinned ? t.unpin : t.pin, message.pinned ? CupertinoIcons.pin_slash : CupertinoIcons.pin, () async {
           // Личный — меню «У меня» / «У меня и собеседника»; в остальных и у
           // закреплённого только у меня выбора нет (см. [askPinScopeCupertino]).
           if (!chatDeleteScoped(chat) || message.pinnedOnlyMe) return _pin(chat, message);
@@ -1007,15 +1010,15 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
           if (forEveryone != null) await _cubit.setPinned(message, pinned, forEveryone: forEveryone);
         }),
       if (features.forward && _cubit.canForward(message) && !chat.noForwards)
-        action(t.forward, CupertinoIcons.arrowshape_turn_up_right, () {
+        menu.action(t.forward, CupertinoIcons.arrowshape_turn_up_right, () {
           _cubit.startSelection(message);
           _forward(context, single: true);
         }),
       // Пересланное не правится (как в Telegram).
-      if (_cubit.canEditMessage(message)) action(t.edit, CupertinoIcons.pencil, () => _cubit.startEdit(message)),
+      if (_cubit.canEditMessage(message)) menu.action(t.edit, CupertinoIcons.pencil, () => _cubit.startEdit(message)),
       // В группе чужие — с правом удалять сообщения (у всех).
       if (_cubit.canDelete(message)) ...[
-        action(t.delete, CupertinoIcons.delete, () async {
+        menu.action(t.delete, CupertinoIcons.delete, () async {
           // Личный — меню «У меня» / «У меня и собеседника»; остальные — алерт.
           if (!chatDeleteScoped(chat)) return _confirmDelete(context, chat, message);
           final forEveryone = await ask(afterContextMenu: true);
@@ -1026,24 +1029,24 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
       ],
       // Ветка комментариев: автора — в «Заблокированные» канала.
       if (_cubit.canBanCommenter(message))
-        action(t.banCommenter, CupertinoIcons.nosign, () async {
+        menu.action(t.banCommenter, CupertinoIcons.nosign, () async {
           if (await confirmBanCommenter(context, message.senderName)) await _cubit.banCommenter(message);
         }, destructive: true),
-      if (canRetractVote(message)) action(t.retractVote, CupertinoIcons.arrow_uturn_left, () => _cubit.votePoll(message, const [])),
+      if (canRetractVote(message)) menu.action(t.retractVote, CupertinoIcons.arrow_uturn_left, () => _cubit.votePoll(message, const [])),
       if (canClosePoll(chat, message, members: _cubit.state.members))
-        action(t.closePoll, CupertinoIcons.stop_circle, () async {
+        menu.action(t.closePoll, CupertinoIcons.stop_circle, () async {
           if (await confirmClosePoll(context)) await _cubit.closePoll(message);
         }, destructive: true),
       if (canToggleComments(chat, message))
         commentsClosed
-            ? action(t.openComments, CupertinoIcons.chat_bubble, () => _cubit.setCommentsClosed(message, false))
-            : action(t.closeComments, CupertinoIcons.lock, () async {
+            ? menu.action(t.openComments, CupertinoIcons.chat_bubble, () => _cubit.setCommentsClosed(message, false))
+            : menu.action(t.closeComments, CupertinoIcons.lock, () async {
                 if (await confirmCloseComments(context)) await _cubit.setCommentsClosed(message, true);
               }, destructive: true),
       if (!message.outgoing && !message.service)
         if (ReportTarget.fromChat(chat, messages: [message]) case final report?)
-          action(context.t.report.title, CupertinoIcons.flag, () => showReportCupertino(context, report), destructive: true),
-      action(t.select, CupertinoIcons.checkmark_circle, () => _cubit.startSelection(message)),
+          menu.action(context.t.report.title, CupertinoIcons.flag, () => showReportCupertino(context, report), destructive: true),
+      menu.action(t.select, CupertinoIcons.checkmark_circle, () => _cubit.startSelection(message)),
     ];
   }
 

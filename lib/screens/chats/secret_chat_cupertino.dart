@@ -225,29 +225,16 @@ class _SecretChatCupertinoState extends State<SecretChatCupertino> with UnreadBa
 
   List<Widget> _actions(BuildContext context, models.Message message) {
     final t = context.t.secretChat;
-    void close() => Navigator.of(context, rootNavigator: true).pop();
+    final menu = RowMenu(context, place: 'secret chat message menu');
     return [
       if (message.text.isNotEmpty)
-        CupertinoContextMenuAction(
-          trailingIcon: CupertinoIcons.doc_on_doc,
-          onPressed: () {
-            close();
-            Clipboard.setData(ClipboardData(text: message.text));
-          },
-          child: Text(t.copy),
-        ),
-      CupertinoContextMenuAction(
-        trailingIcon: CupertinoIcons.delete,
-        isDestructiveAction: true,
-        onPressed: () async {
-          close();
-          final cubit = context.read<SecretChatCubit>();
-          // Снимок — когда меню закрылось и пузырь снова на месте.
-          await Future<void>.delayed(contextMenuCloseDuration);
-          if (context.mounted) await deleteWithDust(context, cubit, [message.id], _keyFor, () => cubit.deleteMessage(message));
-        },
-        child: Text(t.deleteMessage),
-      ),
+        menu.action(t.copy, CupertinoIcons.doc_on_doc, () => Clipboard.setData(ClipboardData(text: message.text))),
+      menu.action(t.deleteMessage, CupertinoIcons.delete, () async {
+        final cubit = context.read<SecretChatCubit>();
+        // Снимок — когда меню закрылось и пузырь снова на месте.
+        await Future<void>.delayed(contextMenuCloseDuration);
+        if (context.mounted) await deleteWithDust(context, cubit, [message.id], _keyFor, () => cubit.deleteMessage(message));
+      }, destructive: true),
     ];
   }
 

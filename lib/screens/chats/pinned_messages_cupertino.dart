@@ -34,34 +34,21 @@ class PinnedMessagesCupertino extends StatelessWidget {
   List<Widget> _menuActions(BuildContext context, models.Chat chat, models.Message message, bool canUnpin) {
     final t = context.t.screenChat;
     final cubit = context.read<ChatCubit>();
-    void close() => Navigator.of(context, rootNavigator: true).pop();
+    final menu = RowMenu(context, place: 'pinned message menu');
     return [
-      CupertinoContextMenuAction(
-        trailingIcon: CupertinoIcons.arrow_right_circle,
-        onPressed: () {
-          close();
-          _goTo(context, message);
-        },
-        child: Text(t.goToMessage),
-      ),
+      menu.action(t.goToMessage, CupertinoIcons.arrow_right_circle, () => _goTo(context, message)),
       // Общий закреп группы снимает только тот, у кого есть право.
       if (canUnpin && cubit.canTogglePin(message))
-        CupertinoContextMenuAction(
-          trailingIcon: CupertinoIcons.pin_slash,
-          isDestructiveAction: true,
-          onPressed: () async {
-            close();
-            final forEveryone = await askPinScopeCupertino(
-              context,
-              chat,
-              pin: false,
-              shared: !message.pinnedOnlyMe,
-              canForAll: cubit.canPinForEveryone,
-            );
-            if (forEveryone != null) await cubit.setPinned(message, false, forEveryone: forEveryone);
-          },
-          child: Text(t.unpin),
-        ),
+        menu.action(t.unpin, CupertinoIcons.pin_slash, () async {
+          final forEveryone = await askPinScopeCupertino(
+            context,
+            chat,
+            pin: false,
+            shared: !message.pinnedOnlyMe,
+            canForAll: cubit.canPinForEveryone,
+          );
+          if (forEveryone != null) await cubit.setPinned(message, false, forEveryone: forEveryone);
+        }, destructive: true),
     ];
   }
 
