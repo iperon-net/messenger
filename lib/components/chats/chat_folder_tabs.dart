@@ -3,6 +3,8 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/widgets.dart';
 
+import '../../extensions.dart';
+
 export 'chat_folder_tabs_cupertino.dart';
 export 'chat_folder_tabs_material.dart';
 
@@ -136,9 +138,10 @@ class _ChatFolderTabsCoreState extends State<ChatFolderTabsCore> {
 
   /// Держит бегунок по центру видимой области (в пределах прокрутки).
   void _followPage() {
-    if (!_scroll.hasClients || _offsets.isEmpty) return;
+    if (_offsets.isEmpty) return;
     final (left, width) = _thumb(_page);
-    final position = _scroll.position;
+    final position = _scroll.laidOutPosition;
+    if (position == null) return;
     final target = (left + width / 2 - position.viewportDimension / 2).clamp(0.0, position.maxScrollExtent);
     if ((target - position.pixels).abs() > 0.5) _scroll.jumpTo(target);
   }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../extensions.dart';
 import '../../platform.dart';
 
 /// Клавиатура ленты чата на десктопе (§11 docs/plans/desktop-client.md):
@@ -47,8 +48,8 @@ class _ScrollAction extends Action<_ScrollIntent> {
 
   @override
   Object? invoke(_ScrollIntent intent) {
-    if (!scroll.hasClients) return null;
-    final position = scroll.position;
+    final position = scroll.laidOutPosition;
+    if (position == null) return null;
     double target;
     if (intent.page) {
       // Вверх по экрану (к старым) — больше offset; чуть меньше страницы,

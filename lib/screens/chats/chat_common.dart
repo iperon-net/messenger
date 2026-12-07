@@ -1658,16 +1658,22 @@ Future<void> dissolveRemoved(BuildContext context, MessageDust cubit, List<Strin
 ///
 /// [alignment] — куда поставить строку: 0 — к низу экрана, 1 — к верху
 /// (лента перевёрнута); [duration] `zero` — без анимации.
+///
+/// Лента построена, но ещё не разложена (маршрут под непрозрачным) — выход:
+/// геометрии у позиции нет (см. [ScrollControllerLaidOut]).
 Future<void> scrollToMessage(
   ScrollController scroll,
   GlobalKey key, {
   double alignment = 0.5,
   Duration duration = const Duration(milliseconds: 250),
 }) async {
-  if (!scroll.hasClients) return;
+  if (scroll.laidOutPosition == null) return;
   for (final older in [true, false]) {
     for (var i = 0; i < 60 && key.currentContext == null; i++) {
-      final position = scroll.position;
+      // Позиция — заново на каждом шаге: за ожидание кадра лента могла уйти
+      // из дерева или сменить контроллер.
+      final position = scroll.laidOutPosition;
+      if (position == null) return;
       final step = position.viewportDimension * 0.8;
       final target = (older ? position.pixels + step : position.pixels - step).clamp(0.0, position.maxScrollExtent);
       if (target == position.pixels) break;
@@ -1844,17 +1850,20 @@ class ChatScrollTracker extends ChangeNotifier {
     if (detached && toLatest != null) {
       await toLatest!();
       await WidgetsBinding.instance.endOfFrame;
-      if (scroll.hasClients) scroll.jumpTo(0);
+      if (scroll.laidOutPosition != null) scroll.jumpTo(0);
       return;
     }
     await jumpToBottom();
   }
 
+  /// Не бросает по ленте, которая построена, но ещё не разложена (маршрут под
+  /// непрозрачным): размеров вьюпорта нет, прокрутка невозможна.
   Future<void> jumpToBottom() async {
-    if (!scroll.hasClients) return;
+    final position = scroll.laidOutPosition;
+    if (position == null) return;
     // Издалека — сначала прыжок поближе, чтобы не листать всю историю.
-    final near = scroll.position.viewportDimension;
-    if (scroll.offset > near * 3) scroll.jumpTo(near);
+    final near = position.viewportDimension;
+    if (position.pixels > near * 3) scroll.jumpTo(near);
     await scroll.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
   }
 
