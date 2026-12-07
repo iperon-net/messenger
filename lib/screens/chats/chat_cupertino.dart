@@ -312,33 +312,8 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
   Future<void> _deleteSelected(BuildContext context) async {
     final chat = _cubit.state.chat;
     if (chat == null) return;
-    final forEveryone = await _askDelete(context, chat, _cubit.state.selectedIDs.length);
+    final forEveryone = await askDeleteMessageCupertino(context, chat, _cubit.state.selectedIDs.length);
     if (forEveryone != null && context.mounted) await _deleteSelectedScoped(context, forEveryone);
-  }
-
-  /// Подтверждение удаления [count] сообщений без выбора: группа — у всех;
-  /// «Избранное» — только у себя. Личный чат сюда не попадает — там выбор «у
-  /// обоих» / «только у меня» пунктами меню (см. [chatDeleteScoped]).
-  /// Результат — «у всех?», `null` — отмена.
-  Future<bool?> _askDelete(BuildContext context, models.Chat chat, int count) {
-    final t = context.t.screenChat;
-    final title = count == 1 ? t.deleteTitle : t.deleteSelectedTitle(n: count);
-    final self = chat.isSelf;
-    return showCupertinoDialog<bool>(
-      context: context,
-      builder: (dialogContext) => CupertinoAlertDialog(
-        title: Text(title),
-        content: Text(
-          self
-              ? (count == 1 ? t.deleteMessageSelf : t.deleteSelectedMessageSelf)
-              : (count == 1 ? t.deleteMessage : t.deleteSelectedMessage),
-        ),
-        actions: [
-          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(context.t.common.cancel)),
-          CupertinoDialogAction(isDestructiveAction: true, onPressed: () => Navigator.of(dialogContext).pop(!self), child: Text(t.delete)),
-        ],
-      ),
-    );
   }
 
   /// Плашка закреплённого над лентой (если есть закреплённые).
@@ -1051,7 +1026,7 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
   }
 
   Future<void> _confirmDelete(BuildContext context, models.Chat chat, models.Message message) async {
-    final forEveryone = await _askDelete(context, chat, 1);
+    final forEveryone = await askDeleteMessageCupertino(context, chat, 1);
     if (forEveryone != null && context.mounted) {
       await deleteWithDust(context, _cubit, [message.id], _keyFor, () => _cubit.delete(message, forEveryone: forEveryone));
     }

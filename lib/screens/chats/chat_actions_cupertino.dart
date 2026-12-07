@@ -158,6 +158,36 @@ Future<bool?> askDeleteChatCupertino(BuildContext context, models.Chat chat) asy
   return (confirmed ?? false) ? false : null;
 }
 
+/// Подтверждение удаления [count] сообщений без выбора: группа — у всех;
+/// «Избранное» — только у себя. Личный чат сюда не попадает — там выбор «у
+/// обоих» / «только у меня» пунктами меню (см. [chatDeleteScoped]).
+/// Результат — «у всех?», `null` — отмена.
+Future<bool?> askDeleteMessageCupertino(BuildContext context, models.Chat chat, int count) {
+  // Переводы — только из контекста диалога: строка, открывшая его, может уйти
+  // из дерева (сообщение удалили с другого устройства), а диалог перестраивается
+  // при клавиатуре и любом маршруте поверх — по «мёртвому» контексту slang
+  // бросает исключение (краш в Crashlytics).
+  return showCupertinoDialog<bool>(
+    context: context,
+    builder: (dialogContext) {
+      final t = dialogContext.t.screenChat;
+      final self = chat.isSelf;
+      return CupertinoAlertDialog(
+        title: Text(count == 1 ? t.deleteTitle : t.deleteSelectedTitle(n: count)),
+        content: Text(
+          self
+              ? (count == 1 ? t.deleteMessageSelf : t.deleteSelectedMessageSelf)
+              : (count == 1 ? t.deleteMessage : t.deleteSelectedMessage),
+        ),
+        actions: [
+          CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(dialogContext.t.common.cancel)),
+          CupertinoDialogAction(isDestructiveAction: true, onPressed: () => Navigator.of(dialogContext).pop(!self), child: Text(t.delete)),
+        ],
+      );
+    },
+  );
+}
+
 /// Открыть меню [ScopeMenuAnchorCupertino]. [afterContextMenu] — зовут из
 /// пункта `CupertinoContextMenu`: оно маршрут корневого навигатора поверх
 /// выпадающего меню, поэтому то открывается, когда контекстное доиграет
