@@ -1,8 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/account_scope.dart';
+import 'package:messenger/chats/edit_media.dart' show canEditMessageMedia;
 import 'package:messenger/cubit/chat/chat_cubit.dart';
+import 'package:messenger/demo/chats_demo_data_source.dart';
 import 'package:messenger/di.dart';
 import 'package:messenger/logger.dart';
+import 'package:messenger/models.dart' as models;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -101,5 +104,61 @@ void main() {
     final removed = until(() => !chosen('🐳'));
     await cubit.toggleReaction(snapshot, '🐳');
     await removed;
+  });
+
+  group('отправка после закрытия кубита', () {
+    // Ушли с экрана, когда черновики вложений ещё сжимались: отправка стартует
+    // уже закрытым кубитом (docs/plans/16-crashlytics-fixes.md). Сообщение
+    // уходит, emit после close не бросает.
+    Future<ChatCubit> closedChat() async {
+      final cubit = await openChat();
+      await cubit.close();
+      return cubit;
+    }
+
+    Future<List<models.Message>> history() => ChatsDemoDataSource.instance.watchMessages('saved').first;
+
+    test('send: текст уходит', () async {
+      final cubit = await closedChat();
+      expect(await cubit.send('после закрытия'), isTrue);
+      expect((await history()).any((m) => m.outgoing && m.text == 'после закрытия'), isTrue);
+    });
+
+    test('sendMedia, sendVoice, sendPoll: сообщения уходят', () async {
+      final cubit = await closedChat();
+      await cubit.sendMedia(kind: models.MessageKind.photo, localPath: 'photo.jpg', caption: 'фото');
+      await cubit.sendVoice(localPath: 'voice.m4a', duration: 1, waveform: const [1, 2]);
+      await cubit.sendPoll(
+        const models.MessagePoll(
+          question: 'Да?',
+          options: [
+            models.PollOption(text: 'Да'),
+            models.PollOption(text: 'Нет'),
+          ],
+        ),
+      );
+
+      final messages = await history();
+      expect(messages.any((m) => m.outgoing && m.kind == models.MessageKind.photo && m.text == 'фото'), isTrue);
+      expect(messages.any((m) => m.outgoing && m.kind == models.MessageKind.voice && m.duration == 1), isTrue);
+      expect(messages.any((m) => m.outgoing && m.kind == models.MessageKind.poll && m.text == 'Да?'), isTrue);
+    });
+
+    test('правка с новым вложением не начинается', () async {
+      // Поле в режиме «Изменить», в правке новый файл: первый же emit правки —
+      // прогресс загрузки — должен так же молчать после close.
+      final cubit = await openChat();
+      // Сообщение, к которому скрепка и применима (текст или фото, принято
+      // сервером).
+      cubit.startEdit(cubit.state.messages.lastWhere((message) => cubit.canEditMessage(message) && canEditMessageMedia(message)));
+      expect(
+        cubit.addEditMedia(const [models.MessageMedia(kind: models.MessageKind.photo, localPath: 'new.jpg', width: 10, height: 20)]),
+        isNotNull,
+      );
+      expect(cubit.state.editMedia, isNotNull);
+      await cubit.close();
+
+      expect(await cubit.send('с вложением'), isFalse);
+    });
   });
 }

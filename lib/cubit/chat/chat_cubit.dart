@@ -486,7 +486,8 @@ class ChatCubit extends Cubit<ChatState> with MessageDust<ChatState> {
     if (editing != null && editMedia != null && !editMedia.isEmpty) return _saveEditMedia(source, editing, text, entities, editMedia);
     final reply = _takeReply();
     final linkPreview = !state.linkPreviewDisabled;
-    emit(state.copyWith(editing: null, forwarding: const [], linkPreviewDisabled: false));
+    // Кубит мог закрыться, пока готовилась отправка (см. [_takeReply]).
+    if (!isClosed) emit(state.copyWith(editing: null, forwarding: const [], linkPreviewDisabled: false));
     if (editing != null) {
       // Без сети правка не уходит — возвращаем её в поле ввода с новым текстом.
       if (!await _online(() => source.editMessage(_chatID, editing.id, text, entities)) && !isClosed) {
@@ -627,7 +628,11 @@ class ChatCubit extends Cubit<ChatState> with MessageDust<ChatState> {
   models.MessageReply? _takeReply() {
     final m = state.reply;
     final quote = state.replyQuote;
-    emit(state.copyWith(reply: null, replyQuote: null));
+    // Кубит уже закрыт, а отправка идёт: ушли с экрана, когда черновики
+    // вложений ещё сжимались (docs/plans/16-crashlytics-fixes.md). Сообщение
+    // должно уйти, состояние обновлять некому — emit после close бросает
+    // StateError (non-fatal в Crashlytics).
+    if (!isClosed) emit(state.copyWith(reply: null, replyQuote: null));
     if (m == null) return null;
     return models.MessageReply(
       messageID: m.id,
@@ -1030,6 +1035,8 @@ class ChatCubit extends Cubit<ChatState> with MessageDust<ChatState> {
     List<models.MessageEntity> entities,
     models.EditMedia media,
   ) async {
+    // Кубит мог закрыться, пока готовилась отправка (см. [_takeReply]).
+    if (isClosed) return false;
     _editUploadCancelled = false;
     emit(state.copyWith(editUploadProgress: 0));
     try {
