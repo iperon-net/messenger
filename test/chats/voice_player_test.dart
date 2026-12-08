@@ -1,70 +1,15 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:audioplayers/audioplayers.dart';
-import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/chats/voice_player.dart';
 import 'package:messenger/models.dart' as models;
 
-/// Фейк движка: вызовы пишутся в порядке поступления, выбранные скорости
-/// «отвергает» (как часть Android-устройств на 2,5× и 3×).
-class FakePlayer implements AudioPlayer {
-  FakePlayer({this.reject = const {}});
-
-  final Set<double> reject;
-
-  /// Вызовы по порядку: 'rate:2.0', 'play', 'pause', 'seek'…
-  final List<String> calls = [];
-
-  PlayerState _state = PlayerState.stopped;
-
-  @override
-  Future<void> play(Source source, {double? volume, double? balance, AudioContext? ctx, Duration? position, PlayerMode? mode}) async {
-    calls.add('play');
-  }
-
-  @override
-  Future<void> setPlaybackRate(double playbackRate) async {
-    calls.add('rate:$playbackRate');
-    if (reject.contains(playbackRate)) {
-      throw PlatformException(code: 'AndroidAudioError', message: 'playback speed $playbackRate is not supported');
-    }
-  }
-
-  @override
-  Future<void> pause() async => calls.add('pause');
-
-  @override
-  Future<void> resume() async => calls.add('resume');
-
-  @override
-  Future<void> stop() async => calls.add('stop');
-
-  @override
-  Future<void> seek(Duration position) async => calls.add('seek');
-
-  @override
-  PlayerState get state => _state;
-
-  @override
-  set state(PlayerState value) => _state = value;
-
-  @override
-  Stream<Duration> get onPositionChanged => const Stream.empty();
-
-  @override
-  Stream<Duration> get onDurationChanged => const Stream.empty();
-
-  @override
-  Stream<void> get onPlayerComplete => const Stream.empty();
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
+import '../support/fake_audio_player.dart';
 
 // VoicePlayer: скорость (docs/plans/08-voice-playback-speed.md) — стартовая
-// из настройки и временная на ходу (тап по бейджу не сохраняется).
+// из настройки и временная на ходу (тап по бейджу не сохраняется); тап по ещё
+// не скачанному голосовому ждёт файл, а не ведёт прогресс без звука.
 void main() {
   late Directory dir;
   late File file;
@@ -162,6 +107,19 @@ void main() {
     await demo.stop();
   });
 
+  testWidgets('загрузчик вернул null (демо) — имитация, как без загрузчика', (tester) async {
+    player.loadFile = (_) async => null;
+    unawaited(player.toggle(message()));
+    await tester.pump();
+    await tester.pump(); // ответ загрузчика — ещё микрозадача
+    expect(player.loading, isFalse);
+    expect(player.playing, isTrue);
+    await tester.pump(const Duration(seconds: 5));
+    expect(player.position, const Duration(seconds: 5));
+    expect(fake.calls, isEmpty);
+    await player.stop();
+  });
+
   test('перемотка и остановка работают как раньше; скорость живёт до следующего голосового', () async {
     player.startRate = 2.0;
     await player.toggle(message(path: file.path, duration: 60));
@@ -179,5 +137,138 @@ void main() {
     expect(player.startRate, 3.0);
     player.startRate = 0.1;
     expect(player.startRate, 1.0);
+  });
+
+  group('тап по ещё не скачанному голосовому', () {
+    testWidgets('ждёт файл и включает, как только готов', (tester) async {
+      final ready = Completer<String?>();
+      player.loadFile = (_) => ready.future;
+      final started = <String>[];
+      player.started.listen((m) => started.add(m.id));
+      var done = false;
+      final pending = player.toggle(message()).then((ok) => done = ok);
+      await tester.pump();
+      // Ждёт: не играет, прогресс не идёт, движок не трогает.
+      expect(player.loading, isTrue);
+      expect(player.playing, isFalse);
+      expect(player.currentID, 'm1');
+      expect(started, isEmpty);
+      await tester.pump(const Duration(seconds: 5));
+      expect(player.position, Duration.zero);
+      expect(fake.calls, isEmpty);
+      ready.complete(file.path);
+      await tester.pump();
+      await pending;
+      expect(done, isTrue);
+      expect(player.loading, isFalse);
+      expect(player.playing, isTrue);
+      expect(fake.calls, ['rate:1.0', 'play']);
+      expect(started, ['m1']);
+    });
+
+    test('пока ждёт — стартовая скорость из настройки', () async {
+      final ready = Completer<String?>();
+      player.loadFile = (_) => ready.future;
+      player.startRate = 1.5;
+      final pending = player.toggle(message());
+      await Future<void>.delayed(Duration.zero);
+      ready.complete(file.path);
+      await pending;
+      expect(fake.calls, ['rate:1.5', 'play']);
+    });
+
+    test('файл не скачался — ничего не играет, тап сообщает об ошибке', () async {
+      player.loadFile = (_) async => '';
+      expect(await player.toggle(message()), isFalse);
+      expect(player.currentID, isNull);
+      expect(player.playing, isFalse);
+      expect(player.loading, isFalse);
+      expect(fake.calls, isEmpty);
+    });
+
+    test('загрузчик упал — как неудача, ошибка ушла в отчёт', () async {
+      player.loadFile = (_) async => throw StateError('cdn');
+      expect(await player.toggle(message()), isFalse);
+      expect(player.currentID, isNull);
+      expect(fake.calls, isEmpty);
+      expect(errors, ['VoicePlayer.loadFile']);
+    });
+
+    test('пока качали, ушли из чата — не начинается', () async {
+      final ready = Completer<String?>();
+      player.loadFile = (_) => ready.future;
+      final pending = player.toggle(message());
+      await Future<void>.delayed(Duration.zero);
+      await player.stop();
+      ready.complete(file.path);
+      expect(await pending, isTrue);
+      expect(player.currentID, isNull);
+      expect(player.playing, isFalse);
+      expect(fake.calls, isEmpty);
+    });
+
+    test('пока качали, включили другое голосовое — скачавшееся не начинается', () async {
+      final ready = Completer<String?>();
+      player.loadFile = (m) => m.id == 'm1' ? ready.future : Future.value(file.path);
+      final pending = player.toggle(message(id: 'm1'));
+      await Future<void>.delayed(Duration.zero);
+      expect(await player.toggle(message(id: 'm2')), isTrue);
+      ready.complete(file.path);
+      expect(await pending, isTrue);
+      expect(player.currentID, 'm2');
+      expect(fake.calls, ['rate:1.0', 'play']);
+    });
+
+    test('пока качали, остановили и тапнули то же заново — играет только свежий запрос', () async {
+      final first = Completer<String?>();
+      final second = Completer<String?>();
+      var calls = 0;
+      player.loadFile = (_) => (++calls == 1 ? first : second).future;
+      final pending1 = player.toggle(message());
+      await Future<void>.delayed(Duration.zero);
+      await player.stop();
+      final pending2 = player.toggle(message());
+      await Future<void>.delayed(Duration.zero);
+      first.complete(file.path);
+      expect(await pending1, isTrue);
+      // Первый запрос устарел: ждём всё ещё второй.
+      expect(player.loading, isTrue);
+      expect(player.playing, isFalse);
+      second.complete(file.path);
+      expect(await pending2, isTrue);
+      expect(player.loading, isFalse);
+      expect(player.playing, isTrue);
+      expect(fake.calls, ['rate:1.0', 'play']);
+    });
+
+    test('повторный тап во время загрузки ничего не меняет', () async {
+      final ready = Completer<String?>();
+      var calls = 0;
+      player.loadFile = (_) {
+        calls++;
+        return ready.future;
+      };
+      final pending = player.toggle(message());
+      await Future<void>.delayed(Duration.zero);
+      expect(await player.toggle(message()), isTrue);
+      expect(calls, 1);
+      expect(player.loading, isTrue);
+      expect(player.playing, isFalse);
+      ready.complete(file.path);
+      expect(await pending, isTrue);
+      expect(fake.calls, ['rate:1.0', 'play']);
+    });
+
+    test('перемотка по волне во время загрузки не сдвигает прогресс', () async {
+      final ready = Completer<String?>();
+      player.loadFile = (_) => ready.future;
+      final pending = player.toggle(message());
+      await Future<void>.delayed(Duration.zero);
+      await player.seek('m1', 0.5);
+      expect(player.position, Duration.zero);
+      await player.stop();
+      ready.complete('');
+      expect(await pending, isTrue);
+    });
   });
 }
