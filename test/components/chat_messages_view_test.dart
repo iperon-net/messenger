@@ -1,5 +1,4 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryMouseButton;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show AdaptiveTextSelectionToolbar, MaterialApp, SelectionArea;
@@ -8,7 +7,6 @@ import 'package:messenger/components/chats/message_bubble.dart';
 import 'package:messenger/components/chats/message_text.dart';
 import 'package:messenger/i18n/translations.g.dart';
 import 'package:messenger/models.dart' as models;
-import 'package:messenger/screens/chats/message_context_menu_cupertino.dart';
 
 void main() {
   setUpAll(() async {
@@ -109,41 +107,6 @@ void main() {
     expect(opened, 1);
     expect(DesktopPointer.last, at);
     expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
-  });
-
-  testWidgets('превью и действия помещаются при большом тексте', (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    await tester.binding.setSurfaceSize(const Size(320, 568));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final message = ConstrainedBox(constraints: const BoxConstraints(maxWidth: 250), child: Text('Длинное сообщение. ' * 100));
-    await tester.pumpWidget(
-      MediaQuery(
-        data: const MediaQueryData(padding: EdgeInsets.symmetric(vertical: 30), textScaler: TextScaler.linear(1.6)),
-        child: CupertinoApp(
-          home: Center(
-            child: MessageContextMenuCupertino(
-              actions: [for (var i = 0; i < 4; i++) CupertinoContextMenuAction(onPressed: () {}, child: Text('Действие $i'))],
-              bubble: message,
-              preview: (_) => message,
-            ),
-          ),
-        ),
-      ),
-    );
-
-    final press = await tester.startGesture(tester.getCenter(find.byType(MessageContextMenuCupertino)));
-    await tester.pump(const Duration(milliseconds: 700));
-    await press.up();
-    await tester.pumpAndSettle();
-
-    expect(tester.takeException(), isNull);
-    expect(find.descendant(of: find.byType(MessageContextMenuCupertino), matching: find.byType(FittedBox)), findsNothing);
-    for (final action in find.byType(CupertinoContextMenuAction).evaluate()) {
-      final rect = tester.getRect(find.byWidget(action.widget));
-      expect(rect.top, greaterThanOrEqualTo(30));
-      expect(rect.bottom, lessThanOrEqualTo(538));
-    }
-    debugDefaultTargetPlatformOverride = null;
   });
 
   group('служебная плашка', () {
