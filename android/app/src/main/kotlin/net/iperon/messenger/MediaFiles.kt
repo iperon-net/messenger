@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -16,6 +17,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.core.content.ContextCompat
@@ -38,10 +40,13 @@ class MediaFileProvider : FileProvider()
  *    в другие приложения: доступ к ссылке система выдаёт тому, кто вставляет);
  *  - `saveToGallery` {path, video} → Pictures/Iperon или Movies/Iperon;
  *  - `saveFile` {path} → Download/Iperon;
- *  - `clipboardHasMedia` → есть ли в буфере обмена фото / видео (по описанию —
- *    без чтения, Android не показывает «вставлено из буфера»);
- *  - `pasteMedia` {dir} → фото / видео из буфера обмена (ссылки content://, например
- *    «Копировать» в галерее) файлами в `dir` → [{path, video}].
+ *  - `clipboardHasMedia` → есть ли в буфере обмена вложения — фото, видео или
+ *    файл (по описанию — без чтения, Android не показывает «вставлено из буфера»);
+ *  - `pasteMedia` {dir} → вложения из буфера обмена (ссылки content://, например
+ *    «Копировать» в галерее или из «Файлов») файлами в `dir`: каждый элемент —
+ *    один файл, порядок сохраняется; файл — всё, кроме текста (его вставляет
+ *    движок); имя — DISPLAY_NAME провайдера → [{path, video, file, name}]
+ *    (name пуст — файл остался `paste_…`).
  * Буфер обмена сменился — вызов `clipboardChanged` в Dart.
  * До Android 10 сохранение пишет в общую папку — нужно WRITE_EXTERNAL_STORAGE:
  * нет его — ошибка `permission` (Dart попросит и повторит).
@@ -93,6 +98,9 @@ class MediaFiles(
                 val dir = call.argument<String>("dir") ?: return result.error("args", "dir", null)
                 pasteMedia(File(dir), result)
             }
+            // Перехват вставки — только на iOS (KeyboardPaste); здесь пусто,
+            // чтобы фокус поля чата не сыпал ошибками канала.
+            "setKeyboardPaste" -> result.success(null)
             else -> result.notImplemented()
         }
     }
@@ -126,39 +134,59 @@ class MediaFiles(
         }
     }
 
+    /** Вложения в буфере (медиа или файл) — по типам описания. */
     private fun clipboardHasMedia(): Boolean {
         val description = clipboard.primaryClipDescription ?: return false
-        return description.hasMimeType("image/*") || description.hasMimeType("video/*")
+        // Вложение — любой тип, кроме текста (в т. ч. адресов — его вставляет
+        // движок текстом).
+        for (i in 0 until description.mimeTypeCount) {
+            if (!description.getMimeType(i).startsWith("text/")) return true
+        }
+        return false
     }
 
     private fun pasteMedia(dir: File, result: MethodChannel.Result) {
         val clip = clipboard.primaryClip ?: return result.success(emptyList<Map<String, Any>>())
         val resolver = context.contentResolver
-        val uris = (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
-        // Тип — у провайдера ссылки; не отдаёт — из описания клипа.
+        val items = (0 until clip.itemCount).map { clip.getItemAt(it) }
+        // Тип — у провайдера ссылки; не отдаёт — из описания клипа, кроме текста.
         val described = (0 until clip.description.mimeTypeCount)
             .map { clip.description.getMimeType(it) }
-            .firstOrNull { it.startsWith("image/") || it.startsWith("video/") }
+            .firstOrNull { !it.startsWith("text/") }
         io.execute {
             val pasted = mutableListOf<Map<String, Any>>()
             dir.mkdirs()
             val stamp = System.currentTimeMillis()
-            uris.forEachIndexed { i, uri ->
+            items.forEachIndexed { i, item ->
                 try {
+                    // Каждый элемент — один файл: видео → картинка → файл
+                    // (всё, кроме текста).
+                    val uri = item.uri ?: return@forEachIndexed
                     val mime = resolver.getType(uri) ?: described ?: return@forEachIndexed
+                    if (mime.startsWith("text/")) return@forEachIndexed
+                    val name = displayName(resolver, uri) ?: ""
                     val video = mime.startsWith("video/")
-                    if (!video && !mime.startsWith("image/")) return@forEachIndexed
-                    val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: if (video) "mp4" else "jpg"
-                    val out = File(dir, "paste_${stamp}_$i.$ext")
+                    val file = !video && !mime.startsWith("image/")
+                    val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: File(name).extension
+                    val out = File(dir, "paste_${stamp}_$i." + ext.ifEmpty { if (video) "mp4" else if (file) "bin" else "jpg" })
                     resolver.openInputStream(uri)?.use { input -> out.outputStream().use { input.copyTo(it) } } ?: return@forEachIndexed
-                    pasted.add(mapOf("path" to out.absolutePath, "video" to video))
+                    pasted.add(mapOf("path" to out.absolutePath, "video" to video, "file" to file, "name" to name))
                 } catch (e: Exception) {
                     // Нет доступа к ссылке / файл пропал — пропускаем.
-                    Log.w("MediaFiles", "paste $uri failed", e)
+                    Log.w("MediaFiles", "paste $item failed", e)
                 }
             }
             main.post { result.success(pasted) }
         }
+    }
+
+    /** Имя файла у провайдера ссылки; `null` — не говорит. */
+    private fun displayName(resolver: ContentResolver, uri: Uri): String? = try {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    } catch (e: Exception) {
+        null
     }
 
     private enum class Target(val directory: String) {

@@ -912,21 +912,29 @@ Future<_DesktopAttach?> _desktopAttachMenu(BuildContext context, {required bool 
   );
 }
 
-/// Вставка из буфера обмена (меню «Вставить» в поле ввода, картинка с
-/// клавиатуры на Android): фото и видео — тем же превью с подписью, что и
-/// из скрепки.
-Future<void> sendPastedMedia(BuildContext context, List<String> paths, {TextEditingController? input}) async {
-  if (paths.isEmpty || !checkSlowMode(context) || !checkNewcomer(context, media: true)) return;
-  await sendAttachmentDrafts(context, [for (final path in paths) attachmentDraft(path)], input: input);
+/// Вставка из буфера обмена (меню «Вставить» в поле ввода, подсказка
+/// клавиатуры iOS, картинка с клавиатуры на Android): фото и видео — тем же
+/// превью с подписью, что и из скрепки, файлы — файлами, как есть.
+Future<void> sendPastedMedia(BuildContext context, List<PastedFile> pasted, {TextEditingController? input}) async {
+  if (pasted.isEmpty || !checkSlowMode(context) || !checkNewcomer(context, media: true)) return;
+  await sendAttachmentDrafts(context, [for (final f in pasted) attachmentDraft(f.path, asFile: f.file)], input: input);
 }
 
 /// «Вставить» в поле ввода, когда в буфере обмена фото / видео (например,
 /// «Копировать» в галерее): они — файлами и в превью с подписью.
 Future<void> pasteClipboardMedia(BuildContext context, {TextEditingController? input}) async {
-  final paths = await MediaFiles.pasteMedia();
+  final pasted = await MediaFiles.pasteMedia();
   if (!context.mounted) return;
-  if (paths.isEmpty) return showChatToast(context, context.t.screenChat.pasteFailed);
-  await sendPastedMedia(context, paths, input: input);
+  await sendKeyboardPaste(context, pasted, input: input);
+}
+
+/// Вставка с клавиатуры iOS (перехват KeyboardPaste, событие keyboardPaste):
+/// вложения уже в файлах — пусто (например, «Запретить» в настройках) — тост,
+/// иначе путь «Вставить» из меню.
+Future<void> sendKeyboardPaste(BuildContext context, List<PastedFile> pasted, {TextEditingController? input}) async {
+  if (!context.mounted) return;
+  if (pasted.isEmpty) return showChatToast(context, context.t.screenChat.pasteFailed);
+  await sendPastedMedia(context, pasted, input: input);
 }
 
 /// Что поле ввода принимает с клавиатуры (Android: вставка картинки из буфера
@@ -937,7 +945,7 @@ const chatInsertMimeTypes = [...kDefaultContentInsertionMimeTypes, 'video/mp4', 
 Future<void> insertKeyboardMedia(BuildContext context, KeyboardInsertedContent content, {TextEditingController? input}) async {
   final path = await MediaFiles.saveInserted(content.data, content.mimeType);
   if (path == null || !context.mounted) return;
-  await sendPastedMedia(context, [path], input: input);
+  await sendPastedMedia(context, [PastedFile(path)], input: input);
 }
 
 /// Превью с подписью и сжатие выбранных вложений [items]: подпись, фото и

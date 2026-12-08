@@ -32,6 +32,25 @@ class MediaFile {
 /// Чем закончилось сохранение.
 enum MediaSaveResult { saved, canceled, denied, failed }
 
+/// Объект из буфера обмена, вставленный файлом во временный каталог: [path] —
+/// файл на диске (уже с настоящим именем, если оно было в буфере), [video] —
+/// видео, [file] — присылать файлом, как есть (не медиа), [name] — имя из
+/// буфера (пусто — осталось `paste_…`).
+class PastedFile {
+  final String path;
+  final bool video;
+  final bool file;
+  final String name;
+
+  const PastedFile(this.path, {this.video = false, this.file = false, this.name = ''});
+}
+
+/// Куда уходит вставка с клавиатуры iOS (перехват `paste:` в поле ввода
+/// движка, `ios/Runner/KeyboardPaste.swift`): активное поле чата. Ставится при
+/// фокусе поля (ComposeFormatMenu), снимается при потере фокуса и в dispose;
+/// цели нет — событие `keyboardPaste` игнорируется.
+typedef KeyboardPasteTarget = Future<void> Function(List<PastedFile> pasted);
+
 /// Вложения чата для системы: открыть в другом приложении, скопировать в буфер
 /// обмена (вставить в другой мессенджер), сохранить в галерею / файлы,
 /// поделиться. Нативная часть — канал `net.iperon.messenger/files`
@@ -49,6 +68,32 @@ class MediaFiles {
 
   /// Копии с настоящими именами старше этого удаляются при следующем экспорте.
   static const _exportTtl = Duration(hours: 1);
+
+  /// Активное поле чата для вставки с клавиатуры iOS (см. [KeyboardPasteTarget]).
+  static KeyboardPasteTarget? keyboardPasteTarget;
+
+  /// Включить/выключить перехват вставки в поле ввода iOS (подсказка
+  /// «Вставить из …» iOS 27, ⌘V с фото или файлом): пока включено, вложения
+  /// из буфера приходят событием keyboardPaste в [keyboardPasteTarget].
+  static Future<void> setKeyboardPaste(bool enabled) async {
+    try {
+      await _channel.invokeMethod<void>('setKeyboardPaste', {'dir': enabled ? await _pastePath() : null});
+    } catch (error, stackTrace) {
+      _logger.handle(error, stackTrace, 'media files: set keyboard paste');
+    }
+  }
+
+  /// Событие перехвата: вложения уже в файлах — отдать активному полю чата.
+  static Future<void> keyboardPaste(Object? arguments) async {
+    final target = keyboardPasteTarget;
+    final pasted = await parsePasted([
+      if (arguments is List)
+        for (final item in arguments)
+          if (item is Map<Object?, Object?>) item,
+    ]);
+    if (target == null) return _logger.debug('media files: keyboard paste without target');
+    await target(pasted);
+  }
 
   /// Открыть: iOS — Quick Look (в нём же «Поделиться»), Android — приложение
   /// для этого типа, десктоп — программа по умолчанию для типа, из копии в
@@ -187,8 +232,9 @@ class MediaFiles {
     return (await File(file.path).copy(target.path)).path;
   }
 
-  /// Есть ли в буфере обмена фото / видео (без чтения содержимого).
-  static Future<bool> clipboardHasMedia() async {
+  /// Есть ли в буфере обмена вложения (фото, видео или файл — без чтения
+  /// содержимого).
+  static Future<bool> clipboardHasAttachments() async {
     if (AppPlatform.isDesktop) return (await _desktopClipboard()) != null;
     try {
       return await _channel.invokeMethod<bool>('clipboardHasMedia') ?? false;
@@ -197,19 +243,42 @@ class MediaFiles {
     }
   }
 
-  /// Фото / видео из буфера обмена — файлами во временном каталоге (пусто —
+  /// Вложения из буфера обмена — файлами во временном каталоге (пусто —
   /// там их нет).
-  static Future<List<String>> pasteMedia() async {
+  static Future<List<PastedFile>> pasteMedia() async {
     if (AppPlatform.isDesktop) return _pasteDesktop();
     try {
       final pasted = await _channel.invokeListMethod<Map<Object?, Object?>>('pasteMedia', {'dir': await _pasteDir()});
-      final paths = [for (final item in pasted ?? const <Map<Object?, Object?>>[]) item['path'] as String];
-      _logger.info('media files: pasted ${paths.length} ${[for (final path in paths) p.basename(path)]}');
-      return paths;
+      final files = await parsePasted(pasted ?? const []);
+      _logger.info('media files: pasted ${files.length} ${[for (final f in files) p.basename(f.path)]}');
+      return files;
     } catch (error, stackTrace) {
       _logger.handle(error, stackTrace, 'media files: paste');
       return const [];
     }
+  }
+
+  /// Ответ канала `pasteMedia` → вставленные файлы: имя из буфера наводится
+  /// на файле, занятое — «имя (1).ext».
+  @visibleForTesting
+  static Future<List<PastedFile>> parsePasted(List<Map<Object?, Object?>> pasted) async => [
+    for (final item in pasted) await _pastedFile(item),
+  ];
+
+  /// Вставленный объект с настоящим именем: имя из буфера наводится на файле
+  /// (занятое — «имя (1).ext»); без него файл остаётся `paste_…`.
+  static Future<PastedFile> _pastedFile(Map<Object?, Object?> item) async {
+    final name = _safeName(item['name'] as String? ?? '');
+    var path = item['path'] as String;
+    if (name.isNotEmpty && name != p.basename(path)) {
+      final dir = p.dirname(path);
+      var target = p.join(dir, name);
+      for (var i = 1; await File(target).exists(); i++) {
+        target = p.join(dir, '${p.basenameWithoutExtension(name)} ($i)${p.extension(name)}');
+      }
+      path = (await File(path).rename(target)).path;
+    }
+    return PastedFile(path, video: item['video'] as bool? ?? false, file: item['file'] as bool? ?? false, name: name);
   }
 
   /// Десктоп (канала `files` нет): что вставлять из буфера — файлы (скопированные
@@ -230,15 +299,15 @@ class MediaFiles {
     }
   }
 
-  static Future<List<String>> _pasteDesktop() async {
+  static Future<List<PastedFile>> _pasteDesktop() async {
     final clipboard = await _desktopClipboard();
     if (clipboard == null) return const [];
     if (clipboard.files.isNotEmpty) {
       _logger.info('media files: pasted ${clipboard.files.length} files');
-      return clipboard.files;
+      return [for (final path in clipboard.files) PastedFile(path)];
     }
     final path = await saveInserted(clipboard.image, 'image/png');
-    return path == null ? const [] : [path];
+    return path == null ? const [] : [PastedFile(path)];
   }
 
   /// Картинка / видео с клавиатуры (Android: вставка из буфера Gboard,
@@ -260,8 +329,12 @@ class MediaFiles {
     return file.path;
   }
 
+  /// Путь каталога вставки; сам каталог создаёт натив при первой вставке
+  /// (перехват не делает файлового I/O в момент включения).
+  static Future<String> _pastePath() async => p.join((await getTemporaryDirectory()).path, 'media_paste');
+
   static Future<String> _pasteDir() async {
-    final dir = Directory(p.join((await getTemporaryDirectory()).path, 'media_paste'));
+    final dir = Directory(await _pastePath());
     await _cleanExports(dir);
     await dir.create(recursive: true);
     return dir.path;
@@ -322,14 +395,15 @@ class MediaFiles {
   }
 }
 
-/// Есть ли в буфере обмена фото / видео — для «Вставить» в меню поля ввода
-/// (меню строится синхронно, поэтому знаем заранее). Обновляется, когда поле
-/// получает фокус ([refresh]), при возврате в приложение и по сигналу
-/// Android о смене буфера.
+/// Есть ли в буфере обмена вложения (фото, видео или файл) — для «Вставить»
+/// в меню поля ввода (меню строится синхронно, поэтому знаем заранее).
+/// Обновляется, когда поле получает фокус ([refresh]), при возврате в
+/// приложение и по сигналу Android о смене буфера.
 class ClipboardMedia extends ValueNotifier<bool> {
   ClipboardMedia._() : super(false) {
     MediaFiles._channel.setMethodCallHandler((call) async {
       if (call.method == 'clipboardChanged') await refresh();
+      if (call.method == 'keyboardPaste') await MediaFiles.keyboardPaste(call.arguments);
     });
     _lifecycle = AppLifecycleListener(onResume: refresh);
   }
@@ -340,7 +414,7 @@ class ClipboardMedia extends ValueNotifier<bool> {
   late final AppLifecycleListener _lifecycle;
 
   Future<void> refresh() async {
-    value = await MediaFiles.clipboardHasMedia();
-    MediaFiles._logger.debug('media files: clipboard has media=$value');
+    value = await MediaFiles.clipboardHasAttachments();
+    MediaFiles._logger.debug('media files: clipboard has attachments=$value');
   }
 }

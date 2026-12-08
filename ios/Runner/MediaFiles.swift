@@ -15,10 +15,17 @@ import UniformTypeIdentifiers
 ///   ошибка `denied` — доступа нет;
 /// - `saveFile` {path} → «Сохранить в Файлы» (экспорт копии); `false` —
 ///   отменили;
-/// - `clipboardHasMedia` → есть ли в буфере обмена фото / видео (по типам,
-///   без чтения содержимого — iOS не спрашивает «Разрешить вставку»);
-/// - `pasteMedia` {dir} → фото / видео из буфера обмена файлами в `dir`
-///   (картинки не JPEG / PNG / GIF — перекодируются в JPEG) → [{path, video}].
+/// - `clipboardHasMedia` → есть ли в буфере обмена вложения — фото, видео или
+///   файл (по типам, без чтения содержимого — iOS не спрашивает «Разрешить
+///   вставку»);
+/// - `pasteMedia` {dir} → вложения из буфера обмена файлами в `dir`: каждый
+///   элемент — один файл, порядок сохраняется, тип по приоритету видео →
+///   картинка → файл (картинки не JPEG / PNG / GIF — перекодируются в JPEG;
+///   файл — любой тип, кроме строк и адресов, их вставляет движок текстом) →
+///   [{path, video, file, name}] (`name` — имя из буфера, например у копии из
+///   «Файлов»; пусто — файл остался `paste_…`);
+/// - `setKeyboardPaste` {dir} → включить/выключить перехват вставки в поле
+///   ввода (KeyboardPaste): вложения приходят событием `keyboardPaste`.
 /// Буфер сменился, пока приложение на экране, — вызов `clipboardChanged` в Dart.
 final class MediaFiles: NSObject {
   static let shared = MediaFiles()
@@ -33,6 +40,9 @@ final class MediaFiles: NSObject {
       self?.handle(call, result: result)
     }
     self.channel = channel
+    // Подсказка клавиатуры iOS 27 и ⌘V с фото или файлом: перехват paste в
+    // поле ввода движка (см. KeyboardPaste).
+    KeyboardPaste.shared.install(channel: channel)
     // Буфер сменился, пока мы на экране (скопировали здесь же) — сказать Dart.
     NotificationCenter.default.addObserver(
       forName: UIPasteboard.changedNotification, object: nil, queue: .main
@@ -66,6 +76,9 @@ final class MediaFiles: NSObject {
         return result(FlutterError(code: "args", message: "dir", details: nil))
       }
       pasteMedia(into: URL(fileURLWithPath: dir), result: result)
+    case "setKeyboardPaste":
+      KeyboardPaste.shared.setActive(args["dir"] as? String)
+      result(nil)
     case "saveFile":
       guard let path = args["path"] as? String else {
         return result(FlutterError(code: "args", message: "path", details: nil))
@@ -109,33 +122,46 @@ final class MediaFiles: NSObject {
     }
   }
 
-  /// Фото / видео в буфере — по типам элементов.
-  private static func clipboardHasMedia() -> Bool {
+  /// Вложения в буфере (медиа или файл) — по типам элементов. Читается и
+  /// перехватом вставки (KeyboardPaste).
+  static func clipboardHasMedia() -> Bool {
     let pasteboard = UIPasteboard.general
     if pasteboard.hasImages { return true }
     // hasImages знает не все форматы (HEIC из «Фото») — смотрим и по типам.
     return pasteboard.types.contains { type in
       guard let type = UTType(type) else { return false }
-      return type.conforms(to: .image) || type.conforms(to: .movie)
+      if type.conforms(to: .image) || type.conforms(to: .movie) { return true }
+      // Строки (в т. ч. HTML и RTF) и адреса — не вложение: их вставляет движок
+      // текстом. Копия файла из «Файлов» (public.file-url) — вложение.
+      if type.conforms(to: .text) { return false }
+      return !(type.conforms(to: .url) && !type.conforms(to: .fileURL))
     }
   }
 
   private func pasteMedia(into dir: URL, result: @escaping FlutterResult) {
     let items = UIPasteboard.general.items
     DispatchQueue.global(qos: .userInitiated).async {
-      try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-      let stamp = Int(Date().timeIntervalSince1970 * 1000)
-      var pasted: [[String: Any]] = []
-      for (i, item) in items.enumerated() {
-        let types = item.keys.compactMap { key in UTType(key).map { (key, $0) } }
-        if let (key, type) = types.first(where: { $0.1.conforms(to: .movie) }),
-           let data = Self.data(item[key]) {
-          let url = dir.appendingPathComponent("paste_\(stamp)_\(i).\(type.preferredFilenameExtension ?? "mp4")")
-          if (try? data.write(to: url)) != nil { pasted.append(["path": url.path, "video": true]) }
-          continue
-        }
-        guard let (key, type) = types.first(where: { $0.1.conforms(to: .image) }) else { continue }
-        var data = Self.data(item[key])
+      let pasted = Self.extract(items, into: dir, stamp: Int(Date().timeIntervalSince1970 * 1000))
+      DispatchQueue.main.async { result(pasted) }
+    }
+  }
+
+  /// Вложения из элементов буфера [items] файлами в [dir] — прочтением
+  /// пользуется и перехват вставки (KeyboardPaste). См. комментарий канала.
+  static func extract(_ items: [[String: Any]], into dir: URL, stamp: Int) -> [[String: Any]] {
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    var pasted: [[String: Any]] = []
+    for (i, item) in items.enumerated() {
+      // Тип — первый подходящий по приоритету: видео → картинка → файл.
+      let types = item.keys.compactMap { key in UTType(key).map { (key, $0) } }
+      if let (key, type) = types.first(where: { $0.1.conforms(to: .movie) }),
+         let data = data(item[key]),
+         let entry = write(data, ext: type.preferredFilenameExtension ?? "mp4", video: true, file: false, name: "", dir: dir, stamp: stamp, i: i) {
+        pasted.append(entry)
+        continue
+      }
+      if let (key, type) = types.first(where: { $0.1.conforms(to: .image) }) {
+        var data = data(item[key])
         var ext = type.preferredFilenameExtension ?? "jpg"
         // HEIC, TIFF и прочее — в JPEG: так фото уйдёт как обычное.
         if ![UTType.jpeg, .png, .gif].contains(type) {
@@ -143,12 +169,43 @@ final class MediaFiles: NSObject {
           data = image?.jpegData(compressionQuality: 0.95)
           ext = "jpg"
         }
-        guard let data else { continue }
-        let url = dir.appendingPathComponent("paste_\(stamp)_\(i).\(ext)")
-        if (try? data.write(to: url)) != nil { pasted.append(["path": url.path, "video": false]) }
+        if let data, let entry = write(data, ext: ext, video: false, file: false, name: "", dir: dir, stamp: stamp, i: i) {
+          pasted.append(entry)
+        }
+        continue
       }
-      DispatchQueue.main.async { result(pasted) }
+      // Копия файла из «Файлов»: данные по ссылке, имя — настоящее.
+      if let (key, _) = types.first(where: { $0.1.conforms(to: .fileURL) }), let url = item[key] as? URL,
+         let data = try? Data(contentsOf: url, options: .mappedIfSafe) {
+        let ext = url.pathExtension
+        if let entry = write(data, ext: ext.isEmpty ? "bin" : ext, video: false, file: true, name: url.lastPathComponent, dir: dir, stamp: stamp, i: i) {
+          pasted.append(entry)
+        }
+        continue
+      }
+      // Прочий тип — файлом как есть.
+      if let (key, type) = types.first(where: { isFileType($0.1) }),
+         let data = data(item[key]),
+         let entry = write(data, ext: type.preferredFilenameExtension ?? "bin", video: false, file: true, name: "", dir: dir, stamp: stamp, i: i) {
+        pasted.append(entry)
+      }
     }
+    return pasted
+  }
+
+  /// Записать данные в `paste_<штамп>_<номер>.<расширение>`; настоящее имя
+  /// ([name]) наводит Dart — уникальное в каталоге. `nil` — не записалось.
+  private static func write(_ data: Data, ext: String, video: Bool, file: Bool, name: String, dir: URL, stamp: Int, i: Int) -> [String: Any]? {
+    let url = dir.appendingPathComponent("paste_\(stamp)_\(i).\(ext)")
+    guard (try? data.write(to: url)) != nil else { return nil }
+    return ["path": url.path, "video": video, "file": file, "name": name]
+  }
+
+  /// Прочий тип — файл, кроме строк (в т. ч. HTML и RTF) и адресов, кроме
+  /// копии файла (public.file-url).
+  private static func isFileType(_ type: UTType) -> Bool {
+    if type.conforms(to: .text) { return false }
+    return !(type.conforms(to: .url) && !type.conforms(to: .fileURL))
   }
 
   /// Содержимое элемента буфера: данные, картинка или ссылка на файл.

@@ -14,6 +14,7 @@ import '../../chats/message_formatting.dart';
 import '../../desktop.dart';
 import '../../i18n/translations.g.dart';
 import '../../models.dart' as models;
+import 'chat_common.dart';
 import 'compose_controller.dart';
 
 /// Меню форматирования по выделению в поле ввода (как в Telegram): к обычным
@@ -46,7 +47,27 @@ class ComposeFormatMenu {
   }
 
   void _onFocus() {
-    if (onPasteMedia != null && (focus?.hasFocus ?? false)) unawaited(ClipboardMedia.instance.refresh());
+    if (onPasteMedia == null) return;
+    final active = focus?.hasFocus ?? false;
+    if (active) {
+      // Поле чата активно для вставки с клавиатуры iOS (подсказка «Вставить из
+      // …», ⌘V с фото или файлом): включаем перехват и маршрут события — общему
+      // с «Вставить» пути. Контекст — под провайдером чата (focus.context).
+      unawaited(MediaFiles.setKeyboardPaste(true));
+      unawaited(ClipboardMedia.instance.refresh());
+      final context = focus?.context;
+      _pasteTarget = context == null ? null : (pasted) => sendKeyboardPaste(context, pasted, input: input);
+      MediaFiles.keyboardPasteTarget = _pasteTarget;
+    } else {
+      // Снимаем только своё: если фокус сразу перешёл в поле другого чата
+      // (планшет, две панели), его «включил» приходит тем же пакетом —
+      // активным остаётся тот, кто включил последним.
+      if (_pasteTarget != null && identical(MediaFiles.keyboardPasteTarget, _pasteTarget)) {
+        unawaited(MediaFiles.setKeyboardPaste(false));
+        MediaFiles.keyboardPasteTarget = null;
+      }
+      _pasteTarget = null;
+    }
   }
 
   List<models.ChatMember> get _members => [
@@ -79,9 +100,18 @@ class ComposeFormatMenu {
   bool _formats = false;
   TextSelection? _selection;
 
+  /// Цель вставки этого меню — та, что сейчас в MediaFiles
+  /// ([MediaFiles.keyboardPasteTarget]); по идентичности снимаем только своё.
+  KeyboardPasteTarget? _pasteTarget;
+
   void dispose() {
     input.removeListener(_onChange);
     focus?.removeListener(_onFocus);
+    if (_pasteTarget != null && identical(MediaFiles.keyboardPasteTarget, _pasteTarget)) {
+      unawaited(MediaFiles.setKeyboardPaste(false));
+      MediaFiles.keyboardPasteTarget = null;
+    }
+    _pasteTarget = null;
   }
 
   // Выделение сменилось — снова обычное меню.

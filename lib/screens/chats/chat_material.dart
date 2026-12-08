@@ -526,7 +526,7 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
 
   /// ⌘/Ctrl+V (десктоп): файлы или картинка из буфера — превью с подписью.
   Future<bool> _pasteByKey(BuildContext context) async {
-    if (!await MediaFiles.clipboardHasMedia() || !context.mounted) return false;
+    if (!await MediaFiles.clipboardHasAttachments() || !context.mounted) return false;
     await pasteClipboardMedia(context, input: _input);
     return true;
   }
@@ -653,7 +653,7 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
                   scroll: _scroll,
                   child: ChatDropTarget(
                     enabled: chat != null && chat.canPost && !state.commentsBlocked && !state.selecting,
-                    onFiles: (paths) => sendPastedMedia(context, paths, input: _input),
+                    onFiles: (paths) => sendPastedMedia(context, [for (final path in paths) PastedFile(path)], input: _input),
                     child: Scaffold(
                       backgroundColor: dark ? const Color(0xFF000000) : Theme.of(context).colorScheme.surfaceContainerLow,
                       appBar: state.selecting

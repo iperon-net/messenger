@@ -1706,8 +1706,8 @@ class Translations$screenChat$en {
 	/// en: 'Couldn't copy'
 	String get copyFailed => 'Couldn\'t copy';
 
-	/// en: 'Couldn't paste the photo or video'
-	String get pasteFailed => 'Couldn\'t paste the photo or video';
+	/// en: 'Couldn't paste the photo, video or file'
+	String get pasteFailed => 'Couldn\'t paste the photo, video or file';
 
 	/// en: 'Drop files here to send them'
 	String get dropFiles => 'Drop files here to send them';
@@ -6462,7 +6462,7 @@ extension on Translations {
 			'screenChat.galleryDenied' => 'No access to the gallery — allow it in Settings',
 			'screenChat.saveFailed' => 'Couldn\'t save',
 			'screenChat.copyFailed' => 'Couldn\'t copy',
-			'screenChat.pasteFailed' => 'Couldn\'t paste the photo or video',
+			'screenChat.pasteFailed' => 'Couldn\'t paste the photo, video or file',
 			'screenChat.dropFiles' => 'Drop files here to send them',
 			'screenChat.edit' => 'Edit',
 			'screenChat.editing' => 'Editing',

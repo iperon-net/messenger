@@ -737,7 +737,7 @@ class _Translations$screenChat$ru extends Translations$screenChat$en {
 	@override String get galleryDenied => 'Нет доступа к галерее — разрешите его в настройках';
 	@override String get saveFailed => 'Не удалось сохранить';
 	@override String get copyFailed => 'Не удалось скопировать';
-	@override String get pasteFailed => 'Не удалось вставить фото или видео';
+	@override String get pasteFailed => 'Не удалось вставить фото, видео или файл';
 	@override String get dropFiles => 'Отпустите файлы, чтобы отправить';
 	@override String get edit => 'Изменить';
 	@override String get editing => 'Редактирование';
@@ -3069,7 +3069,7 @@ extension on TranslationsRu {
 			'screenChat.galleryDenied' => 'Нет доступа к галерее — разрешите его в настройках',
 			'screenChat.saveFailed' => 'Не удалось сохранить',
 			'screenChat.copyFailed' => 'Не удалось скопировать',
-			'screenChat.pasteFailed' => 'Не удалось вставить фото или видео',
+			'screenChat.pasteFailed' => 'Не удалось вставить фото, видео или файл',
 			'screenChat.dropFiles' => 'Отпустите файлы, чтобы отправить',
 			'screenChat.edit' => 'Изменить',
 			'screenChat.editing' => 'Редактирование',
