@@ -12,12 +12,14 @@ import UIKit
 /// случаях работает оригинал движка — вставка текста, поведение не меняется
 /// ни в одном поле приложения (см. docs/plans/17-clipboard-paste.md).
 ///
-/// Подменяются два метода класса движка, найденного по имени: в класс
-/// добавляются helper-селекторы с нашими реализациями, IMP меняются местами —
-/// после обмена `canPerformAction:` и `paste:` на поле попадают в наш код, а
-/// вызов helper внутри него — в оригинал движка. Ставится один раз в
-/// MediaFiles.attach; подменённые методы — self это поле движка, своих
-/// ivar не трогаем (только статика).
+/// Подменяются реализации двух методов класса движка, найденного по имени
+/// (method_setImplementation), оригинальные IMP сохраняются и зовутся в наших
+/// методах напрямую. Вызов «оригинала» через селектор не годится: Swift
+/// девиртуализует его в прямой вызов нашего же метода (класс final), метод
+/// звал бы сам себя до переполнения стека — так и падало на устройстве
+/// (crashlog v0.0.702, «Thread stack size exceeded due to excessive
+/// recursion»). Ставится один раз в MediaFiles.attach; подменённые методы —
+/// self это поле движка, своих ivar не трогаем (только статика).
 final class KeyboardPaste: NSObject {
   static let shared = KeyboardPaste()
 
@@ -30,12 +32,26 @@ final class KeyboardPaste: NSObject {
 
   private static var installed = false
 
+  /// Оригинальные реализации движка (первый аргумент IMP — receiver, второй —
+  /// `_cmd` вызываемого метода).
+  private typealias CanPerform = @convention(c) (AnyObject, Selector, Selector, Any?) -> Bool
+  private typealias Paste = @convention(c) (AnyObject, Selector, Any?) -> Void
+  private static var originalCanPerform: CanPerform?
+  private static var originalPaste: Paste?
+
   func install(channel: FlutterMethodChannel) {
     Self.channel = channel
-    guard !Self.installed, let field = NSClassFromString("FlutterTextInputView") else { return }
+    guard !Self.installed, let field = NSClassFromString("FlutterTextInputView"),
+          let canPerform = class_getInstanceMethod(field, #selector(UIResponder.canPerformAction(_:withSender:))),
+          let paste = class_getInstanceMethod(field, #selector(UIResponder.paste(_:))),
+          let ourCanPerform = class_getInstanceMethod(Self.self, #selector(KeyboardPaste.iperonCanPerformAction(_:withSender:))),
+          let ourPaste = class_getInstanceMethod(Self.self, #selector(KeyboardPaste.iperonPaste(_:)))
+    else { return }
     Self.installed = true
-    Self.swizzle(field, original: #selector(UIResponder.canPerformAction(_:withSender:)), helper: #selector(KeyboardPaste.iperonCanPerformAction(_:withSender:)))
-    Self.swizzle(field, original: #selector(UIResponder.paste(_:)), helper: #selector(KeyboardPaste.iperonPaste(_:)))
+    Self.originalCanPerform = unsafeBitCast(method_getImplementation(canPerform), to: CanPerform.self)
+    Self.originalPaste = unsafeBitCast(method_getImplementation(paste), to: Paste.self)
+    method_setImplementation(canPerform, method_getImplementation(ourCanPerform))
+    method_setImplementation(paste, method_getImplementation(ourPaste))
   }
 
   /// Dart включил (каталог для файлов) или выключил (`nil`) активное поле чата.
@@ -43,31 +59,21 @@ final class KeyboardPaste: NSObject {
     Self.activeDir = dir.map(URL.init(fileURLWithPath:))
   }
 
-  /// Добавить в класс [field] helper с нашей реализацией и обменять его IMP с
-  /// оригиналом ([original]): после обмена [original] на поле зовёт наш метод,
-  /// а вызов helper внутри него — оригинал движка.
-  private static func swizzle(_ field: AnyClass, original: Selector, helper: Selector) {
-    guard let originalMethod = class_getInstanceMethod(field, original),
-          let ours = class_getInstanceMethod(Self.self, helper)
-    else { return }
-    class_addMethod(field, helper, method_getImplementation(ours), method_getTypeEncoding(ours))
-    guard let helperMethod = class_getInstanceMethod(field, helper) else { return }
-    method_exchangeImplementations(originalMethod, helperMethod)
-  }
-
   // MARK: - Подменённые методы
 
   @objc func iperonCanPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-    guard Self.activeDir != nil, action == #selector(UIResponder.paste(_:)), MediaFiles.clipboardHasMedia() else {
-      // Не поле чата / не вставка / вложений нет — как умеет движок.
-      return iperonCanPerformAction(action, withSender: sender)
+    if Self.activeDir != nil, action == #selector(UIResponder.paste(_:)), MediaFiles.clipboardHasMedia() {
+      return true
     }
-    return true
+    // Не поле чата / не вставка / вложений нет — как умеет движок.
+    return Self.originalCanPerform?(self, #selector(UIResponder.canPerformAction(_:withSender:)), action, sender) ?? false
   }
 
   @objc func iperonPaste(_ sender: Any?) {
     guard let dir = Self.activeDir, MediaFiles.clipboardHasMedia() else {
-      return iperonPaste(sender)
+      // Не поле чата / вложений нет — вставка текста, как умеет движок.
+      Self.originalPaste?(self, #selector(UIResponder.paste(_:)), sender)
+      return
     }
     // Буфер читаем синхронно здесь, в пользовательском действии вставки;
     // файлы и событие в Dart — в фоне, тап не ждёт.
