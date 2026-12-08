@@ -5,10 +5,13 @@ import 'package:flutter/foundation.dart';
 
 import '../../auth.dart';
 import '../../chats/chats_media.dart' show chatMediaContentType;
+import '../../chats/chats_remote_data_source.dart' show chatsDataSource;
 import '../../chats/chats_sync.dart' show ChatsOfflineException;
 import '../../chats/secret/secret_chats_list.dart';
 import '../../chats/secret/secret_chats_media.dart';
 import '../../chats/secret/secret_chats_sync.dart';
+import '../../chats/voice_file.dart';
+import '../../chats/voice_player.dart';
 import '../../constants.dart';
 import '../../crypto.dart';
 import '../../i18n/translations.g.dart';
@@ -51,6 +54,9 @@ class SecretChatCubit extends Cubit<SecretChatState> with MessageDust<SecretChat
     _chatID = utils.hexToBytes(chatID);
     _visible = markRead;
     emit(state.copyWith(status: Status.loading, chatID: chatID));
+    // Голосовое, тап по которому раньше автозагрузки: файл качает вне очереди
+    // ([SecretChatsMedia]); обычный чат, если открыт рядом, — через источник чатов.
+    VoicePlayer.instance.loadFile = voiceFileLoader(chatsDataSource(demo: false));
     _changes = repositories.db.onChange(SecretChatsRepository.tables).listen((_) => _reload());
     // Прогресс загрузки / скачивания вложений — перерисовать ленту.
     _uploads = _sync.uploadChanged.listen(

@@ -15,11 +15,18 @@ typedef AudioPlayerFactory = AudioPlayer Function();
 /// Отчёт об ошибке (в приложении — `Logger.handle`); в тестах подменяют.
 typedef ErrorReporter = void Function(Object error, StackTrace stackTrace, String context);
 
+/// Файл голосового, которого ещё нет в кэше: скачивание вне очереди
+/// автозагрузки (тап по пузырю раньше, чем дошла очередь). Путь к файлу; пусто
+/// — не получилось (нет сети, файла больше нет); `null` — файла нет и не будет
+/// (демо): воспроизведение имитируется.
+typedef VoiceFileLoader = Future<String?> Function(models.Message message);
+
 /// Проигрывание голосовых: одно на всё приложение (новое останавливает
 /// предыдущее), пузыри слушают [VoicePlayer.instance] и рисуют прогресс.
 ///
 /// В демо у голосовых из истории нет файла — тогда проигрывание имитируется
-/// таймером (прогресс идёт, звука нет).
+/// таймером (прогресс идёт, звука нет). В настоящих чатах файл должен успеть
+/// скачаться: пока его нет, тап ждёт ([loadFile]) и включает готовое.
 ///
 /// Скорость (docs/plans/08-voice-playback-speed.md): каждое голосовое
 /// стартует со [startRate] — настройки устройства «Данные и память → Скорость
@@ -48,9 +55,21 @@ class VoicePlayer extends ChangeNotifier {
   AudioPlayer? _player;
   Timer? _fake;
 
+  /// Номер запроса на воспроизведение: каждый тап и [stop] начинают новый —
+  /// ждавший файл ([_playWhenLoaded]) видит устаревший и молча выходит.
+  int _ticket = 0;
+
+  /// Файл голосового вне очереди автозагрузки (см. [VoiceFileLoader]); `null`
+  /// — файла нет и не будет (демо). Ставит cubit открытого чата.
+  VoiceFileLoader? loadFile;
+
   /// Сообщение, которое играет или стоит на паузе; `null` — ничего.
   String? currentID;
   bool playing = false;
+
+  /// Файл текущего голосового ещё качается (тап по нему раньше автозагрузки):
+  /// включим, как только готов.
+  bool loading = false;
   Duration position = Duration.zero;
   Duration total = Duration.zero;
 
@@ -99,10 +118,18 @@ class VoicePlayer extends ChangeNotifier {
   /// отмечает входящее прослушанным.
   Stream<models.Message> get started => _started.stream;
 
-  /// Тап по кнопке в пузыре: играть / пауза / продолжить.
-  Future<void> toggle(models.Message message) async {
+  /// Тап по кнопке в пузыре: играть / пауза / продолжить. `false` — включить
+  /// не удалось (файл не скачался): ничего не играет.
+  Future<bool> toggle(models.Message message) async {
     if (message.id == currentID) {
-      return playing ? pause() : resume();
+      // Ждём файл: повторный тап не начинает заново.
+      if (loading) return true;
+      if (playing) {
+        await pause();
+      } else {
+        await resume();
+      }
+      return true;
     }
     await stop();
     currentID = message.id;
@@ -110,18 +137,64 @@ class VoicePlayer extends ChangeNotifier {
     position = Duration.zero;
     // Новое голосовое — со стартовой скорости из настройки.
     rate = startRate;
+    final path = message.localPath;
+    if (path.isNotEmpty && File(path).existsSync()) {
+      await _start(message, path);
+    } else if (loadFile case final load?) {
+      return _playWhenLoaded(message, load, _ticket);
+    } else {
+      _imitate(message);
+    }
+    return true;
+  }
+
+  /// Демо: файла нет — имитация (прогресс ведёт таймер).
+  void _imitate(models.Message message) {
     playing = true;
     notifyListeners();
     _started.add(message);
-    if (message.localPath.isEmpty || !File(message.localPath).existsSync()) {
-      _startFake();
-      return;
-    }
+    _startFake();
+  }
+
+  /// Начать воспроизведение готового файла [path].
+  Future<void> _start(models.Message message, String path) async {
+    playing = true;
+    notifyListeners();
+    _started.add(message);
     final player = _player ??= _create();
     // Скорость — до старта: платформы на паузе только запоминают её, поэтому
     // воспроизведение начинается сразу с нужной, без рывка на 1×.
     await _applyRateToEngine();
-    await player.play(DeviceFileSource(message.localPath));
+    await player.play(DeviceFileSource(path));
+  }
+
+  /// Файла ещё нет (тап по голосовому раньше автозагрузки): качаем вне
+  /// очереди ([load]) и начинаем, как только готов. Пока качали, включили
+  /// другое, то же заново или остановили ([stop]) — номер запроса
+  /// ([ticket]) устарел, не начинаем: тап обработан.
+  Future<bool> _playWhenLoaded(models.Message message, VoiceFileLoader load, int ticket) async {
+    loading = true;
+    notifyListeners();
+    String? path;
+    try {
+      path = await load(message);
+    } catch (e, s) {
+      _reportError(e, s, 'VoicePlayer.loadFile');
+      path = '';
+    }
+    if (ticket != _ticket) return true;
+    loading = false;
+    if (path == null) {
+      // Файла нет и не будет (демо).
+      _imitate(message);
+      return true;
+    }
+    if (path.isEmpty || !File(path).existsSync()) {
+      await stop();
+      return false;
+    }
+    await _start(message, path);
+    return true;
   }
 
   Future<void> pause() async {
@@ -144,18 +217,20 @@ class VoicePlayer extends ChangeNotifier {
 
   /// Тап/протяжка по волне текущего голосового — перемотка на долю [fraction].
   Future<void> seek(String id, double fraction) async {
-    if (id != currentID) return;
+    if (id != currentID || loading) return;
     position = total * fraction.clamp(0.0, 1.0);
     notifyListeners();
     if (_fake == null) await _player?.seek(position);
   }
 
   Future<void> stop() async {
+    _ticket++;
     _fake?.cancel();
     _fake = null;
     final wasActive = currentID != null;
     currentID = null;
     playing = false;
+    loading = false;
     position = Duration.zero;
     if (wasActive) notifyListeners();
     await _player?.stop();

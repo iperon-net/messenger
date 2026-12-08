@@ -2583,7 +2583,12 @@ class ChatsRemoteDataSource implements ChatsDataSource {
   /// Скачивания в очереди и идущие: cdnID (hex) → получено / всего байт
   /// шифротекста (0 / 0 — ещё ждёт очереди).
   final _downloads = <String, ({int received, int total})>{};
-  final _downloadQueue = <({String key, models.CDN cdn, String chatID, int? messageID})>[];
+
+  /// Очередь автозагрузки; `first` — в её начале ([_mediaFile]).
+  final _downloadQueue = <({String key, models.CDN cdn, String chatID, int? messageID, bool first})>[];
+
+  /// Идущие скачивания: cdnID (hex) → завершение.
+  final _downloadJobs = <String, Future<void>>{};
   var _activeDownloads = 0;
   static const _maxDownloads = 3;
 
@@ -2623,7 +2628,8 @@ class ChatsRemoteDataSource implements ChatsDataSource {
   /// (автозагрузка всех вложений открытого чата) и отдаёт пусто. [messageID] —
   /// серверное сообщение с этим файлом: по нему берётся свежая ссылка, если
   /// старая не открывается (null — неотправленная пересылка, без обновления).
-  Future<String> _mediaFile(CDN file, String chatID, int? messageID) async {
+  /// [first] — в начало очереди (голосовые: маленькие, их слушают сразу).
+  Future<String> _mediaFile(CDN file, String chatID, int? messageID, {bool first = false}) async {
     if (file.cdnID.isEmpty) return '';
     final key = idHex(file.cdnID);
     final known = _mediaPaths[key];
@@ -2634,9 +2640,40 @@ class ChatsRemoteDataSource implements ChatsDataSource {
     final failed = _downloadFailed[key];
     if (failed != null && DateTime.now().difference(failed) < _downloadRetry) return '';
     _downloads[key] = (received: 0, total: 0);
-    _downloadQueue.add((key: key, cdn: models.CDN.fromProto(file), chatID: chatID, messageID: messageID));
+    // Приоритетные — впереди остальных, но друг за другом.
+    final at = first ? _downloadQueue.indexWhere((job) => !job.first) : -1;
+    _downloadQueue.insert(at < 0 ? _downloadQueue.length : at, (
+      key: key,
+      cdn: models.CDN.fromProto(file),
+      chatID: chatID,
+      messageID: messageID,
+      first: first,
+    ));
     _pumpDownloads();
     return '';
+  }
+
+  /// Файл голосового к прослушиванию — вне очереди: ещё не скачан (тап по
+  /// пузырю раньше, чем дошла автозагрузка, или она не удалась) — качаем
+  /// сейчас, не дожидаясь своей очереди. Пусто — не получилось.
+  Future<String> _mediaFileNow(CDN file, String chatID, int? messageID) async {
+    if (file.cdnID.isEmpty) return '';
+    final key = idHex(file.cdnID);
+    final known = await _mediaFile(file, chatID, messageID);
+    if (known.isNotEmpty && File(known).existsSync()) return known;
+    // Путь помним, а файла на диске уже нет (система почистила кэш) — заново.
+    _mediaPaths.remove(key);
+    final running = _downloadJobs[key];
+    if (running != null) {
+      await running;
+    } else {
+      _downloadQueue.removeWhere((job) => job.key == key);
+      _downloadFailed.remove(key);
+      _downloads[key] = (received: 0, total: 0);
+      _notifyMedia(chatID);
+      await _runDownload(key, models.CDN.fromProto(file), chatID, messageID);
+    }
+    return _mediaPaths[key] ?? '';
   }
 
   void _pumpDownloads() {
@@ -2644,12 +2681,20 @@ class ChatsRemoteDataSource implements ChatsDataSource {
       final job = _downloadQueue.removeAt(0);
       _activeDownloads++;
       unawaited(
-        _download(job.key, job.cdn, job.chatID, job.messageID).whenComplete(() {
+        _runDownload(job.key, job.cdn, job.chatID, job.messageID).whenComplete(() {
           _activeDownloads--;
           _pumpDownloads();
         }),
       );
     }
+  }
+
+  /// Запустить скачивание и запомнить его завершение: внеочередное ждёт
+  /// идущее, а не качает то же самое вторым запросом.
+  Future<void> _runDownload(String key, models.CDN cdn, String chatID, int? messageID) {
+    final running = _download(key, cdn, chatID, messageID).whenComplete(() => _downloadJobs.remove(key));
+    _downloadJobs[key] = running;
+    return running;
   }
 
   Future<void> _download(String key, models.CDN cdn, String chatID, int? messageID) async {
@@ -2698,7 +2743,7 @@ class ChatsRemoteDataSource implements ChatsDataSource {
     var received = 0;
     var total = 0;
     for (final media in content.media) {
-      final path = media.hasFile() ? await _mediaFile(media.file, chatID, messageID) : '';
+      final path = media.hasFile() ? await _mediaFile(media.file, chatID, messageID, first: message.kind == models.MessageKind.voice) : '';
       paths.add(path);
       thumbs.add(media.hasThumbFile() ? await _mediaFile(media.thumbFile, chatID, messageID) : '');
       final progress = media.hasFile() ? _downloads[idHex(media.file.cdnID)] : null;
@@ -3538,6 +3583,23 @@ class ChatsRemoteDataSource implements ChatsDataSource {
     } catch (error, stackTrace) {
       _logger.handle(error, stackTrace);
     }
+  }
+
+  /// Файл голосового к прослушиванию — вне очереди автозагрузки ([_mediaFileNow]).
+  @override
+  Future<String?> voiceFile(models.Message message) async {
+    final id = serverMessageID(message.id);
+    final chat = idBytes(message.chatID);
+    if (id == null || chat.isEmpty || !_auth.isAuthorized) return '';
+    // Тап по голосовому раньше автозагрузки: без этого ждали бы очередь, ведя
+    // прогресс без звука.
+    _logger.info('chats: voice file ahead of the download queue chat=${message.chatID} message=$id');
+    final raw = await _store.message(userID: _sync.me, chatID: chat, messageID: id);
+    if (raw == null) return '';
+    for (final media in raw.content.media) {
+      if (media.hasFile()) return _mediaFileNow(media.file, message.chatID, id);
+    }
+    return '';
   }
 
   /// Реакции увидели — фоновое, как «прослушано»: без сети молча пропускаем,

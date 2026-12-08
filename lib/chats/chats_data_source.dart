@@ -636,6 +636,12 @@ abstract class ChatsDataSource {
   /// отправителя — точка у длительности пропадает).
   Future<void> readMessageContents(String chatID, String messageID);
 
+  /// Файл голосового [message] к прослушиванию: уже в кэше — путь сразу, иначе
+  /// скачивание вне очереди автозагрузки (тап по пузырю раньше, чем дошла
+  /// очередь). Пусто — не получилось (нет сети, файла больше нет); `null` —
+  /// файла нет и не будет (демо): плеер ведёт прогресс без звука.
+  Future<String?> voiceFile(models.Message message);
+
   /// Реакции на наши сообщения [messageIDs] увидели на экране: снять
   /// `Message.reactionsUnread` и уменьшить бейдж ❤️ (`Chat.unreadReactions`).
   Future<void> readReactions(String chatID, List<String> messageIDs);

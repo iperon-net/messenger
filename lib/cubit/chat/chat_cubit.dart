@@ -16,6 +16,7 @@ import '../../chats/reactions.dart';
 import '../../chats/reactions_list.dart';
 import '../../chats/read_receipts.dart';
 import '../../chats/voice_player.dart';
+import '../../chats/voice_file.dart';
 import '../../chats/chats_remote_data_source.dart';
 import '../../chats/chats_mapping.dart';
 import '../../chats/chats_presence.dart';
@@ -130,6 +131,9 @@ class ChatCubit extends Cubit<ChatState> with MessageDust<ChatState> {
     _markRead = markRead;
     _focusMessageID = focusMessageID;
     _source = chatsDataSource(demo: demo);
+    // Голосовое, тап по которому раньше автозагрузки: файл качает вне очереди
+    // тот же источник, что и читает этот чат.
+    VoicePlayer.instance.loadFile = voiceFileLoader(_source);
     final source = _source;
     if (source == null) {
       emit(state.copyWith(status: Status.success));

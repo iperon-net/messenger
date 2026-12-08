@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -9,7 +10,7 @@ import '../../models.dart' as models;
 import '../../protobuf/protos/secret_payload_v1.pb.dart' as sp;
 import '../../utils.dart';
 import '../chats_sync.dart' show ChatsOfflineException;
-import 'secret_chats_list.dart' show secretChatListID;
+import 'secret_chats_list.dart' show secretChatIDPrefix, secretChatListID;
 import 'secret_chats_sync.dart';
 import '../../account_scope.dart';
 
@@ -32,6 +33,9 @@ class SecretChatsMedia implements AccountService {
   /// В очереди и идущие: fileID (hex) → получено / всего байт шифротекста.
   final _downloads = <String, ({int received, int total})>{};
   final _queue = <({String key, List<int> chatID, sp.SecretMedia media})>[];
+
+  /// Идущие скачивания: fileID (hex) → завершение.
+  final _jobs = <String, Future<void>>{};
   var _active = 0;
   static const _maxDownloads = 3;
 
@@ -71,6 +75,45 @@ class SecretChatsMedia implements AccountService {
     return '';
   }
 
+  /// Файл к прослушиванию голосового — вне очереди: ещё не скачан (тап по
+  /// пузырю раньше, чем дошла автозагрузка, или она не удалась) — качаем
+  /// сейчас, не дожидаясь своей очереди. Пусто — не получилось.
+  Future<String> fileNow(List<int> chatID, sp.SecretMedia media) async {
+    if (media.fileID.isEmpty) return '';
+    final key = _hex(media.fileID);
+    final known = await file(chatID, media);
+    if (known.isNotEmpty && File(known).existsSync()) return known;
+    // Путь помним, а файла на диске уже нет (система почистила кэш) — заново.
+    _paths.remove(key);
+    final running = _jobs[key];
+    if (running != null) {
+      await running;
+    } else {
+      _queue.removeWhere((job) => job.key == key);
+      _failed.remove(key);
+      _downloads[key] = (received: 0, total: 0);
+      await _run(key, chatID, media);
+    }
+    return _paths[key] ?? '';
+  }
+
+  /// Файл голосового секретного чата к прослушиванию — [models.Message] ленты
+  /// (id — randomID, чат — `secret:<hex>`): описание файла — из записи
+  /// сообщения (ленте нужен только путь), дальше — [fileNow].
+  Future<String> voiceFile(models.Message message) async {
+    final randomID = int.tryParse(message.id);
+    if (!message.chatID.startsWith(secretChatIDPrefix) || randomID == null) return '';
+    final chatID = getIt.get<Utils>().hexToBytes(message.chatID.substring(secretChatIDPrefix.length));
+    final record = await _scope.repositories.secretChats.message(
+      sessionID: _scope.auth.session.sessionID,
+      secretChatID: chatID,
+      randomID: randomID,
+    );
+    final bytes = record?.media;
+    if (bytes == null || bytes.isEmpty) return '';
+    return fileNow(chatID, sp.SecretMedia.fromBuffer(bytes));
+  }
+
   /// Прогресс скачивания (байты шифротекста); `null` — не качается.
   ({int received, int total})? progress(List<int> fileID) => fileID.isEmpty ? null : _downloads[_hex(fileID)];
 
@@ -93,12 +136,20 @@ class SecretChatsMedia implements AccountService {
       final job = _queue.removeAt(0);
       _active++;
       unawaited(
-        _download(job.key, job.chatID, job.media).whenComplete(() {
+        _run(job.key, job.chatID, job.media).whenComplete(() {
           _active--;
           _pump();
         }),
       );
     }
+  }
+
+  /// Запустить скачивание и запомнить его завершение: внеочередное ждёт
+  /// идущее, а не качает то же самое вторым запросом.
+  Future<void> _run(String key, List<int> chatID, sp.SecretMedia media) {
+    final running = _download(key, chatID, media).whenComplete(() => _jobs.remove(key));
+    _jobs[key] = running;
+    return running;
   }
 
   Future<void> _download(String key, List<int> chatID, sp.SecretMedia media) async {

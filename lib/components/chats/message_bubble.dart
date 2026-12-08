@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
@@ -9,7 +10,8 @@ import 'package:flutter_boring_avatars/flutter_boring_avatars.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
-import 'package:material_ui/material_ui.dart' as mi show Icons, SelectionArea;
+import 'package:cupertino_ui/cupertino_ui.dart' as c show CupertinoActivityIndicator;
+import 'package:material_ui/material_ui.dart' as mi show Icons, SelectionArea, CircularProgressIndicator;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../platform.dart';
@@ -24,6 +26,7 @@ import '../dust_effect.dart';
 import '../emoji_status.dart';
 import '../user_avatar.dart';
 import 'chat_avatar.dart' show chatImage;
+import 'chat_toast.dart';
 import 'media_actions.dart' show chatFileRevealLabel;
 import 'media_viewer.dart';
 import 'message_double_tap.dart';
@@ -1823,24 +1826,33 @@ class _VoiceRow extends StatelessWidget {
       builder: (context, _) {
         final current = player.currentID == message.id;
         final playing = player.isPlaying(message.id);
+        // Тап по ещё не скачанному: ждём файл — индикатор вместо кнопки.
+        final loading = current && player.loading;
         final progress = player.progressOf(message.id);
         // Играет — сколько прошло, иначе — длина.
-        final seconds = current ? player.position.inSeconds : message.duration;
+        final seconds = current && !loading ? player.position.inSeconds : message.duration;
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             GestureDetector(
-              onTap: () => player.toggle(message),
+              onTap: () async {
+                // Не скачалось (нет сети) — как у остальных вложений.
+                if (!await player.toggle(message) && context.mounted) {
+                  showChatToast(context, context.t.screenChat.mediaNotReady);
+                }
+              },
               child: Container(
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(color: colors.link, shape: BoxShape.circle),
                 alignment: Alignment.center,
-                child: Padding(
-                  // Треугольник «play» визуально по центру — чуть правее.
-                  padding: EdgeInsets.only(left: playing ? 0 : 2),
-                  child: FaIcon(playing ? FontAwesomeIcons.pause : FontAwesomeIcons.play, size: 15, color: iconColor),
-                ),
+                child: loading
+                    ? _VoiceLoading(color: iconColor)
+                    : Padding(
+                        // Треугольник «play» визуально по центру — чуть правее.
+                        padding: EdgeInsets.only(left: playing ? 0 : 2),
+                        child: FaIcon(playing ? FontAwesomeIcons.pause : FontAwesomeIcons.play, size: 15, color: iconColor),
+                      ),
               ),
             ),
             const SizedBox(width: 10),
@@ -1851,7 +1863,7 @@ class _VoiceRow extends StatelessWidget {
                 // Тап по волне текущего голосового — перемотка.
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTapUp: current ? (details) => player.seek(message.id, details.localPosition.dx / width) : null,
+                  onTapUp: current && !loading ? (details) => player.seek(message.id, details.localPosition.dx / width) : null,
                   child: SizedBox(
                     width: width,
                     height: _height,
@@ -1898,6 +1910,19 @@ class _VoiceRow extends StatelessWidget {
       },
     );
   }
+}
+
+/// В кружке кнопки голосового, пока качается файл (тап раньше автозагрузки):
+/// iOS — «вертушка» Cupertino, остальные — кольцо Material.
+class _VoiceLoading extends StatelessWidget {
+  final Color color;
+
+  const _VoiceLoading({required this.color});
+
+  @override
+  Widget build(BuildContext context) => Platform.isIOS
+      ? c.CupertinoActivityIndicator(radius: 9, color: color)
+      : SizedBox.square(dimension: 18, child: mi.CircularProgressIndicator(strokeWidth: 2, color: color));
 }
 
 /// Размер файла по-человечески: «340 КБ», «3,4 МБ», «1,2 ГБ» (дробная часть —

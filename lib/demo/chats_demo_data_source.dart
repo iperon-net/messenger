@@ -2165,6 +2165,10 @@ class ChatsDemoDataSource implements ChatsDataSource {
   Future<void> readMessageContents(String chatID, String messageID) async =>
       _updateMessage(chatID, messageID, (m) => m.copyWith(mediaUnread: false));
 
+  // У голосовых демо файла нет — плеер имитирует воспроизведение.
+  @override
+  Future<String?> voiceFile(models.Message message) async => null;
+
   @override
   Future<void> readReactions(String chatID, List<String> messageIDs) async {
     final unread = (_messages[chatID] ?? const <models.Message>[]).where((m) => m.reactionsUnread && messageIDs.contains(m.id)).length;
