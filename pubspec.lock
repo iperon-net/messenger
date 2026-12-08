@@ -329,14 +329,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.0"
-  console:
-    dependency: transitive
-    description:
-      name: console
-      sha256: e04e7824384c5b39389acdd6dc7d33f3efe6b232f6f16d7626f194f6a01ad69a
-      url: "https://pub.dev"
-    source: hosted
-    version: "4.1.0"
   convert:
     dependency: transitive
     description:
@@ -432,14 +424,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.11.0"
-  dart_pre_commit:
-    dependency: "direct dev"
-    description:
-      name: dart_pre_commit
-      sha256: "663408ead766560733bca392ccbcb3e1f3b5bb691a65f24a57b446efb372dd59"
-      url: "https://pub.dev"
-    source: hosted
-    version: "6.1.5"
   dart_style:
     dependency: transitive
     description:
@@ -1187,14 +1171,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.2.2"
-  injectable:
-    dependency: transitive
-    description:
-      name: injectable
-      sha256: "1da6399509e44ddb0d8a4a35291d7122c4efb5c625a9d733bf5e48d4a72e379e"
-      url: "https://pub.dev"
-    source: hosted
-    version: "3.0.0"
   intl:
     dependency: "direct main"
     description:
