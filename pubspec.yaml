@@ -131,7 +131,7 @@ dependencies:
   # рендерера с живым потоком кадров (см. [[webrtc-renderer-recreation-crash]]).
   # 2.13.2 (2026-10-26) пинит flutter_webrtc 1.6.3: WebRTC-SDK 150.7871.04 без
   # корня AAA Certificate Services (скомпрометированные CA eMudhra) в TURN/TLS.
-  flutter_webrtc: 1.6.3
+  flutter_webrtc: 1.7.0
   livekit_client: ^2.13.2
   hugeicons: ^4.4.0
   passkeys: ^2.23.1
