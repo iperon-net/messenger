@@ -435,6 +435,60 @@ void main() {
     expect(await part.exists(), isFalse);
   });
 
+  test('watchdog скачивания: тело встало — попытка рвётся по таймауту, докачка идёт с полученного места', () async {
+    final data = await encrypted();
+    manager.stallTimeout = const Duration(milliseconds: 80);
+    manager.retryDelay = const Duration(milliseconds: 1);
+    final ranges = <String?>[];
+    handler = (request) async {
+      final range = request.headers.value(HttpHeaders.rangeHeader);
+      ranges.add(range);
+      if (range == null) {
+        // Первая попытка: полфайла — и «полумёртвый» сокет (ответ не закрываем).
+        // bufferOutput = false: иначе тестовый сервер держит тело в буфере.
+        request.response.bufferOutput = false;
+        request.response.contentLength = data.cipher.length;
+        request.response.add(data.cipher.sublist(0, data.cipher.length ~/ 2));
+        await request.response.flush();
+        await Completer<void>().future;
+        return;
+      }
+      final from = int.parse(range.substring('bytes='.length, range.length - 1));
+      request.response.statusCode = HttpStatus.partialContent;
+      request.response.contentLength = data.cipher.length - from;
+      request.response.add(data.cipher.sublist(from));
+      await request.response.close();
+    };
+
+    final watch = Stopwatch()..start();
+    final file = await manager.download(cdn: data.cdn);
+
+    // Без watchdog'а скачивание висело бы вечно; здесь оно дошло за время,
+    // сильно меньшее таймаут-окну на все попытки.
+    expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+    expect(await file.readAsBytes(), data.plain);
+    expect(ranges, [null, 'bytes=${data.cipher.length ~/ 2}-']);
+  });
+
+  test('watchdog скачивания: сервер не отвечает — попытки исчерпаны, кэш не подменён', () async {
+    final data = await encrypted();
+    manager.responseTimeout = const Duration(milliseconds: 40);
+    manager.retryDelay = const Duration(milliseconds: 1);
+    var requests = 0;
+    handler = (request) async {
+      requests++;
+      await Completer<void>().future; // заголовков не будет
+    };
+
+    await expectLater(
+      manager.download(cdn: data.cdn),
+      throwsA(isA<DownloadException>().having((error) => error.message, 'message', contains('network failure after 3 attempts'))),
+    );
+
+    expect(requests, 3);
+    expect(await manager.cachedFile(data.cdn.cdnID), isNull);
+  });
+
   test('uploadBytes шифрует, подтверждает, засеивает кэш и удаляет temp', () async {
     final plain = Uint8List.fromList(List.generate(1024, (index) => index % 31));
     final cdn = await manager.uploadBytes(bytes: plain, folder: 'chats', contentType: 'image/png', extension: 'png');

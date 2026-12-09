@@ -2704,6 +2704,10 @@ class ChatsRemoteDataSource implements ChatsDataSource {
   }
 
   Future<void> _download(String key, models.CDN cdn, String chatID, int? messageID) async {
+    final stopwatch = Stopwatch()..start();
+    // Журнал без ссылок (они подписанные, с токеном): по этим строкам видно,
+    // дошёл ли файл до очереди, дошёл ли до CDN и чем кончилось.
+    _logger.info('chats: media download start cdn=$key chat=$chatID message=$messageID');
     try {
       if (!await _sync.hasNetwork()) throw const ChatsOfflineException();
       final file = await _cdn.download(
@@ -2717,9 +2721,13 @@ class ChatsRemoteDataSource implements ChatsDataSource {
       );
       _mediaPaths[key] = file.path;
       _downloadFailed.remove(key);
+      _logger.info('chats: media download done cdn=$key in ${stopwatch.elapsedMilliseconds} ms');
     } catch (error, stackTrace) {
       _downloadFailed[key] = DateTime.now();
-      if (error is! ChatsOfflineException) _logger.handle(error, stackTrace);
+      // Нет сети — ожидаемо и молча (повтор через минуту), остальное — в журнал.
+      if (error is! ChatsOfflineException) {
+        _logger.handle(error, stackTrace, 'chats: media download cdn=$key chat=$chatID message=$messageID');
+      }
     } finally {
       _downloads.remove(key);
       _notifyMedia(chatID);

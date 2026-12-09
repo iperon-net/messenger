@@ -139,6 +139,17 @@ class CDNManager {
   /// тестах.
   Duration retryDelay = const Duration(seconds: 2);
 
+  /// Таймауты скачивания: соединение с CDN, заголовки ответа и пауза между
+  /// порциями тела. Тот же «полумёртвый» сокет, что и у загрузки (см.
+  /// [ackTimeout]): не отвечает и не рвётся сам, а без таймаута проход висел бы
+  /// вечно — автозагрузка вложений идёт по три файла, и три таких останавливают
+  /// её до перезапуска приложения. По таймауту — обычная сетевая неудача
+  /// попытки: [download] ретраит и докачивает с полученного места. Как у gRPC
+  /// (`API`): 30 с. Переопределяются в тестах.
+  Duration connectTimeout = const Duration(seconds: 30);
+  Duration responseTimeout = const Duration(seconds: 30);
+  Duration stallTimeout = const Duration(seconds: 30);
+
   /// Число автоматических повторов `UPLOAD_CONFIRM` при транзиентном обрыве
   /// соединения — сервер temp-файл не трогает до успешного confirm (см.
   /// `shimmying-tumbling-owl.md`), поэтому повтор безопасен и не требует
@@ -859,15 +870,23 @@ class CDNManager {
   }) async {
     final usage = NetworkUsage.of(_scope);
     final tmp = File(state.tmpPath);
+    final uri = Uri.parse(state.url);
     var received = await tmp.exists() ? await tmp.length() : 0;
 
-    final client = HttpClient();
+    final client = HttpClient()..connectionTimeout = connectTimeout;
     try {
-      final request = await client.getUrl(Uri.parse(state.url));
+      final request = await client.getUrl(uri);
       if (received > 0) {
         request.headers.add(HttpHeaders.rangeHeader, 'bytes=$received-');
       }
-      final response = await request.close();
+      final response = await request.close().timeout(
+        responseTimeout,
+        onTimeout: () {
+          // Соединение рвём сразу: опоздавший ответ уже никому не нужен.
+          request.abort();
+          throw HttpException('download: no response in $responseTimeout', uri: uri);
+        },
+      );
 
       int? total;
       IOSink sink;
@@ -883,7 +902,7 @@ class CDNManager {
         default:
           if (response.statusCode >= 500) {
             // 5xx — транзиентно, пусть ретраит download.
-            throw HttpException('download: server error ${response.statusCode}', uri: Uri.parse(state.url));
+            throw HttpException('download: server error ${response.statusCode}', uri: uri);
           }
           throw DownloadException('download: unexpected HTTP status ${response.statusCode}', statusCode: response.statusCode);
       }
@@ -893,9 +912,19 @@ class CDNManager {
       }
       onProgress?.call(received, total ?? received);
 
+      // Пауза между порциями тела дольше [stallTimeout] — сокет «полумёртв»:
+      // рвём ожидание как сетевой обрыв (докачка с полученного места).
+      Stream<List<int>> body = response;
+      if (stallTimeout > Duration.zero) {
+        body = response.timeout(
+          stallTimeout,
+          onTimeout: (events) => events.addError(HttpException('download: no data for $stallTimeout', uri: uri)),
+        );
+      }
+
       var sincePersist = 0;
       try {
-        await for (final chunk in response) {
+        await for (final chunk in body) {
           sink.add(chunk);
           usage.add(traffic, received: chunk.length);
           received += chunk.length;
@@ -916,10 +945,14 @@ class CDNManager {
       if (total != null && received != total) {
         // Поток закрылся чисто, но короче обещанного — не финальная ошибка,
         // докачаем на следующем проходе (не DownloadException → ретраится).
-        throw HttpException('download: incomplete stream ($received/$total bytes)', uri: Uri.parse(state.url));
+        throw HttpException('download: incomplete stream ($received/$total bytes)', uri: uri);
       }
     } finally {
-      client.close();
+      // Соединение больше не нужно (проход — один файл, клиент — свой) — рвём
+      // сразу, и «полумёртвый» сокет неудачного прохода не держим. Плавное
+      // закрытие на Android оставляло сокет в CLOSE_WAIT до конца процесса —
+      // по дескриптору на каждый скачанный файл.
+      client.close(force: true);
     }
   }
 
