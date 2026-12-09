@@ -2692,7 +2692,13 @@ class ChatsRemoteDataSource implements ChatsDataSource {
   /// Запустить скачивание и запомнить его завершение: внеочередное ждёт
   /// идущее, а не качает то же самое вторым запросом.
   Future<void> _runDownload(String key, models.CDN cdn, String chatID, int? messageID) {
-    final running = _download(key, cdn, chatID, messageID).whenComplete(() => _downloadJobs.remove(key));
+    final running = _download(key, cdn, chatID, messageID).whenComplete(() {
+      // Тело — блок, не `() => _downloadJobs.remove(key)`: `remove` вернул бы
+      // сам `running`, а `whenComplete` ждёт Future из своего колбэка — future
+      // ждал бы сам себя и не завершился никогда. Так после трёх файлов
+      // [_pumpDownloads] не освобождал слоты, и очередь вставала до перезапуска.
+      _downloadJobs.remove(key);
+    });
     _downloadJobs[key] = running;
     return running;
   }

@@ -1628,7 +1628,13 @@ class ChatsSync implements AccountService {
     // Прокрутка и фоновая докачка могут попросить одну и ту же страницу —
     // один запрос на чат за раз.
     final key = idHex(chatID);
-    return _olderInFlight[key] ??= _loadOlder(chatID).whenComplete(() => _olderInFlight.remove(key));
+    // Колбэк — блок, не `() => _olderInFlight.remove(key)`: `remove` вернул бы
+    // сам этот future, а `whenComplete` ждёт Future из своего колбэка — future
+    // ждал бы сам себя и не завершался никогда (ждущая его прокрутка к началу
+    // истории и докачка [_runBackfill] зависали на первой же странице).
+    return _olderInFlight[key] ??= _loadOlder(chatID).whenComplete(() {
+      _olderInFlight.remove(key);
+    });
   }
 
   final _olderInFlight = <String, Future<({int loaded, bool hasMore})>>{};
@@ -1706,6 +1712,10 @@ class ChatsSync implements AccountService {
       _backfilling = false;
     }
   }
+
+  /// Докачка истории: идёт ли ([backfill]) и сколько чатов ждут — для тестов.
+  @visibleForTesting
+  ({bool running, int queued}) get backfillState => (running: _backfilling, queued: _backfillQueue.length);
 
   // --- «Ответы» (подэтап 4.6) ---
 

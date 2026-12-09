@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/account_scope.dart';
 import 'package:messenger/api.dart';
 import 'package:messenger/auth.dart';
+import 'package:messenger/cdn.dart';
 import 'package:messenger/chats/chats_data_source.dart';
 import 'package:messenger/chats/chats_mapping.dart';
 import 'package:messenger/chats/chats_remote_data_source.dart';
@@ -17,6 +18,7 @@ import 'package:messenger/di.dart';
 import 'package:messenger/logger.dart';
 import 'package:messenger/models.dart' as models;
 import 'package:messenger/protobuf/protos/chats_v1.pb.dart' as pb;
+import 'package:messenger/protobuf/protos/models.pb.dart' as pbm;
 import 'package:messenger/protobuf/protos/v1.pb.dart' show MessageType;
 import 'package:messenger/repositories/repositories.dart';
 import 'package:messenger/utils.dart';
@@ -582,6 +584,178 @@ void main() {
     expect(older.hasMore, isFalse);
     expect(await store.oldestMessageID(userID: me, chatID: chat), 1);
     expect(api.unaryCalls, hasLength(2));
+  });
+
+  test('loadOlder завершается; прокрутка и докачка делят один запрос на страницу', () async {
+    final sync = ChatsSync.instance..setEnabled(true);
+    await store.upsertDialog(
+      userID: me,
+      dialog: pb.Dialog(chatID: chat, peerUserID: peer),
+    );
+    await store.upsertMessage(userID: me, message: message(3));
+    final gated = api as GatedFakeApi;
+    final requestStarted = gated.gateNextMessage();
+    utils.network = true;
+    api.enqueueUnaryResponse(
+      MessageType.MESSAGES,
+      pb.Messages_Response(history: pb.Messages_HistoryResult(messages: [message(1), message(2)])).writeToBuffer(),
+    );
+
+    final scrolling = sync.loadOlder(idBytes(idHex(chat)));
+    final backfill = sync.loadOlder(idBytes(idHex(chat)));
+    await requestStarted;
+    gated.releaseMessage();
+
+    // Страница пришла — оба ждущих должны получить её, а не висеть до перезапуска.
+    final results = await Future.wait([scrolling, backfill]).timeout(const Duration(seconds: 5));
+
+    expect(api.unaryCalls, hasLength(1));
+    expect(results, everyElement(equals((loaded: 2, hasMore: false))));
+    expect(await store.countMessages(userID: me, chatID: chat), 3);
+  });
+
+  test('докачка истории идёт страницами до начала и выпускает следующий чат', () async {
+    final sync = ChatsSync.instance..setEnabled(true);
+    await store.upsertDialog(
+      userID: me,
+      dialog: pb.Dialog(chatID: chat, peerUserID: peer),
+    );
+    await store.upsertMessage(userID: me, message: message(250));
+    final other = List<int>.filled(12, 7);
+    await store.upsertDialog(
+      userID: me,
+      dialog: pb.Dialog(chatID: other, peerUserID: peer),
+    );
+    await store.upsertMessage(
+      userID: me,
+      message: pb.ChatMessage(
+        chatID: other,
+        messageID: Int64(1),
+        fromUserID: peer,
+        date: Int64(1000),
+        content: pb.MessageContent(text: 'first'),
+      ),
+    );
+    utils.network = true;
+    // Страница старше №250 — ещё есть, следующая — до самого начала.
+    api.enqueueUnaryResponse(
+      MessageType.MESSAGES,
+      pb.Messages_Response(
+        history: pb.Messages_HistoryResult(messages: [for (var id = 249; id >= 150; id--) message(id)], hasMore: true),
+      ).writeToBuffer(),
+    );
+    api.enqueueUnaryResponse(
+      MessageType.MESSAGES,
+      pb.Messages_Response(history: pb.Messages_HistoryResult(messages: [for (var id = 149; id >= 1; id--) message(id)])).writeToBuffer(),
+    );
+
+    sync.backfill(idBytes(idHex(chat)));
+    sync.backfill(idBytes(idHex(other)));
+
+    final deadline = DateTime.now().add(const Duration(seconds: 5));
+    while (sync.backfillState != (running: false, queued: 0)) {
+      if (DateTime.now().isAfter(deadline)) fail('докачка не завершилась: ${sync.backfillState}');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+
+    expect([for (final call in api.unaryCalls) pb.Messages_Request.fromBuffer(call.payload).history.offsetID.toInt()], [250, 150]);
+    expect(await store.countMessages(userID: me, chatID: chat), 250);
+    expect(await sync.historyComplete(idBytes(idHex(chat))), isTrue);
+    expect(await sync.historyComplete(idBytes(idHex(other))), isTrue);
+  });
+
+  pb.ChatMessage withFile(int id, List<int> file, pb.MessageKind kind) => pb.ChatMessage(
+    chatID: chat,
+    messageID: Int64(id),
+    fromUserID: peer,
+    randomID: Int64(0),
+    date: Int64(id * 1000),
+    content: pb.MessageContent(
+      media: [
+        pb.MessageMedia(
+          kind: kind,
+          cdnID: file,
+          file: pbm.CDN(cdnID: file, url: 'https://cdn/$id'),
+        ),
+      ],
+    ),
+  );
+
+  /// Открыть чат с [messages] (в кэше и той же историей с сервера) и собрать
+  /// всё, что лента выдаёт подписчику. Автозагрузка вложений — через [cdn].
+  Future<List<List<models.Message>>> openChat(QueuedFakeCdn cdn, List<pb.ChatMessage> messages) async {
+    ChatsSync.instance.setEnabled(false);
+    getIt.registerSingleton<CDNManager>(cdn);
+    await store.upsertDialog(
+      userID: me,
+      dialog: pb.Dialog(chatID: chat, peerUserID: peer),
+    );
+    for (final message in messages) {
+      await store.upsertMessage(userID: me, message: message);
+    }
+    utils.network = true;
+    api.enqueueUnaryResponse(
+      MessageType.MESSAGES,
+      pb.Messages_Response(history: pb.Messages_HistoryResult(messages: messages, hasMore: false)).writeToBuffer(),
+    );
+    final emissions = <List<models.Message>>[];
+    final subscription = ChatsRemoteDataSource.instance.watchMessages(idHex(chat)).listen(emissions.add);
+    addTearDown(subscription.cancel);
+    return emissions;
+  }
+
+  // Прогресс автозагрузки перечитывает ленту таймерами по 250 мс.
+  Future<void> waitFor(bool Function() done, String what) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 5));
+    while (!done()) {
+      if (DateTime.now().isAfter(deadline)) fail('не дождались: $what');
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+  }
+
+  test('remote: автозагрузка качает дальше трёх файлов — освободившийся слот сразу занимает следующий', () async {
+    final cdn = QueuedFakeCdn(dir);
+    final files = [for (var file = 1; file <= 5; file++) List<int>.filled(12, file)];
+    final keys = files.map(idHex).toList();
+    final emissions = await openChat(cdn, [
+      for (final (id, file) in files.indexed) withFile(id + 1, file, pb.MessageKind.MESSAGE_KIND_PHOTO),
+    ]);
+
+    await waitFor(() => cdn.started.length == 3, 'три файла качаются одновременно');
+    expect(cdn.started, keys.take(3));
+
+    // Файл скачался — его слот не должен оставаться занятым до перезапуска.
+    cdn.finish(keys[0]);
+    await waitFor(() => cdn.started.length == 4, 'после первого файла качается четвёртый');
+    cdn.finish(keys[1]);
+    await waitFor(() => cdn.started.length == 5, 'после второго файла качается пятый');
+    for (final key in keys.skip(2)) {
+      cdn.finish(key);
+    }
+
+    await waitFor(
+      () => emissions.any((messages) => messages.length == 5 && messages.every((message) => message.localPath.isNotEmpty)),
+      'все пять фото показаны из скачанных файлов',
+    );
+    expect(emissions.last.map((message) => message.localPath).toSet(), keys.map(cdn.pathFor).toSet());
+  });
+
+  test('remote: голосовое, которое уже качается, ждёт свой файл и дожидается', () async {
+    final cdn = QueuedFakeCdn(dir);
+    final file = List<int>.filled(12, 7);
+    final emissions = await openChat(cdn, [withFile(1, file, pb.MessageKind.MESSAGE_KIND_VOICE)]);
+
+    await waitFor(() => cdn.started.length == 1 && emissions.isNotEmpty, 'голосовое качается');
+    var played = false;
+    final playing = ChatsRemoteDataSource.instance.voiceFile(emissions.last.single).then((path) => played = path?.isNotEmpty ?? false);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(played, isFalse, reason: 'файл ещё качается');
+
+    cdn.finish(idHex(file));
+
+    // Файл дошёл — тап по голосовому должен закончиться, а не висеть вечно.
+    await playing.timeout(const Duration(seconds: 5));
+    expect(played, isTrue);
   });
 
   test('закрепление: ответ сервера обновляет кэш, offline кэш не меняется', () async {
@@ -1344,6 +1518,40 @@ final class FakeHiddenProfiles implements HiddenProfiles {
 final class FakeSecretChats implements SecretChatsRepository {
   @override
   Future<List<SecretChatRecord>> chats({required List<int> sessionID}) async => const [];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// CDN, где каждое скачивание висит, пока тест не вызовет [finish].
+final class QueuedFakeCdn implements CDNManager {
+  final Directory dir;
+  QueuedFakeCdn(this.dir);
+
+  /// cdnID (hex) в порядке запуска скачиваний.
+  final started = <String>[];
+  final _pending = <String, Completer<File>>{};
+
+  String pathFor(String cdnID) => '${dir.path}/media/$cdnID.jpg';
+
+  @override
+  Future<File> download({
+    required models.CDN cdn,
+    void Function(int receivedBytes, int totalBytes)? onProgress,
+    Future<models.CDN?> Function()? refresh,
+    String chatID = '',
+    bool persistent = false,
+  }) {
+    final key = cdn.cdnID.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+    started.add(key);
+    return (_pending[key] = Completer<File>()).future;
+  }
+
+  @override
+  Future<File?> cachedFile(Uint8List cdnID) async => null;
+
+  /// Скачивание файла [cdnID] (hex) завершилось успехом.
+  void finish(String cdnID) => _pending.remove(cdnID)!.complete(File(pathFor(cdnID)));
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

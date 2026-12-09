@@ -147,7 +147,13 @@ class SecretChatsMedia implements AccountService {
   /// Запустить скачивание и запомнить его завершение: внеочередное ждёт
   /// идущее, а не качает то же самое вторым запросом.
   Future<void> _run(String key, List<int> chatID, sp.SecretMedia media) {
-    final running = _download(key, chatID, media).whenComplete(() => _jobs.remove(key));
+    final running = _download(key, chatID, media).whenComplete(() {
+      // Тело — блок, не `() => _jobs.remove(key)`: `remove` вернул бы сам
+      // `running`, а `whenComplete` ждёт Future из своего колбэка — future
+      // ждал бы сам себя и не завершился никогда. Так [_pump] не освобождал
+      // слоты, и очередь вставала после трёх файлов до перезапуска.
+      _jobs.remove(key);
+    });
     _jobs[key] = running;
     return running;
   }
