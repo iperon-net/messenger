@@ -46,6 +46,27 @@ void main() {
     expect(ReportContext.routes(), '/settings > /settings/profile > /chats/chat/:id');
   });
 
+  testWidgets('страница поверх страницы с тем же шаблоном — в стеке дважды', (tester) async {
+    final router = GoRouter(
+      initialLocation: '/profile/aaa',
+      routes: [GoRoute(path: '/profile/:userID', builder: (_, _) => const Text('profile'))],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(CupertinoApp.router(routerConfig: router));
+    await tester.pump();
+    ReportContext.router = router;
+    expect(ReportContext.routes(), '/profile/:userID');
+
+    // Профиль открыт из профиля: глубина стека — в отчёте.
+    router.push<void>('/profile/bbb');
+    await tester.pumpAndSettle();
+    expect(ReportContext.routes(), '/profile/:userID > /profile/:userID');
+
+    router.push<void>('/profile/ccc');
+    await tester.pumpAndSettle();
+    expect(ReportContext.routes(), '/profile/:userID > /profile/:userID > /profile/:userID');
+  });
+
   // Структура — как в routers.dart: оболочка вкладок, в каждой ветке свой
   // список и вложенные страницы.
   testWidgets('оболочка вкладок: стек — активная ветка и открытое поверх', (tester) async {
@@ -88,9 +109,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(ReportContext.routes(), '/chats > /chats/chat/:id');
 
+    // Чат поверх чата: корень вкладки у второго списка общий — не повторяется.
+    router.push<void>('/chats/chat/xyz');
+    await tester.pumpAndSettle();
+    expect(ReportContext.routes(), '/chats > /chats/chat/:id > /chats/chat/:id');
+
     router.push<void>('/settings/profile');
     await tester.pumpAndSettle();
-    expect(ReportContext.routes(), '/chats > /chats/chat/:id > /settings > /settings/profile');
+    expect(ReportContext.routes(), '/chats > /chats/chat/:id > /chats/chat/:id > /settings > /settings/profile');
 
     router.go('/settings/profile');
     await tester.pumpAndSettle();
