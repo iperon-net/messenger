@@ -2,6 +2,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 
 import 'chat_folder_tabs.dart';
 import '../../themes.dart';
+import 'row_context_menu_cupertino.dart';
 
 /// Табы-папки в стиле `CupertinoSlidingSegmentedControl` (как фильтр на
 /// «Звонках»): серая дорожка, белый бегунок с тенью. С [contextActions] по
@@ -63,8 +64,7 @@ class ChatFolderTabsCupertino extends StatelessWidget {
   Widget _menu(int index, Widget tappable, Widget content, Color thumb) {
     final actions = contextActions!(index);
     if (actions.isEmpty) return tappable;
-    return CupertinoContextMenu.builder(
-      enableHapticFeedback: true,
+    return RowMenuAnchorCupertino(
       actions: actions,
       builder: (context, animation) {
         // До animationOpensAt — «нажатие» (таб как на дорожке), после —

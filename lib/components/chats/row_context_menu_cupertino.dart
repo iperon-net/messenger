@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../../di.dart';
 import '../../logger.dart';
@@ -22,8 +23,7 @@ class RowContextMenuCupertino extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (actions.isEmpty) return child;
-    return CupertinoContextMenu.builder(
-      enableHapticFeedback: true,
+    return RowMenuAnchorCupertino(
       actions: actions,
       builder: (context, animation) {
         // До animationOpensAt — «нажатие» (строка как в списке), после —
@@ -56,16 +56,96 @@ class RowContextMenuCupertino extends StatelessWidget {
   }
 }
 
+/// Якорь меню строки — `CupertinoContextMenu.builder`, который закрывает своё
+/// меню, когда строка уходит из дерева.
+///
+/// Меню — маршрут корневого навигатора, и он переживает строку: ленивая лента
+/// выбрасывает строку под пришедшие сообщения, пока меню открыто; сообщение
+/// удалили; экран закрылся. Пакет в `dispose` снимает только копию нажатия,
+/// маршрут остаётся — с пунктами, ведущими на ушедшую строку ([RowMenu]):
+/// «Удалить» закрывал меню, ничего не удаляя. Поэтому якорь запоминает маршрут,
+/// когда его строит само меню, и закрывает его вслед за строкой. Строят меню
+/// только через него — у меню без якоря защита [RowMenu.close] остаётся
+/// единственной.
+class RowMenuAnchorCupertino extends StatefulWidget {
+  const RowMenuAnchorCupertino({super.key, required this.actions, required this.builder});
+
+  final List<Widget> actions;
+  final CupertinoContextMenuBuilder builder;
+
+  @override
+  State<RowMenuAnchorCupertino> createState() => _RowMenuAnchorCupertinoState();
+}
+
+class _RowMenuAnchorCupertinoState extends State<RowMenuAnchorCupertino> {
+  ModalRoute<Object?>? _menuRoute;
+
+  @override
+  Widget build(BuildContext context) {
+    return CupertinoContextMenu.builder(
+      enableHapticFeedback: true,
+      actions: widget.actions,
+      builder: (context, animation) {
+        // С контроллером билдер зовётся для строки и копии нажатия в overlay,
+        // с анимацией маршрута — для открытого меню. Берём только `PopupRoute`:
+        // так маршрут экрана под строкой якорем никогда не закроется.
+        if (animation is! AnimationController) {
+          final route = ModalRoute.of(context);
+          if (route is PopupRoute) _menuRoute = route;
+        }
+        return widget.builder(context, animation);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    final route = _menuRoute;
+    if (route != null && _open(route)) _closeLater(route);
+    super.dispose();
+  }
+
+  /// `dispose` идёт на размонтировании — дерево заблокировано, `pop` из него
+  /// бросает; кадром позже навигатор свободен. Вне кадра (дерево разобрано
+  /// целиком) кадр для колбэка не запланирован — планируем сами.
+  void _closeLater(ModalRoute<Object?> route) {
+    final scheduler = SchedulerBinding.instance;
+    if (scheduler.schedulerPhase == SchedulerPhase.idle) scheduler.scheduleFrame();
+    scheduler.addPostFrameCallback((_) {
+      // За кадр меню мог закрыться сам — пунктом или тапом мимо.
+      if (!_open(route)) return;
+      final navigator = route.navigator;
+      if (navigator == null || !navigator.mounted) return;
+      // С маршрутом выше меню `pop` снял бы чужой маршрут.
+      if (route.isCurrent) {
+        navigator.pop();
+      } else {
+        navigator.removeRoute(route);
+      }
+    }, debugLabel: 'rowMenuClose');
+  }
+
+  /// Меню открыто и ещё не закрывается. Пункт, закрывший меню и удаливший
+  /// строку, повторного закрытия не вызывает.
+  static bool _open(ModalRoute<Object?> route) {
+    if (!route.isActive) return false;
+    final status = route.animation?.status;
+    return status != null && status != AnimationStatus.reverse && status != AnimationStatus.dismissed;
+  }
+}
+
 /// Меню строки — `CupertinoContextMenu` у [RowContextMenuCupertino], пузырей
 /// сообщений, строк списков и табов: один на долгое нажатие.
 ///
-/// Меню переживает свою строку: сообщение удалили с другого устройства, строка
-/// ушла из ленты, экран закрылся. Навигатор берётся один раз — при сборке
+/// Меню — маршрут корневого навигатора, и он переживает свою строку: сообщение
+/// удалили с другого устройства, строка ушла из ленты, экран закрылся. Поэтому
+/// меню строится через [RowMenuAnchorCupertino] — он закрывает меню, как только
+/// строка уходит из дерева. Навигатор всё равно берётся один раз — при сборке
 /// пунктов, пока контекст строки жив: `Navigator.of` по ушедшему из дерева
 /// контексту падает (в release — null check, каждый тап — новое событие).
-/// К нажатию строки нет — меню закрывается, действие не выполняется, уходит
-/// диагностика ([RowMenuDiagnostics]): [place] — какое меню, [details] —
-/// состояние экрана.
+/// К нажатию строки нет (нажатие успело обогнать закрытие) — меню
+/// закрывается, действие не выполняется, уходит диагностика
+/// ([RowMenuDiagnostics]): [place] — какое меню, [details] — состояние экрана.
 class RowMenu {
   RowMenu(BuildContext context, {this.place = 'row menu', this.details})
     : _context = context,

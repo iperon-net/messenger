@@ -34,8 +34,7 @@ class ChatContextMenuCupertino extends StatelessWidget {
     // выполняем действие (иначе превью «мигнёт» уже изменённой строкой).
     final menu = RowMenu(context, place: 'chats list row menu');
 
-    return CupertinoContextMenu.builder(
-      enableHapticFeedback: true,
+    return RowMenuAnchorCupertino(
       actions: chat.isReplies
           // «Ответы» (4.6) — только «Прочитать все».
           ? [menu.action(t.readAll, CupertinoIcons.chat_bubble, cubit.readReplies)]

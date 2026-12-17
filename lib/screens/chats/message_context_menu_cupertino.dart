@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 
 import '../../components/chats/message_double_tap.dart';
 import '../../components/chats/quotable_text.dart';
+import '../../components/chats/row_context_menu_cupertino.dart';
 
 /// Пузырь сообщения с `CupertinoContextMenu`. Превью открытого меню —
 /// тот же пузырь той же ширины, что в ленте (ширину запоминаем при раскладке),
@@ -129,8 +130,7 @@ class MessageContextMenuCupertinoCupertinoState extends State<MessageContextMenu
     // Без действий — просто пузырь: иначе открытый маршрут падает на
     // `actions.first` (assert пакета вырезается в release; краш 0.0.658).
     if (widget.actions.isEmpty) return widget.bubble;
-    return CupertinoContextMenu.builder(
-      enableHapticFeedback: true,
+    return RowMenuAnchorCupertino(
       actions: widget.actions,
       builder: (context, animation) {
         // С контроллером билдер зовётся для ленты и копии в overlay, с
