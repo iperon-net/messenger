@@ -28,6 +28,7 @@ import 'chats/chats_sync.dart';
 import 'cubit.dart';
 import 'di.dart';
 import 'push.dart';
+import 'report_context.dart';
 import 'i18n/translations.g.dart';
 import 'logger.dart';
 import 'models.dart';
@@ -92,6 +93,7 @@ class _IperonMessengerCupertino extends State<IperonMessengerCupertino> with Wid
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     goRouter = routers.cupertino(navigatorGoRouterKey);
+    ReportContext.router = goRouter;
     // Тап по push-уведомлению ведёт на нужный экран (см. PushManager.onRoute).
     getIt.get<PushManager>().onRoute = goRouter.go;
     // Смена маршрута не меняет CommonState сама по себе (переход на /auth роутер
@@ -117,6 +119,7 @@ class _IperonMessengerCupertino extends State<IperonMessengerCupertino> with Wid
   void dispose() {
     _callSub?.cancel();
     goRouter.routerDelegate.removeListener(_onRouteChanged);
+    if (identical(ReportContext.router, goRouter)) ReportContext.router = null;
     getIt.get<PushManager>().onRoute = null;
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();

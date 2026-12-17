@@ -22,6 +22,7 @@ import 'i18n/translations.g.dart';
 import 'models.dart';
 import 'platform.dart';
 import 'repositories.dart';
+import 'report_context.dart';
 import 'split_layout.dart';
 import 'utils.dart';
 import 'device_performance.dart';
@@ -188,6 +189,10 @@ Future<void> _initFirebase() async {
         fatal: false,
       );
       return;
+    }
+    // Где и с какой клавиатурой случилась ошибка — ключами отчёта (план 24).
+    for (final MapEntry(:String key, :String value) in ReportContext.keys().entries) {
+      FirebaseCrashlytics.instance.setCustomKey(key, value);
     }
     FirebaseCrashlytics.instance.recordFlutterFatalError(errorDetails);
   };

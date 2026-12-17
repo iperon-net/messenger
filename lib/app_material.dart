@@ -38,6 +38,7 @@ import 'logger.dart';
 import 'models.dart';
 import 'platform.dart';
 import 'repositories.dart';
+import 'report_context.dart';
 import 'routers.dart';
 import 'screens/call/call_material.dart';
 import 'themes.dart';
@@ -99,6 +100,7 @@ class _IperonMessengerMaterial extends State<IperonMessengerMaterial> with Widge
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     goRouter = routers.material(navigatorGoRouterKey);
+    ReportContext.router = goRouter;
     // Тап по push-уведомлению ведёт на нужный экран (см. PushManager.onRoute).
     getIt.get<PushManager>().onRoute = goRouter.go;
     Desktop.onRoute = goRouter.go;
@@ -133,6 +135,7 @@ class _IperonMessengerMaterial extends State<IperonMessengerMaterial> with Widge
   void dispose() {
     _callSub?.cancel();
     goRouter.routerDelegate.removeListener(_onRouteChanged);
+    if (identical(ReportContext.router, goRouter)) ReportContext.router = null;
     getIt.get<PushManager>().onRoute = null;
     Desktop.onRoute = null;
     Desktop.onNotificationReply = null;
