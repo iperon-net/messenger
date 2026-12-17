@@ -118,6 +118,10 @@ class _ChatInfoCupertinoState extends State<ChatInfoCupertino> {
   /// обложка не уехала под неё.
   bool _overCover = true;
 
+  /// Смена панели над обложкой — через ворота: во время перехода страницы
+  /// навбар не уходит из дерева и не появляется (план 24).
+  late final _coverBar = TransitionGate<bool>(initial: true, apply: (over) => setState(() => _overCover = over));
+
   @override
   void initState() {
     super.initState();
@@ -125,15 +129,21 @@ class _ChatInfoCupertinoState extends State<ChatInfoCupertino> {
       ..loadMembers()
       ..loadMemberPage();
     _scroll.addListener(() {
-      final over = _scroll.offset < CommunityCover.height - 44;
-      if (over != _overCover) setState(() => _overCover = over);
+      _coverBar.set(_scroll.offset < CommunityCover.height - 44);
       // У конца «Участников» — следующая страница.
       if (_membersTab && _scroll.position.extentAfter < 600) context.read<ChatCubit>().loadMemberPage(more: true);
     });
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _coverBar.bind(context);
+  }
+
+  @override
   void dispose() {
+    _coverBar.dispose();
     _scroll.dispose();
     _memberSearch.dispose();
     super.dispose();

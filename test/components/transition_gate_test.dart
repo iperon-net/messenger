@@ -14,9 +14,13 @@ class _Log {
 /// Страница с обложкой: панели навигации нет, пока обложка не уехала.
 /// Смена панели идёт через [TransitionGate].
 class _CoverPage extends StatefulWidget {
-  const _CoverPage({required this.log, super.key});
+  const _CoverPage({required this.log, this.content = 200, super.key});
 
   final _Log log;
+
+  /// Высота содержимого до поля поиска: короткая страница прокручивается
+  /// только при открытой клавиатуре.
+  final double content;
 
   @override
   State<_CoverPage> createState() => _CoverPageState();
@@ -66,7 +70,7 @@ class _CoverPageState extends State<_CoverPage> {
           slivers: [
             SliverList.list(
               children: [
-                const SizedBox(height: 200),
+                SizedBox(height: widget.content),
                 const CupertinoTextField(placeholder: 'search'),
                 for (var i = 0; i < 3; i++) SizedBox(height: 52, child: Text('member $i')),
                 const SizedBox(height: 32),
@@ -203,5 +207,66 @@ void main() {
     await tester.pump();
     expect(log.values, isEmpty);
     expect(tester.takeException(), isNull);
+  });
+
+  // Схема пробника плана 24 (воспроизводил краш с тем же стеком, что в
+  // Crashlytics: nav_bar.dart 2628 ← 2774 ← 2706).
+  testWidgets('обложка: уход клавиатуры во время перехода не роняет общий навбар', (tester) async {
+    tester.view.physicalSize = const Size(390 * 3.0, 844 * 3.0);
+    tester.view.devicePixelRatio = 3.0;
+    tester.view.padding = const FakeViewPadding(top: 59 * 3.0, bottom: 34 * 3.0);
+    addTearDown(tester.view.reset);
+
+    final errors = <FlutterErrorDetails>[];
+    final oldOnError = FlutterError.onError;
+    FlutterError.onError = errors.add;
+    addTearDown(() => FlutterError.onError = oldOnError);
+
+    final log = _Log();
+    final key = GlobalKey<_CoverPageState>();
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      CupertinoApp(
+        navigatorKey: navigator,
+        home: _CoverPage(key: key, log: log, content: 620),
+      ),
+    );
+    await tester.pump();
+
+    // Клавиатура открыта — вьюпорт короче; прокрутили к результатам, панель появилась.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 336 * 3.0);
+    tester.view.padding = const FakeViewPadding(top: 59 * 3.0, bottom: 0);
+    await tester.pump();
+    key.currentState!.scroll.jumpTo(230);
+    await tester.pump();
+    expect(log.values, [false]);
+    expect(find.text('Cover'), findsOneWidget);
+
+    // Открыли участника; клавиатура уходит 16 кадров — нижний safe-area инсет
+    // по правилу движка (34 − inset: Home-индикатор).
+    navigator.currentState!.push(CupertinoPageRoute<void>(builder: (_) => const _PlainPage('profile')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 32));
+    for (var i = 1; i <= 16; i++) {
+      final inset = 336 * 3.0 * (1 - i / 16);
+      tester.view.viewInsets = FakeViewPadding(bottom: inset);
+      tester.view.padding = FakeViewPadding(top: 59 * 3.0, bottom: inset < 34 * 3.0 ? 34 * 3.0 - inset : 0);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    FlutterError.onError = oldOnError;
+    expect(errors, isEmpty);
+
+    // Диапазон прокрутки схлопнулся, но панель ушла только после перехода.
+    expect(key.currentState!.scroll.offset, lessThan(_threshold));
+    await tester.pumpAndSettle();
+    expect(log.values, [false, true]);
+
+    // Вернулись: над обложкой панели нет, после обложки — есть.
+    navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('Cover'), findsNothing);
+    key.currentState!.scroll.jumpTo(300);
+    await tester.pump();
+    expect(find.text('Cover'), findsOneWidget);
   });
 }
