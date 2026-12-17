@@ -281,6 +281,31 @@ void main() {
     expect(find.text('Действие'), findsNothing);
   });
 
+  // Экран под меню ушёл из стека навигатора (переход по уведомлению): меню
+  // закрывается вслед за ним, корень остаётся.
+  testWidgets('экран с меню закрылся: меню закрывается, корень остаётся', (tester) async {
+    ios();
+    final state = _State();
+    final pops = _Pops();
+    await tester.pumpWidget(_app(const Scaffold(body: Text('Корень')), pops));
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    final screen = CupertinoPageRoute<void>(builder: (context) => _Screen(state));
+    unawaited(navigator.push<void>(screen));
+    await tester.pumpAndSettle();
+    await openMenu(tester, find.text('Строка'));
+
+    navigator.removeRoute(screen);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Действие'), findsNothing);
+    expect(find.text('Экран'), findsNothing);
+    expect(find.text('Корень'), findsOneWidget);
+    expect(pops.routes, hasLength(1));
+    expect(state.runs, 0);
+    expect(reported, isEmpty);
+  });
+
   // Защита `RowMenu.close` — последний рубеж, на гонку нажатия с уходом строки:
   // меню без якоря, строка ушла при открытом меню.
   testWidgets('защита: строка ушла при открытом меню без якоря — пункт закрывает меню, действие не выполняется', (tester) async {
