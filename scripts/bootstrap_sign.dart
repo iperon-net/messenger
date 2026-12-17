@@ -8,7 +8,7 @@
 //
 //   BOOTSTRAP_SIGNING_KEY=<base64> dart run scripts/bootstrap_sign.dart sign \
 //       --serial 2 [--current old.json] \
-//       [--environment staging --api staging.iperon.net:443 [--api backup:443] --fingerprint <hex> \
+//       [--environment staging --api api.iperon.net:443 [--api backup:443] --fingerprint <hex> \
 //        [--mldsa-fingerprint <hex>]] \
 //       [--default staging] [--public-key <base64>] [--out config.json]
 //     Подписать (вызывает workflow bootstrap.yaml). Окружения из --current

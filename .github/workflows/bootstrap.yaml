@@ -24,7 +24,7 @@ on:
       api:
         description: "Адреса окружения через запятую, первый — основной: host:port[:insecure]"
         required: false
-        default: "staging.iperon.net:443"
+        default: "api.iperon.net:443"
       fingerprint:
         description: "sha256 (hex) EdDSA-ключа сервера окружения"
         required: false
