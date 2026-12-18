@@ -1538,6 +1538,7 @@ dateTime:
   "endedNoConnection": "No internet connection"
   "endedUnavailable": "Subscriber unavailable"
   "endedConnectionLost": "Connection lost"
+  "endedPeerNotJoined": "The caller didn’t join"
   "ended": "Call ended"
   "decline": "Decline"
   "accept": "Accept"

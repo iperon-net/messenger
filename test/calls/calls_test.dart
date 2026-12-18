@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:grpc/grpc.dart' show StatusCode;
 import 'package:messenger/api.dart';
 import 'package:messenger/auth.dart';
 import 'package:messenger/calls.dart';
@@ -16,6 +17,13 @@ import 'package:messenger/settings.dart';
 import 'package:messenger/utils.dart';
 
 import '../support/fake_api.dart';
+
+// Транспортная ошибка unary-вызова (`unavailable`): соединение могло
+// «осиротеть», клиент пересоздаёт канал и повторяет один раз.
+const _transportError = APICallStatus(status: APIStatus.error, statusCode: StatusCode.unavailable, error: 'unavailable');
+// Ответ сервера, не связанный с транспортом (`internal`): повтор бессмыслен.
+const _serverError = APICallStatus(status: APIStatus.error, statusCode: StatusCode.internal, error: 'test');
+const _okStatus = APICallStatus(status: APIStatus.success, statusCode: 0);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -64,6 +72,12 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
 
+  // Сигналы уходят unary в фоне, не дожидаясь доставки, — даём им дойти.
+  Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 20));
+
+  Iterable<MessageType> sentTypes() => api.unaryCalls.map((call) => call.type);
+  Iterable<MessageType> tokenCalls() => sentTypes().where((type) => type == MessageType.CALL_TOKEN);
+
   test('исходящий без сети завершается noConnection и пишется в локальный журнал', () async {
     await calls.startCall(toUserID: peer, video: true);
 
@@ -95,7 +109,7 @@ void main() {
     expect(calls.snapshot.speakerOn, isTrue);
     expect(calls.hasActiveCall, isTrue);
     expect(rings, hasLength(1));
-    expect(api.sentMessages, isEmpty);
+    expect(api.unaryCalls, isEmpty);
     await sub.cancel();
   });
 
@@ -106,9 +120,9 @@ void main() {
     expect(calls.snapshot.callId, callID);
     expect(calls.snapshot.remoteUserID, peer);
     expect(calls.snapshot.video, isFalse);
-    expect(api.sentMessages, hasLength(1));
-    expect(api.sentMessages.single.type, MessageType.CALL_REJECT);
-    final rejection = CallRing.fromBuffer(api.sentMessages.single.payload);
+    expect(api.sentMessages, isEmpty);
+    expect(sentTypes(), [MessageType.CALL_REJECT]);
+    final rejection = CallRing.fromBuffer(api.unaryCalls.single.payload);
     expect(rejection.callId, 'second');
     expect(rejection.toUserID, other);
     expect(rejection.busy, isTrue);
@@ -118,12 +132,13 @@ void main() {
     await receive(MessageType.CALL_RING, ring());
 
     await calls.reject();
-    await Future<void>.delayed(Duration.zero);
+    await settle();
 
     expect(calls.snapshot.status, CallStatus.ended);
     expect(calls.snapshot.endReason, CallEndReason.rejected);
-    expect(api.sentMessages.single.type, MessageType.CALL_REJECT);
-    expect(CallRing.fromBuffer(api.sentMessages.single.payload).toUserID, peer);
+    expect(api.sentMessages, isEmpty);
+    expect(sentTypes(), [MessageType.CALL_REJECT]);
+    expect(CallRing.fromBuffer(api.unaryCalls.single.payload).toUserID, peer);
     expect(api.callActive, [false]);
     expect(callLogs.logs.single.direction, models.CallDirection.incoming);
     expect(callLogs.logs.single.missed, isFalse);
@@ -133,11 +148,12 @@ void main() {
     await receive(MessageType.CALL_RING, ring());
 
     await calls.hangup();
-    await Future<void>.delayed(Duration.zero);
+    await settle();
 
     expect(calls.snapshot.endReason, CallEndReason.hangup);
-    expect(api.sentMessages.single.type, MessageType.CALL_HANGUP);
-    expect(CallRing.fromBuffer(api.sentMessages.single.payload).callId, callID);
+    expect(api.sentMessages, isEmpty);
+    expect(sentTypes(), [MessageType.CALL_HANGUP]);
+    expect(CallRing.fromBuffer(api.unaryCalls.single.payload).callId, callID);
     expect(callLogs.logs.single.missed, isTrue);
   });
 
@@ -159,7 +175,7 @@ void main() {
 
     expect(calls.snapshot.status, CallStatus.incoming);
     expect(calls.snapshot.callId, callID);
-    expect(api.sentMessages, isEmpty);
+    expect(api.unaryCalls, isEmpty);
   });
 
   test('CALL_ACCEPT с другого устройства завершает локальный входящий', () async {
@@ -169,7 +185,7 @@ void main() {
 
     expect(calls.snapshot.status, CallStatus.ended);
     expect(calls.snapshot.endReason, CallEndReason.none);
-    expect(api.sentMessages, isEmpty);
+    expect(api.unaryCalls, isEmpty);
     expect(callLogs.logs.single.missed, isTrue);
   });
 
@@ -181,6 +197,7 @@ void main() {
 
     expect(calls.snapshot.status, CallStatus.idle);
     expect(dismissed, [callID]);
+    expect(calls.isSettledIncoming(callID), isTrue);
     await sub.cancel();
   });
 
@@ -189,21 +206,21 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 20));
 
     expect(calls.snapshot.status, CallStatus.idle);
-    expect(api.sentMessages, isEmpty);
+    expect(api.unaryCalls, isEmpty);
   });
 
-  test('rejectFromPush без активного стрима использует unary', () async {
-    api.streamActive = false;
+  test('rejectFromPush без локального входящего отправляет CALL_REJECT unary', () async {
     await calls.rejectFromPush(callID, peer);
-    await Future<void>.delayed(Duration.zero);
+    await settle();
 
     expect(api.sentMessages, isEmpty);
-    expect(api.unaryCalls.single.type, MessageType.CALL_REJECT);
+    expect(sentTypes(), [MessageType.CALL_REJECT]);
     final rejection = CallRing.fromBuffer(api.unaryCalls.single.payload);
     expect(rejection.callId, callID);
     expect(rejection.toUserID, peer);
     expect(rejection.busy, isFalse);
     expect(calls.snapshot.status, CallStatus.idle);
+    expect(api.unaryTimeouts, [const Duration(seconds: 5)]);
   });
 
   test('endIncomingFromNative завершает только совпавший входящий', () async {
@@ -215,21 +232,24 @@ void main() {
     await calls.endIncomingFromNative(callID);
     expect(calls.snapshot.status, CallStatus.ended);
     expect(calls.snapshot.endReason, CallEndReason.none);
-    expect(api.sentMessages, isEmpty);
+    expect(api.unaryCalls, isEmpty);
   });
 
-  test('ошибка CALL_TOKEN после accept завершает звонок failed и освобождает API', () async {
-    api.enqueueUnaryResult(MessageType.CALL_TOKEN, const APICallStatus(status: APIStatus.error, statusCode: 14, error: 'offline'));
+  test('ошибка CALL_TOKEN после accept завершает звонок failed, освобождает API и ставит в известность звонящего', () async {
     await receive(MessageType.CALL_RING, ring());
 
     await calls.accept();
-    await Future<void>.delayed(Duration.zero);
+    await settle();
 
     expect(calls.snapshot.status, CallStatus.ended);
     expect(calls.snapshot.endReason, CallEndReason.failed);
-    expect(api.unaryCalls.map((call) => call.type), contains(MessageType.CALL_TOKEN));
-    expect(api.sentMessages.single.type, MessageType.CALL_ACCEPT);
-    expect(CallRing.fromBuffer(api.sentMessages.single.payload).toUserID, me);
+    expect(tokenCalls(), hasLength(1));
+    expect(sentTypes(), unorderedEquals([MessageType.CALL_ACCEPT, MessageType.CALL_TOKEN, MessageType.CALL_HANGUP]));
+    final accepted = CallRing.fromBuffer(api.unaryCalls.firstWhere((call) => call.type == MessageType.CALL_ACCEPT).payload);
+    expect(accepted.toUserID, me);
+    final hangup = CallRing.fromBuffer(api.unaryCalls.firstWhere((call) => call.type == MessageType.CALL_HANGUP).payload);
+    expect(hangup.toUserID, peer);
+    expect(api.resetConnectionCount, 0);
     expect(api.callActive, [true, false]);
     expect(callLogs.logs.single.direction, models.CallDirection.incoming);
   });
@@ -244,23 +264,24 @@ void main() {
     api.gateToken!.complete();
     await first;
 
-    expect(api.unaryCalls.where((call) => call.type == MessageType.CALL_TOKEN), hasLength(1));
+    expect(tokenCalls(), hasLength(1));
     expect(calls.snapshot.endReason, CallEndReason.failed);
   });
 
-  test('ошибка CALL_TOKEN на исходящем сохраняет направление и причину failed', () async {
+  test('ошибка CALL_TOKEN на исходящем сохраняет направление и причину failed, абонента не зовёт', () async {
     utils.network = true;
 
     await calls.startCall(toUserID: peer, video: false);
-    await Future<void>.delayed(Duration.zero);
+    await settle();
 
     expect(calls.snapshot.status, CallStatus.ended);
     expect(calls.snapshot.endReason, CallEndReason.failed);
     expect(calls.isOwnOutgoingCall(calls.snapshot.callId), isTrue);
-    expect(api.unaryCalls.single.type, MessageType.CALL_TOKEN);
+    expect(sentTypes(), [MessageType.CALL_TOKEN]);
     final token = CallToken_Request.fromBuffer(api.unaryCalls.single.payload);
     expect(token.toUserID, peer);
-    expect(api.sentMessages.where((call) => call.type == MessageType.CALL_RING), isEmpty);
+    expect(api.sentMessages, isEmpty);
+    expect(api.resetConnectionCount, 0);
     expect(callLogs.logs.single.direction, models.CallDirection.outgoing);
   });
 
@@ -294,11 +315,378 @@ void main() {
     expect(focusCount, 1);
     await sub.cancel();
   });
+
+  // --- Токен комнаты: дедлайн, новое соединение и повтор (план 25) ---
+
+  test('токен: транспортная ошибка — канал пересоздан, повтор с тем же дедлайном, звонок продолжается', () async {
+    utils.network = true;
+    api.tokenResults.add((_transportError, null));
+    // Повтор прошёл, но с пустым телом — звонок завершится обычным сбоем подключения,
+    // не «нет связи»: до комнаты дело не доходит (без нативного LiveKit).
+    api.tokenResults.add((_okStatus, Uint8List(0)));
+
+    await calls.startCall(toUserID: peer, video: false);
+    await settle();
+
+    expect(api.resetConnectionCount, 1);
+    expect(tokenCalls(), hasLength(2));
+    expect(api.tokenTimeouts, [const Duration(seconds: 10), const Duration(seconds: 10)]);
+    expect(sentTypes(), everyElement(MessageType.CALL_TOKEN));
+    expect(calls.snapshot.endReason, CallEndReason.failed);
+    expect(api.callActive, [true, false]);
+  });
+
+  test('токен: две транспортные ошибки — исходящий завершается noConnection', () async {
+    utils.network = true;
+    api.tokenResults
+      ..add((_transportError, null))
+      ..add((const APICallStatus(status: APIStatus.error, statusCode: StatusCode.deadlineExceeded, error: 'deadline'), null));
+
+    await calls.startCall(toUserID: peer, video: false);
+
+    expect(calls.snapshot.status, CallStatus.ended);
+    expect(calls.snapshot.endReason, CallEndReason.noConnection);
+    expect(api.resetConnectionCount, 1);
+    expect(sentTypes(), [MessageType.CALL_TOKEN, MessageType.CALL_TOKEN]);
+    expect(api.callActive, [true, false]);
+  });
+
+  test('токен: две транспортные ошибки на принятом входящем — noConnection и отбой звонящему', () async {
+    await receive(MessageType.CALL_RING, ring());
+    api.tokenResults
+      ..add((_transportError, null))
+      ..add((_transportError, null));
+
+    await calls.accept();
+    await settle();
+
+    expect(calls.snapshot.endReason, CallEndReason.noConnection);
+    expect(api.resetConnectionCount, 1);
+    expect(tokenCalls(), hasLength(2));
+    expect(sentTypes().where((type) => type == MessageType.CALL_HANGUP), hasLength(1));
+  });
+
+  test('токен: ошибка сервера — failed без пересоздания канала и повтора', () async {
+    utils.network = true;
+
+    await calls.startCall(toUserID: peer, video: false);
+
+    expect(calls.snapshot.endReason, CallEndReason.failed);
+    expect(api.resetConnectionCount, 0);
+    expect(tokenCalls(), hasLength(1));
+  });
+
+  // --- Свёрнутый звонок не оставляет после себя комнату (план 25) ---
+
+  test('отбой во время запроса токена: исходящий заканчивается один раз, без CALL_RING и отбоя', () async {
+    utils.network = true;
+    api.gateToken = Completer<void>();
+    var ended = 0;
+    final sub = calls.snapshots.listen((snapshot) {
+      if (snapshot.status == CallStatus.ended) ended++;
+    });
+
+    final call = calls.startCall(toUserID: peer, video: false);
+    await Future<void>.delayed(Duration.zero);
+    expect(sentTypes(), [MessageType.CALL_TOKEN]);
+    await calls.hangup();
+    api.gateToken!.complete();
+    await call;
+    await settle();
+
+    expect(calls.snapshot.status, CallStatus.ended);
+    expect(calls.snapshot.endReason, CallEndReason.hangup);
+    expect(ended, 1);
+    expect(sentTypes(), [MessageType.CALL_TOKEN]);
+    expect(api.callActive, [true, false]);
+    expect(callLogs.logs, hasLength(1));
+    await sub.cancel();
+  });
+
+  test('отбой во время запроса токена: принятый входящий заканчивается один раз', () async {
+    await receive(MessageType.CALL_RING, ring());
+    api.gateToken = Completer<void>();
+    var ended = 0;
+    final sub = calls.snapshots.listen((snapshot) {
+      if (snapshot.status == CallStatus.ended) ended++;
+    });
+
+    final call = calls.accept();
+    await Future<void>.delayed(Duration.zero);
+    expect(calls.snapshot.status, CallStatus.connecting);
+    await calls.hangup();
+    api.gateToken!.complete();
+    await call;
+    await settle();
+
+    expect(ended, 1);
+    expect(calls.snapshot.endReason, CallEndReason.hangup);
+    expect(api.callActive, [true, false]);
+    expect(sentTypes(), [MessageType.CALL_ACCEPT, MessageType.CALL_TOKEN, MessageType.CALL_HANGUP]);
+    expect(callLogs.logs, hasLength(1));
+    await sub.cancel();
+  });
+
+  test('поздний ответ токена прошлого звонка не трогает следующий', () async {
+    utils.network = true;
+    final staleGate = api.gateToken = Completer<void>();
+    var ended = 0;
+    final sub = calls.snapshots.listen((snapshot) {
+      if (snapshot.status == CallStatus.ended) ended++;
+    });
+
+    final stale = calls.startCall(toUserID: peer, video: false);
+    await Future<void>.delayed(Duration.zero);
+    await calls.hangup();
+    final staleCallId = calls.snapshot.callId;
+
+    // Следующий звонок начинается, пока прошлый ждёт токен, и завершается сам.
+    api.gateToken = null;
+    await calls.startCall(toUserID: other, video: false);
+    await settle();
+    final nextCallId = calls.snapshot.callId;
+    expect(nextCallId, isNot(staleCallId));
+    expect(ended, 2);
+
+    staleGate.complete();
+    await stale;
+    await settle();
+
+    expect(ended, 2);
+    expect(calls.snapshot.callId, nextCallId);
+    expect(calls.snapshot.remoteUserID, other);
+    expect(calls.snapshot.endReason, CallEndReason.failed);
+    expect(api.callActive, [true, false, true, false]);
+    expect(sentTypes(), [MessageType.CALL_TOKEN, MessageType.CALL_TOKEN]);
+    await sub.cancel();
+  });
+
+  // --- Сигналы идут unary с подтверждением и не дублируются (план 25) ---
+
+  test('CALL_HANGUP идёт unary с дедлайном 5 с; транспортная ошибка — новый канал и один повтор', () async {
+    await receive(MessageType.CALL_RING, ring());
+    api.enqueueUnaryResult(MessageType.CALL_HANGUP, _transportError);
+
+    await calls.hangup();
+    await settle();
+
+    expect(api.sentMessages, isEmpty);
+    expect(sentTypes(), [MessageType.CALL_HANGUP, MessageType.CALL_HANGUP]);
+    expect(api.unaryTimeouts, [const Duration(seconds: 5), const Duration(seconds: 5)]);
+    expect(api.resetConnectionCount, 1);
+    expect(calls.snapshot.endReason, CallEndReason.hangup);
+  });
+
+  test('два hangup подряд отправляют один CALL_HANGUP', () async {
+    await receive(MessageType.CALL_RING, ring());
+
+    await Future.wait([calls.hangup(), calls.hangup()]);
+    await settle();
+
+    expect(sentTypes(), [MessageType.CALL_HANGUP]);
+    expect(calls.snapshot.endReason, CallEndReason.hangup);
+  });
+
+  test('«занято» из RING по стриму и из push — один CALL_REJECT', () async {
+    await receive(MessageType.CALL_RING, ring());
+    await receive(MessageType.CALL_RING, ring(id: 'second', from: other));
+    await calls.rejectBusy('second', other);
+    await settle();
+
+    expect(sentTypes(), [MessageType.CALL_REJECT]);
+    final rejection = CallRing.fromBuffer(api.unaryCalls.single.payload);
+    expect(rejection.callId, 'second');
+    expect(rejection.busy, isTrue);
+    expect(calls.snapshot.callId, callID);
+  });
+
+  test('повторное приглашение того же звонка: второй отказ не съедается дедупом', () async {
+    // Групповой звонок: отказались — нас позвали снова под тем же callId.
+    await receive(MessageType.CALL_RING, ring());
+    await calls.reject();
+    await receive(MessageType.CALL_RING, ring());
+    expect(calls.snapshot.status, CallStatus.incoming);
+
+    await calls.reject();
+    await settle();
+
+    expect(sentTypes(), [MessageType.CALL_REJECT, MessageType.CALL_REJECT]);
+    expect(calls.snapshot.endReason, CallEndReason.rejected);
+  });
+
+  test('после отказа повторное приглашение того же звонка снова принимается с нативного экрана', () async {
+    await calls.rejectFromPush(callID, peer);
+    await settle();
+    expect(calls.isSettledIncoming(callID), isTrue);
+
+    // Групповой звонок: зовут снова под тем же callId.
+    await receive(MessageType.CALL_RING, ring());
+
+    await calls.acceptFromPush(callID, fromUserID: peer, video: false);
+    await settle();
+
+    expect(calls.snapshot.remoteUserID, peer);
+    expect(tokenCalls(), hasLength(1));
+  });
+
+  test('транспортная ошибка токена по уже свёрнутому звонку не пересоздаёт канал и не повторяется', () async {
+    utils.network = true;
+    final gate = api.gateToken = Completer<void>();
+    final call = calls.startCall(toUserID: peer, video: false);
+    await Future<void>.delayed(Duration.zero);
+    await calls.hangup();
+
+    api.tokenResults.add((_transportError, null));
+    gate.complete();
+    await call;
+    await settle();
+
+    expect(api.resetConnectionCount, 0);
+    expect(sentTypes(), [MessageType.CALL_TOKEN]);
+    expect(calls.snapshot.endReason, CallEndReason.hangup);
+  });
+
+  // --- Отказ на другом устройстве аккаунта доходит и по стриму (план 25) ---
+
+  test('CALL_REJECT от своего аккаунта снимает входящий: отклонено на другом устройстве', () async {
+    await receive(MessageType.CALL_RING, ring());
+
+    await receive(MessageType.CALL_REJECT, ring(from: me));
+    await settle();
+
+    expect(calls.snapshot.status, CallStatus.ended);
+    expect(calls.snapshot.endReason, CallEndReason.rejected);
+    // Отклонённый — не пропущенный; в ответ ни отбоев, ни отказов.
+    expect(callLogs.logs.single.missed, isFalse);
+    expect(api.unaryCalls, isEmpty);
+
+    // Копия отказа на самом отклонившем устройстве ничего не делает.
+    await receive(MessageType.CALL_RING, ring());
+    await calls.reject();
+    await receive(MessageType.CALL_REJECT, ring(from: me));
+    await settle();
+    expect(sentTypes(), [MessageType.CALL_REJECT]);
+    expect(calls.snapshot.endReason, CallEndReason.rejected);
+  });
+
+  test('CALL_REJECT от своего аккаунта не трогает звонок, принятый здесь', () async {
+    api.gateToken = Completer<void>();
+    await receive(MessageType.CALL_RING, ring());
+    final accepted = calls.accept();
+    await Future<void>.delayed(Duration.zero);
+    expect(calls.snapshot.status, CallStatus.connecting);
+
+    // Поздний отказ соседнего устройства (баннер там ещё звенел).
+    await receive(MessageType.CALL_REJECT, ring(from: me));
+    expect(calls.snapshot.status, CallStatus.connecting);
+
+    api.gateToken!.complete();
+    await accepted;
+    await settle();
+    expect(calls.snapshot.endReason, CallEndReason.failed);
+    expect(sentTypes(), unorderedEquals([MessageType.CALL_ACCEPT, MessageType.CALL_TOKEN, MessageType.CALL_HANGUP]));
+  });
+
+  // --- Ответ сервера на инициирующий RING (план 25): сам RING идёт после входа в
+  // комнату, которого юнит-тест без нативного LiveKit не проходит, — поэтому
+  // проверяем классификацию ответа, а не доставку. ---
+
+  test('классификация ответа на CALL_RING: доставлен, не доставлен, отказ гейта, иной отказ сервера', () {
+    const denied = APICallStatus(status: APIStatus.error, statusCode: StatusCode.permissionDenied, error: 'denied');
+
+    // Доставлен: звонок продолжается.
+    expect(Calls.ringOutcome(_okStatus), (maybeRung: true, reason: null));
+    // Ответ потерялся, а звонок мог дойти: «нет связи», но абоненту нужен отбой.
+    expect(Calls.ringOutcome(_transportError), (maybeRung: true, reason: CallEndReason.noConnection));
+    // Гейт звонков: абонент не звонил, звонку — не разрешено.
+    expect(Calls.ringOutcome(denied), (maybeRung: false, reason: CallEndReason.notAllowed));
+    // Иной отказ сервера: абонент не звонил, гудки не заводятся.
+    expect(Calls.ringOutcome(_serverError), (maybeRung: false, reason: CallEndReason.failed));
+  });
+
+  // --- Завершённый входящий не принимается с нативного экрана (план 25) ---
+
+  test('после отбоя звонившего «принял» с нативного экрана звонок не поднимает', () async {
+    final dismissed = <String>[];
+    final sub = calls.incomingDismiss.listen(dismissed.add);
+    await receive(MessageType.CALL_RING, ring());
+    await receive(MessageType.CALL_HANGUP, ring());
+
+    await calls.acceptFromPush(callID, fromUserID: peer, video: false);
+    await settle();
+
+    expect(calls.snapshot.status, CallStatus.ended);
+    expect(calls.snapshot.endReason, CallEndReason.hangup);
+    expect(api.unaryCalls, isEmpty);
+    // До комнаты дело не дошло: стрим для звонка не удерживали.
+    expect(api.callActive, isNot(contains(true)));
+    expect(dismissed, [callID]);
+    await sub.cancel();
+  });
+
+  test('после «принято» на другом устройстве «принял» с нативного экрана звонок не поднимает', () async {
+    await receive(MessageType.CALL_RING, ring());
+    await receive(MessageType.CALL_ACCEPT, ring(from: me));
+
+    await calls.acceptFromPush(callID, fromUserID: peer, video: false);
+    await settle();
+
+    expect(calls.snapshot.endReason, CallEndReason.none);
+    expect(api.unaryCalls, isEmpty);
+  });
+
+  test('после отказа с нативного экрана повторный «принял» звонок не поднимает', () async {
+    await calls.rejectFromPush(callID, peer);
+    await settle();
+    expect(sentTypes(), [MessageType.CALL_REJECT]);
+
+    await calls.acceptFromPush(callID, fromUserID: peer, video: false);
+    await settle();
+
+    expect(sentTypes(), [MessageType.CALL_REJECT]);
+    expect(calls.snapshot.status, CallStatus.idle);
+  });
+
+  test('звонок, снятый cancel-пушем мимо снимка, больше не принимается', () async {
+    final dismissed = <String>[];
+    final sub = calls.incomingDismiss.listen(dismissed.add);
+    calls.settleIncoming(callID);
+
+    await calls.acceptFromPush(callID, fromUserID: peer, video: false);
+    await settle();
+
+    expect(calls.snapshot.status, CallStatus.idle);
+    expect(api.unaryCalls, isEmpty);
+    expect(dismissed, [callID]);
+    await sub.cancel();
+  });
+
+  test('endIncomingFromNative запоминает чужой для снимка звонок как завершённый', () async {
+    await calls.endIncomingFromNative(callID);
+    expect(calls.snapshot.status, CallStatus.idle);
+    expect(calls.isSettledIncoming(callID), isTrue);
+    expect(api.unaryCalls, isEmpty);
+  });
+
+  test('незавершённый звонок с нативного экрана принимается как раньше', () async {
+    await calls.acceptFromPush(callID, fromUserID: peer, video: false);
+    await settle();
+
+    expect(calls.snapshot.remoteUserID, peer);
+    expect(tokenCalls(), hasLength(1));
+    expect(sentTypes(), unorderedEquals([MessageType.CALL_ACCEPT, MessageType.CALL_TOKEN, MessageType.CALL_HANGUP]));
+    // Звонок вёлся этим устройством и закончен — повторный «принял» по нему ничего не поднимет.
+    expect(calls.isSettledIncoming(callID), isTrue);
+  });
 }
 
 final class CallsFakeApi extends FakeApi {
   final callActive = <bool>[];
   Completer<void>? gateToken;
+
+  /// Результаты `CALL_TOKEN` по очереди; пусто — ошибка сервера ([_serverError]).
+  final tokenResults = <(APICallStatus, Uint8List?)>[];
+  final tokenTimeouts = <Duration?>[];
 
   @override
   var streamActive = true;
@@ -307,13 +695,13 @@ final class CallsFakeApi extends FakeApi {
   void setCallActive(bool active) => callActive.add(active);
 
   @override
-  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(MessageType type, Uint8List payload) async {
+  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(MessageType type, Uint8List payload, {Duration? timeout}) async {
+    if (type != MessageType.CALL_TOKEN) return super.unaryEncodedWithResponse(type, payload, timeout: timeout);
     unaryCalls.add(FakeApiCall(type, payload));
-    if (type == MessageType.CALL_TOKEN) {
-      await gateToken?.future;
-      return (const APICallStatus(status: APIStatus.error, statusCode: 14, error: 'test'), null);
-    }
-    return super.unaryEncodedWithResponse(type, payload);
+    tokenTimeouts.add(timeout);
+    await gateToken?.future;
+    if (tokenResults.isNotEmpty) return tokenResults.removeAt(0);
+    return (_serverError, null);
   }
 }
 

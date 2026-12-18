@@ -4521,6 +4521,9 @@ class Translations$screenCall$en {
 	/// en: 'Connection lost'
 	String get endedConnectionLost => 'Connection lost';
 
+	/// en: 'The caller didn’t join'
+	String get endedPeerNotJoined => 'The caller didn’t join';
+
 	/// en: 'Call ended'
 	String get ended => 'Call ended';
 
@@ -7385,6 +7388,7 @@ extension on Translations {
 			'screenCall.endedNoConnection' => 'No internet connection',
 			'screenCall.endedUnavailable' => 'Subscriber unavailable',
 			'screenCall.endedConnectionLost' => 'Connection lost',
+			'screenCall.endedPeerNotJoined' => 'The caller didn’t join',
 			'screenCall.ended' => 'Call ended',
 			'screenCall.decline' => 'Decline',
 			'screenCall.accept' => 'Accept',
@@ -7510,9 +7514,9 @@ extension on Translations {
 			'chatTtl.weeks' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} week', other: '${n} weeks', ), 
 			'chatTtl.months' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} month', other: '${n} months', ), 
 			'chatTtl.years' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} year', other: '${n} years', ), 
-			'chatTtl.chatFooter' => 'New messages in this chat will be deleted for you and the other person after the selected time.',
 			_ => null,
 		} ?? switch (path) {
+			'chatTtl.chatFooter' => 'New messages in this chat will be deleted for you and the other person after the selected time.',
 			'chatTtl.defaultFooter' => 'In chats you start, new messages will be deleted after the selected time. Existing chats are not affected.',
 			'chatTtl.serviceYou' => ({required Object period}) => 'You set messages to auto-delete in ${period}',
 			'chatTtl.serviceYouOff' => 'You disabled auto-delete',

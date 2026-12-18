@@ -1205,6 +1205,9 @@ class _Overlay extends StatelessWidget {
             return t.endedConnectionLost;
           case CallEndReason.unavailable:
             return t.endedUnavailable;
+          // Приняли, но звонящий так и не вошёл в комнату.
+          case CallEndReason.peerNotJoined:
+            return t.endedPeerNotJoined;
           // deviceBusy блокирует исходящий ещё до открытия экрана `/call`
           // (CallGate показывает алерт), сюда практически не доходит — нейтральный
           // текст на случай гонки.

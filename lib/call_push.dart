@@ -265,6 +265,10 @@ class CallPush {
       final action = message.data[_kAction];
       if (action == _kActionCancel) {
         final callId = (message.data[_kCallId] ?? '').toString();
+        // Звонок отменён, а снимок этого isolate может о нём не знать (баннер
+        // поднял фоновый isolate): «принял» с нативного экрана по нему больше не
+        // поднимет звонок (Calls.settleIncoming). Свой исходящий — не входящий.
+        if (callId.isNotEmpty && !calls.isOwnOutgoingCall(callId)) calls.settleIncoming(callId);
         if (callId.isNotEmpty) unawaited(FlutterCallkitIncoming.endCall(callId));
       } else if (action == _kActionIncoming) {
         unawaited(_onIncomingPush(message.data));
@@ -520,6 +524,10 @@ class CallPush {
           await calls.endIncomingFromNative(callId);
         } else if (callId.isEmpty || callId == calls.snapshot.callId) {
           await calls.hangup();
+        } else {
+          // Чужой для снимка входящий снят (баннер из фонового пуша, «занято»
+          // другому звонку): запоздалое «принял» по нему звонок не поднимет.
+          calls.settleIncoming(callId);
         }
       case CallEventActionCallToggleHold(:final id, :final isOnHold):
         // CallKit поставил наш звонок на удержание (ответили на чужой) или снял.

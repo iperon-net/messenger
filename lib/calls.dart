@@ -61,7 +61,34 @@ enum CallStatus { idle, outgoing, incoming, connecting, active, ended }
 // берёт трубку): в отличие от hangup («я сам сбросил») показываем это звонящему.
 /// [connectionLost] — разговор шёл, но связь с собеседником (или наша с SFU) так и
 /// не восстановилась за окно переподключения (см. [Calls._peerGraceTimeout]).
-enum CallEndReason { none, hangup, rejected, failed, busy, notAllowed, noConnection, deviceBusy, unavailable, connectionLost }
+/// [peerNotJoined] — принятый входящий: мы вошли в комнату, а звонящий за
+/// [Calls._peerJoinTimeout] так и не появился.
+enum CallEndReason {
+  none,
+  hangup,
+  rejected,
+  failed,
+  busy,
+  notAllowed,
+  noConnection,
+  deviceBusy,
+  unavailable,
+  connectionLost,
+  peerNotJoined,
+}
+
+/// Сбой установки звонка с известной причиной завершения — бросает
+/// [Calls._connectRoom], вызывающий сворачивает звонок именно с ней (а не общим
+/// `failed`).
+final class _CallSetupException implements Exception {
+  final CallEndReason reason;
+  final String message;
+
+  const _CallSetupException(this.reason, this.message);
+
+  @override
+  String toString() => '_CallSetupException(${reason.name}): $message';
+}
 
 /// Качество соединения звонка для индикатора на экране. Агрегируем из LiveKit
 /// [ConnectionQuality] собеседника (см. [Calls._mapQuality]); `unknown` — пока
@@ -398,6 +425,33 @@ class Calls {
   // [_markActive]/[_teardown]. См. [_startConnectTimeout].
   Timer? _connectTimer;
 
+  // Приняли входящий и вошли в комнату, а звонящего в ней нет: столько ждём его
+  // входа, затем завершаем как [CallEndReason.peerNotJoined] — раньше так же
+  // ждал общий сторож [_incomingTimeout] (60 с тишины после ответа, обращение
+  // IPR-QBWFCD). См. [_startPeerJoinTimeout].
+  static const _peerJoinTimeout = Duration(seconds: 15);
+
+  // Дедлайны сигналинга звонка и пауза одного повтора по новому соединению при
+  // транспортной ошибке (см. [_requestCallToken]/[_deliverSignal]).
+  static const _tokenTimeout = Duration(seconds: 10);
+  static const _signalTimeout = Duration(seconds: 5);
+
+  // Недавно отправленные сигналы (ключ → время): `CALL_HANGUP` и отказ шлют
+  // несколько мест (кнопка, таймер дозвона, натив), и пока разбор не издал
+  // `ended`, второй проход успевал отправить ещё один — собеседник получал три
+  // отбоя без звонка (IPR-QBWFCD). На сервере повтор безвреден, но каждый
+  // рассылает лишние cancel-пуши. Живут дольше сторожа входящего и нативного
+  // таймаута баннера; [_teardown] их не чистит. См. [_sendRing].
+  final _recentSignals = <String, DateTime>{};
+  static const _recentSignalTtl = Duration(minutes: 5);
+
+  // Входящие (callId → время), завершённые на этом устройстве без ответа:
+  // отбой звонившего, «принято» на соседнем устройстве, отказ, cancel-пуш,
+  // сторож входящего. «Принял» с нативного экрана по такому звонок больше не
+  // поднимает звонок (см. [acceptFromPush]).
+  final _settledIncoming = <String, DateTime>{};
+  static const _settledIncomingTtl = Duration(minutes: 5);
+
   // Сколько раз пробуем начальный connect к комнате перед провалом звонка (см.
   // [_connectRoom]). Первый connect LiveKit не переигрывает сам, а на холодном
   // старте сеть ещё не готова — поэтому повторяем сами. Значение — из Remote
@@ -541,6 +595,19 @@ class Calls {
   // DUPLICATE_IDENTITY — и звонок мгновенно рвётся). Сбрасывается в [_teardown].
   bool _connectingRoom = false;
 
+  // Звонок, которому принадлежит [_connectingRoom] и [_room] (ставится вместе с
+  // флагом, до первого await). Гард `_connectRoom` пропускает второй вход; по
+  // этому полю вызывающий отличает дубль того же звонка (первый вход ещё ведёт
+  // его — ничего не делаем) от чужого остатка (звонок активен, а комнату не
+  // получить — завершаем как failed, без `CALL_RING`). Сбрасывается в [_teardown].
+  String? _connectingCallId;
+
+  // Звонок, которому мы отправили инициирующий `CALL_RING` (см. [_ringPeer]).
+  // Пока он не наш — абонент не вызван, и отбой ему не нужен: раньше отмена во
+  // время «Соединение…» уходила собеседнику `CALL_HANGUP`-ом без звонка (в
+  // IPR-QBWFCD пользователь получил три таких). Сбрасывается в [_teardown].
+  String _ringSentCallId = '';
+
   // Комната LiveKit дошла до состояния «подключено» (`room.connect` завершился
   // успехом). До этого момента фаза подключения принадлежит самому `connect()`:
   // на транзиентный `RoomDisconnected` во время неё НЕ реагируем teardown-ом.
@@ -566,6 +633,11 @@ class Calls {
   // повторных звонках) и по завершении деактивируем нативно. Ставится в
   // [_configureIosAudioForCall], снимается в [_teardown].
   bool _iosManualAudioSession = false;
+
+  // Звонок, который поднял [_iosManualAudioSession]. Гасит сессию только он:
+  // поздние шаги свёрнутого звонка (настройка звука закончилась после отбоя)
+  // не должны трогать сессию, уже поднятую следующим звонком.
+  String _iosManualAudioSessionCallId = '';
 
   // Идёт ли уже разбор текущего звонка. `_teardown` зовётся из многих мест
   // (кнопка отбоя, CALL_HANGUP/REJECT по стриму, события LiveKit
@@ -788,11 +860,60 @@ class Calls {
   /// Идёт звонок (входящий, исходящий или разговор): другой входящий — «занято».
   bool get hasActiveCall => _hasActiveCall;
 
+  /// Звонок [callId] всё ещё ведётся этим устройством: активен, не разбирается и
+  /// не сменился, пока мы ждали (токен, `room.connect`, публикацию). Поздние
+  /// шаги и ошибки законченного звонка проверяют его и следующий звонок не
+  /// трогают.
+  bool _callAlive(String callId) => !_tearingDown && _hasActiveCall && _snapshot.callId == callId;
+
+  /// Наша ли комната [room] всё ещё: звонок [callId] жив, и в [_room] стоит она
+  /// (не комната следующего звонка).
+  bool _isOurRoom(String callId, Room room) => _callAlive(callId) && identical(room, _room);
+
+  /// Сворачивает звонок [callId] по ошибке или результату подключения — только
+  /// пока он ещё наш: поздняя ошибка уже разобранного звонка (отбой во время
+  /// подключения, ошибка пришла следом) не должна прибивать следующий. С
+  /// [notifyPeer] собеседнику уходит отбой ([_notifyCallEnded]): абонент уже
+  /// вызван, а звонка не получилось — пусть узнает сразу, а не по таймауту.
+  Future<void> _endIfAlive(String callId, CallEndReason reason, {bool notifyPeer = false}) async {
+    if (!_callAlive(callId)) {
+      logger.info('call: late result for $callId ignored (status=${_snapshot.status})');
+      return;
+    }
+    if (notifyPeer) _notifyCallEnded();
+    return _teardown(reason);
+  }
+
+  /// Запоминает ключ [key] на [ttl] и говорит, новый ли он (повтор за это время
+  /// — `false`). Устаревшие заодно вычищаются.
+  static bool _remember(Map<String, DateTime> recent, String key, Duration ttl) {
+    final now = DateTime.now();
+    recent.removeWhere((_, at) => now.difference(at) > ttl);
+    if (recent.containsKey(key)) return false;
+    recent[key] = now;
+    return true;
+  }
+
+  /// Входящий [callId] завершён на этом устройстве без ответа (см.
+  /// [_settledIncoming]) — «принял» с нативного экрана по нему звонок не поднимет.
+  bool isSettledIncoming(String callId) {
+    final at = _settledIncoming[callId];
+    return at != null && DateTime.now().difference(at) <= _settledIncomingTtl;
+  }
+
+  /// Отмечает входящий [callId] завершённым без ответа. Звонит [CallPush], когда
+  /// звонок снят мимо снимка этого isolate (cancel-пуш в фоне, нативный ENDED
+  /// баннера из фонового пуша). No-op для пустого callId.
+  void settleIncoming(String callId) {
+    if (callId.isEmpty) return;
+    _remember(_settledIncoming, callId, _settledIncomingTtl);
+  }
+
   /// «Занято» на входящий [callId] от [fromUserID], показанный мимо [_onRing]
   /// (баннер из пуша, пока идёт другой звонок): как авто-отклонение в нём.
   Future<void> rejectBusy(String callId, List<int> fromUserID) async {
     if (fromUserID.isEmpty) return;
-    await _sendRing(MessageType.CALL_REJECT, toUserID: fromUserID, callId: callId, video: false, busy: true);
+    _sendRing(MessageType.CALL_REJECT, toUserID: fromUserID, callId: callId, video: false, busy: true);
   }
 
   // ВРЕМЕННАЯ ДИАГНОСТИКА двойного входа в комнату (DUPLICATE_IDENTITY).
@@ -893,14 +1014,33 @@ class Calls {
     }
 
     try {
-      await _connectRoom(callId: callId, remoteUserID: group ? auth.session.userID : toUserID, video: video);
+      final connected = await _connectRoom(
+        callId: callId,
+        remoteUserID: group ? auth.session.userID : toUserID,
+        video: video,
+        // Абонента будим сразу после входа в комнату, до публикации своего медиа
+        // (см. [_ringPeer]): публикация может тянуться секундами, а абонент
+        // должен звонить, пока звонящий уже в комнате. Групповой — как раньше,
+        // приглашения после публикации: они идут по одному, и публикация не
+        // должна ждать их всех.
+        beforeMedia: group ? null : () => _ringPeer(callId: callId, toUserID: toUserID, video: video),
+      );
+      if (!connected) {
+        // Гард не пустил, а звонок жив и его никто не ведёт (не дубль того же
+        // звонка): комнату не получить — заканчиваем без `CALL_RING`, иначе
+        // абонента позвали бы без комнаты.
+        if (_connectingCallId != callId) await _endIfAlive(callId, CallEndReason.failed, notifyPeer: true);
+        return;
+      }
       if (group) {
         // По одному: в приглашении следующего уже видны предыдущие.
         final results = <CallInviteResult>[];
         for (final userID in List.of(_invited.values)) {
+          // Звонок свернули, пока шло предыдущее приглашение, — остальных не зовём.
+          if (!_callAlive(callId)) break;
           results.add(await _ringInvite(callId, userID));
         }
-        if (_snapshot.callId != callId) return;
+        if (!_callAlive(callId)) return;
         if (!results.contains(CallInviteResult.sent)) {
           logger.info('startCall: no invite went through ($results)');
           await _teardown(
@@ -913,36 +1053,82 @@ class Calls {
           unawaited(_startRingback());
           _startRingTimeout(callId);
         }
-        return;
       }
-      // Будим абонента: сервер релеит CALL_RING в его стрим и шлёт call-пуш.
-      // Ответа «принял» нет — увидим подключение как ParticipantConnected.
-      //
-      // Инициирующий RING шлём unary (не через стрим): только так до нас дойдёт
-      // серверный гейт звонков — PermissionDenied, если абонент запретил звонки
-      // не-контактам и мы не у него в книге. При отказе сворачиваем звонок как
-      // notAllowed (абонент так и не зазвонит).
-      final ringStatus = await _sendRingInitiating(toUserID: toUserID, callId: callId, video: video);
-      if (ringStatus.statusCode == StatusCode.permissionDenied) {
-        logger.info('startCall denied by gate: not allowed to call this user');
-        await _teardown(CallEndReason.notAllowed);
-        return;
-      }
-      _dbg('ring sent');
-      // Абонент вызван — заводим гудки до его подключения. Аудиосессия к этому
-      // моменту уже поднята в [_connectRoom] (на iOS — нативно), так что ringback
-      // играет в разговорный динамик, как в телефоне. Гасится в [_markActive] по
-      // подключению собеседника или в [_teardown] при завершении. Если абонент
-      // успел подключиться раньше (уже active) — не заводим. Тем же условием
-      // заводим таймер отмены недозвона — иначе брошенный звонок оставит у абонента
-      // висящий баннер входящего.
-      if (_snapshot.status == CallStatus.outgoing) {
-        unawaited(_startRingback());
-        _startRingTimeout(callId);
-      }
+    } on _CallSetupException catch (error) {
+      logger.info('call: setup failed — ${error.reason.name}: ${error.message}');
+      // Абонент уже вызван, а подключение не сложилось — ему отбой.
+      await _endIfAlive(callId, error.reason, notifyPeer: true);
     } catch (error, stackTrace) {
       logger.handle(error, stackTrace);
-      await _teardown(CallEndReason.failed);
+      await _endIfAlive(callId, CallEndReason.failed, notifyPeer: true);
+    }
+  }
+
+  /// Итог инициирующего `CALL_RING` по ответу сервера. `maybeRung` — абонент
+  /// вызван или мог быть вызван (успех; транспортный провал — ответ потерялся,
+  /// а звонок дошёл): такому нужен отбой, если звонок не состоится. Отказ
+  /// сервера — не звонил. `reason` — чем свернуть звонок, `null` — состоялся.
+  @visibleForTesting
+  static ({bool maybeRung, CallEndReason? reason}) ringOutcome(APICallStatus status) {
+    if (status.status == APIStatus.success) return (maybeRung: true, reason: null);
+    if (API.isTransportFailure(status)) return (maybeRung: true, reason: CallEndReason.noConnection);
+    return (maybeRung: false, reason: status.statusCode == StatusCode.permissionDenied ? CallEndReason.notAllowed : CallEndReason.failed);
+  }
+
+  /// Будит абонента исходящего 1-на-1 — сразу после нашего входа в комнату, до
+  /// публикации своего медиа ([_connectRoom]). Раньше `CALL_RING` ждал
+  /// `setMicrophoneEnabled` и камеру: пока публикация не закончилась, абонент
+  /// молчал вместо гудков (на Mac 18.12 она не завершилась вовсе — отбой без
+  /// звонка, IPR-QBWFCD). Инвариант сохранён: звонящий уже в комнате, когда у
+  /// абонента звонит.
+  ///
+  /// Инициирующий RING идёт unary (не через стрим): только так до нас дойдёт
+  /// ответ сервера. Гейт звонков отвечает PermissionDenied, если абонент
+  /// запретил звонки не-контактам и мы у него не в книге, — звонок сворачивается
+  /// как [CallEndReason.notAllowed] (абонент так и не зазвонит). Иной отказ
+  /// сервера — [CallEndReason.failed]: абонента не звонил, и гудки не делают
+  /// вид, что звоним. Не доставили обе попытки — [CallEndReason.noConnection].
+  Future<void> _ringPeer({required String callId, required List<int> toUserID, required bool video}) async {
+    final ringStatus = await _sendRingInitiating(toUserID: toUserID, callId: callId, video: video, alive: () => _callAlive(callId));
+    final outcome = ringOutcome(ringStatus);
+    if (!_callAlive(callId)) {
+      // Отменили, пока шёл CALL_RING, — он мог дойти, и абонент звонит без
+      // звонящего. Наш `hangup()` отбой не слал (RING ещё не был отправлен) —
+      // шлём теперь, в обход дедупа. id вызванного ставим только после этой
+      // проверки: поздний ответ прошлого звонка не должен закрыть отбой следующему.
+      if (outcome.maybeRung) {
+        _diag2('ring returned after teardown — hanging up just in case');
+        _deliverSignal(
+          MessageType.CALL_HANGUP,
+          CallRing(callId: callId, toUserID: Uint8List.fromList(toUserID), video: video).writeToBuffer(),
+        );
+      }
+      return;
+    }
+    if (outcome.maybeRung) _ringSentCallId = callId;
+    if (outcome.reason case final reason?) {
+      if (reason == CallEndReason.notAllowed) {
+        logger.info('startCall denied by gate: not allowed to call this user');
+        throw _CallSetupException(reason, 'server gate denied the call');
+      }
+      // Не доставили обе попытки — звонящему «нет связи», абоненту отбой уйдёт
+      // из [startCall] (первая попытка могла дойти). Явный отказ сервера —
+      // абонент не звонил, и гудки не делают вид, что звоним: раньше тут 45 с
+      // звучал ringback, а потом «недоступен».
+      logger.warning('startCall: ring failed ($ringStatus)');
+      throw _CallSetupException(reason, reason == CallEndReason.noConnection ? 'ring not delivered' : 'ring rejected by server');
+    }
+    _dbg('ring sent');
+    // Абонент вызван — заводим гудки до его подключения. Аудиосессия к этому
+    // моменту уже поднята в [_connectRoom] (на iOS — нативно), так что ringback
+    // играет в разговорный динамик, как в телефоне. Гасится в [_markActive] по
+    // подключению собеседника или в [_teardown] при завершении. Если абонент
+    // успел подключиться раньше (уже active) — не заводим. Тем же условием
+    // заводим таймер отмены недозвона — иначе брошенный звонок оставит у абонента
+    // висящий баннер входящего.
+    if (_snapshot.status == CallStatus.outgoing && _snapshot.callId == callId) {
+      unawaited(_startRingback());
+      _startRingTimeout(callId);
     }
   }
 
@@ -962,6 +1148,7 @@ class Calls {
       return;
     }
     _handlingCallId = _snapshot.callId;
+    final callId = _snapshot.callId;
     // Приняли — бэкстоп-таймер входящего больше не нужен.
     _cancelIncomingTimeout();
 
@@ -975,22 +1162,31 @@ class Calls {
     // Fire-and-forget: задержка ответа не должна тормозить вход в комнату.
     final selfUserID = auth.session.userID;
     if (selfUserID.isNotEmpty) {
-      unawaited(_sendRing(MessageType.CALL_ACCEPT, toUserID: selfUserID, callId: _snapshot.callId, video: _snapshot.video));
+      _sendRing(MessageType.CALL_ACCEPT, toUserID: selfUserID, callId: callId, video: _snapshot.video);
     }
     // Страховка от залипания в `connecting`: если собеседник не войдёт в комнату
     // и отмена не придёт — свернём сами (см. [_connectTimer]).
-    _startConnectTimeout(_snapshot.callId);
+    _startConnectTimeout(callId);
 
     try {
-      await _connectRoom(callId: _snapshot.callId, remoteUserID: _snapshot.remoteUserID, video: _snapshot.video);
+      final connected = await _connectRoom(callId: callId, remoteUserID: _snapshot.remoteUserID, video: _snapshot.video);
+      if (!connected) {
+        // Гард не пустил, а звонок жив и его никто не ведёт (не дубль) — комнату
+        // не получить; звонящему — отбой.
+        if (_connectingCallId != callId) await _endIfAlive(callId, CallEndReason.failed, notifyPeer: true);
+      }
+    } on _CallSetupException catch (error) {
+      logger.info('call: setup failed — ${error.reason.name}: ${error.message}');
+      // Наше подключение не удалось — звонящий узнаёт сразу, а не по таймауту дозвона.
+      await _endIfAlive(callId, error.reason, notifyPeer: true);
     } catch (error, stackTrace) {
       logger.handle(error, stackTrace);
       // ДИАГНОСТИКА (наблюдение, поведение не меняем): фиксируем, был ли звонок
       // уже active в момент ошибки connect — это сигнатура «осиротевший дубль
       // (DUPLICATE_IDENTITY) кинул ICE-таймаут поверх живой комнаты». По итогам
       // локализации здесь появится точечное подавление teardown.
-      _diag2('accept catch: teardown failed (wasActive=${_snapshot.status == CallStatus.active} roomConnected=$_roomConnected) err=$error');
-      await _teardown(CallEndReason.failed);
+      _diag2('accept catch: error (wasActive=${_snapshot.status == CallStatus.active} roomConnected=$_roomConnected) err=$error');
+      await _endIfAlive(callId, CallEndReason.failed, notifyPeer: true);
     }
   }
 
@@ -1012,6 +1208,16 @@ class Calls {
     // отбрасываем синхронно, до любого await (см. [_handlingCallId]).
     if (_handlingCallId == callId) {
       logger.warning('acceptFromPush ignored: already handling $callId');
+      return;
+    }
+    // Звонок уже завершён на этом устройстве без ответа (отменён звонящим,
+    // «принято» на соседнем устройстве, отклонён, cancel-пуш) — «принял» с
+    // нативного экрана опоздал. Раньше такой звонок поднимался из данных push и
+    // принимался уже законченным: `CALL_ACCEPT`, комната, отбой через полсекунды
+    // (IPR-QBWFCD). Теперь только снимаем нативный экран.
+    if (isSettledIncoming(callId)) {
+      logger.info('acceptFromPush ignored: call $callId is already over');
+      _dismissIncoming(callId);
       return;
     }
     // Отвечаем через CallKit — активацией AVAudioSession владеет она, LiveKit
@@ -1054,6 +1260,9 @@ class Calls {
   /// собеседнику — его звонок уже завершён, а `CALL_HANGUP` от нас лишь
   /// продублировал бы отбой.
   Future<void> endIncomingFromNative(String callId) async {
+    // Завершённым считаем любой такой звонок: «принял» по нему больше не поднимет
+    // звонок, даже если снимок этого isolate его и не знал (баннер из фонового пуша).
+    settleIncoming(callId);
     if (_snapshot.status != CallStatus.incoming || _snapshot.callId != callId) return;
     await _teardown(CallEndReason.none);
   }
@@ -1063,19 +1272,20 @@ class Calls {
   /// [fromUserID] из push, чтобы звонящий сразу увидел «отклонён».
   Future<void> rejectFromPush(String callId, List<int> fromUserID) async {
     _pushAcceptedCallId = null;
+    settleIncoming(callId);
     if (_snapshot.status == CallStatus.incoming && _snapshot.callId == callId) {
       await reject();
       return;
     }
     // Без адресата отказ слать некуда (сервер ответит InvalidArgument).
     if (fromUserID.isEmpty) return;
-    await _sendRing(MessageType.CALL_REJECT, toUserID: fromUserID, callId: callId, video: false);
+    _sendRing(MessageType.CALL_REJECT, toUserID: fromUserID, callId: callId, video: false);
   }
 
   /// Отклоняет входящий звонок (посылает `CALL_REJECT`).
   Future<void> reject() async {
     if (_snapshot.status != CallStatus.incoming) return;
-    await _sendRing(MessageType.CALL_REJECT, toUserID: _snapshot.remoteUserID, callId: _snapshot.callId, video: _snapshot.video);
+    _sendRing(MessageType.CALL_REJECT, toUserID: _snapshot.remoteUserID, callId: _snapshot.callId, video: _snapshot.video);
     await _teardown(CallEndReason.rejected);
   }
 
@@ -1098,18 +1308,25 @@ class Calls {
       if (_snapshot.remoteUserID.isNotEmpty &&
           !_invited.containsKey(peer) &&
           !(_room?.remoteParticipants.values.any((p) => p.identity == peer) ?? false)) {
-        await _sendRing(MessageType.CALL_HANGUP, toUserID: _snapshot.remoteUserID, callId: _snapshot.callId, video: _snapshot.video);
+        _sendRing(MessageType.CALL_HANGUP, toUserID: _snapshot.remoteUserID, callId: _snapshot.callId, video: _snapshot.video);
       }
       if (!_othersRemain()) {
         for (final userID in _invited.values) {
-          await _sendRing(MessageType.CALL_HANGUP, toUserID: userID, callId: _snapshot.callId, video: _snapshot.video);
+          _sendRing(MessageType.CALL_HANGUP, toUserID: userID, callId: _snapshot.callId, video: _snapshot.video);
         }
       }
-    } else {
-      await _sendRing(MessageType.CALL_HANGUP, toUserID: _snapshot.remoteUserID, callId: _snapshot.callId, video: _snapshot.video);
+    } else if (_peerWasRung(_snapshot.callId)) {
+      _sendRing(MessageType.CALL_HANGUP, toUserID: _snapshot.remoteUserID, callId: _snapshot.callId, video: _snapshot.video);
     }
     await _teardown(reason);
   }
+
+  /// Вызван ли собеседник этим звонком — только тогда наш отбой (`CALL_HANGUP`)
+  /// ему нужен. На входящем — всегда (нас позвали), на исходящем — после
+  /// отправки `CALL_RING` ([_ringSentCallId]): отмена, пока соединялись с
+  /// комнатой, собеседнику не видна — раньше он получал отбой без звонка.
+  /// Гонку «отмена, пока `CALL_RING` в полёте» закрывает [_ringPeer].
+  bool _peerWasRung(String callId) => _ringSentCallId == callId || _logDirection == models.CallDirection.incoming;
 
   /// Разговор оборвался без отбоя (собеседник пропал из комнаты / нас
   /// отключило от SFU) — всё равно шлём `CALL_HANGUP`: по нему сервер
@@ -1119,14 +1336,8 @@ class Calls {
     // Групповой звонок журнал 1-на-1 не пишет, а отбой собеседнику завершил бы
     // его разговор с остальными.
     if (!_hasActiveCall || _snapshot.callId.isEmpty || _snapshot.group) return;
-    unawaited(
-      _sendRing(
-        MessageType.CALL_HANGUP,
-        toUserID: _snapshot.remoteUserID,
-        callId: _snapshot.callId,
-        video: _snapshot.video,
-      ).then((_) {}, onError: (Object error, StackTrace stackTrace) => logger.handle(error, stackTrace)),
-    );
+    if (!_peerWasRung(_snapshot.callId)) return;
+    _sendRing(MessageType.CALL_HANGUP, toUserID: _snapshot.remoteUserID, callId: _snapshot.callId, video: _snapshot.video);
   }
 
   /// Включает/выключает микрофон.
@@ -1359,9 +1570,23 @@ class Calls {
         } else if (!_isHandling(ring.callId)) {
           // Собеседник отменил недозвон, а баннер тут поднят фоновым isolate'ом
           // (снимок ещё `idle`) — teardown-по-снимку не сработает, гасим нативно.
+          // Звонок окончен: «принял» с нативного экрана по нему не поднимет звонок.
+          settleIncoming(ring.callId);
           _dismissIncoming(ring.callId);
         }
       case MessageType.CALL_REJECT:
+        // «Отклонено на другом устройстве»: сервер релеит отказ и нашему
+        // аккаунту — устройству без push-токена (десктоп) и экрану входящего в
+        // приложении больше негде узнать об отказе. Снимает только звонящий
+        // входящий: звонок, принятый здесь, не трогает — иначе поздний отказ
+        // соседнего устройства оборвал бы разговор. Копия на самом
+        // отклонившем отсекается статусом (там звонок уже не `incoming`).
+        if (listEquals(from, auth.session.userID)) {
+          if (!_isHandling(ring.callId) && _snapshot.callId == ring.callId && _snapshot.status == CallStatus.incoming) {
+            await _teardown(CallEndReason.rejected);
+          }
+          return;
+        }
         // Приглашённый нами отказался (или занят) — убираем из «звонит».
         if (_snapshot.callId == ring.callId && _invited.containsKey(_hex(from))) {
           _settleInvite(_hex(from));
@@ -1402,6 +1627,7 @@ class Calls {
             // выполнится. Раньше это и оставляло у сиблинга висящий баннер, когда
             // ответили на другом устройстве. Гасим нативный баннер напрямую по
             // callId (идемпотентно: если баннера нет — no-op).
+            settleIncoming(ring.callId);
             _dismissIncoming(ring.callId);
           }
         }
@@ -1425,11 +1651,19 @@ class Calls {
     // не «занято».
     if (_hasActiveCall && _snapshot.callId == ring.callId) return;
 
+    // Новое приглашение того же звонка (в групповом зовут снова после отказа):
+    // прежние сигналы по нему — уже не дубликаты, иначе второй отказ по тому же
+    // callId съел бы дедуп в [_sendRing], и звонящий ждал бы недозвона вместо
+    // «занято»/«отклонено». Снимаем и отметку «завершён»: повторный вызов можно
+    // принять с нативного экрана, как первый.
+    _recentSignals.removeWhere((key, _) => key.contains(':${ring.callId}:'));
+    _settledIncoming.remove(ring.callId);
+
     // Заняты другим звонком — отвечаем «занято», текущий не трогаем. Флаг busy
     // отличает это авто-отклонение от ручного отказа: звонящий по нему проиграет
     // сигнал «занято» и покажет «Занято» вместо «Отклонено».
     if (_hasActiveCall) {
-      await _sendRing(MessageType.CALL_REJECT, toUserID: from, callId: ring.callId, video: false, busy: true);
+      _sendRing(MessageType.CALL_REJECT, toUserID: from, callId: ring.callId, video: false, busy: true);
       return;
     }
 
@@ -1440,7 +1674,7 @@ class Calls {
     // фонового пуша идёт мимо этой ветки (нативный баннер входящего).
     if (await _systemBusyByOtherCall(excludeCallId: ring.callId)) {
       logger.info('call: busy by another system call — rejecting incoming ${ring.callId}');
-      await _sendRing(MessageType.CALL_REJECT, toUserID: from, callId: ring.callId, video: false, busy: true);
+      _sendRing(MessageType.CALL_REJECT, toUserID: from, callId: ring.callId, video: false, busy: true);
       return;
     }
 
@@ -1484,23 +1718,44 @@ class Calls {
   // ---------------------------------------------------------------------------
 
   /// Запрашивает у сервера токен (`CALL_TOKEN`), подключает [Room] к комнате
-  /// `callId` и публикует локальное медиа. Бросает при ошибке — вызывающий
-  /// сворачивает звонок как [CallEndReason.failed].
-  Future<void> _connectRoom({required String callId, required List<int> remoteUserID, required bool video}) async {
+  /// `callId` и публикует локальное медиа.
+  ///
+  /// Возвращает `true`, когда комната подключена и звонок [callId] продолжается.
+  /// `false` — комната не наша, продолжать нечего: звонок свёрнут по пути (отбой,
+  /// cancel-пуш — пока ждали токен, `room.connect` или публикацию) либо вход
+  /// заблокирован гардом. Свёрнутому звонку комната больше не достаётся: раньше
+  /// токен возвращался после отбоя, комната подключалась уже никому не нужная и
+  /// оставалась в `_room`, а следующий звонок уходил без комнаты.
+  ///
+  /// [beforeMedia] — сразу после входа в комнату, до публикации своего медиа
+  /// (исходящий будит в нём абонента — не ждёт микрофона, см. [_ringPeer]).
+  ///
+  /// Бросает [_CallSetupException] (причина завершения известна — гейт звонков,
+  /// сеть) или прочую ошибку подключения: вызывающий сворачивает звонок как
+  /// [CallEndReason.failed], но только пока звонок [callId] ещё его.
+  Future<bool> _connectRoom({
+    required String callId,
+    required List<int> remoteUserID,
+    required bool video,
+    Future<void> Function()? beforeMedia,
+  }) async {
     // Единственный вход в комнату. Двойной accept от плагина приводит сюда дважды;
     // `_room` выставляется только ПОСЛЕ await за токеном, поэтому одной проверки
     // `_room != null` мало — оба вызова успели бы увидеть null. Синхронный
     // `_connectingRoom` (до первого await) закрывает это окно: второй вызов
     // выходит, не создавая второй Room (иначе DUPLICATE_IDENTITY и мгновенный
-    // обрыв). Сбрасывается в [_teardown].
+    // обрыв). Свёрнутый звонок снимает флаг в [_teardown], так что следующий
+    // звонок гард пропускает, а поздние шаги прошлого по [_callAlive] выходят,
+    // ничего не тронув. Сбрасывается в [_teardown].
     final seq = ++_connectSeq;
     _diag2('_connectRoom ENTER seq=$seq callId=$callId _room=${_room != null} _connecting=$_connectingRoom _handling=$_handlingCallId');
     if (_room != null || _connectingRoom) {
       logger.warning('_connectRoom skipped: already connecting/connected ($callId)');
       _diag2('_connectRoom SKIP seq=$seq (guard hit)');
-      return;
+      return false;
     }
     _connectingRoom = true;
+    _connectingCallId = callId;
     _diag2('_connectRoom PASS seq=$seq (guard passed, connecting)');
 
     // iOS: выставляем режим аудио LiveKit под путь ответа (CallKit vs foreground)
@@ -1509,8 +1764,14 @@ class Calls {
     // (его триггерит активация сессии плагином на ответе). Иначе флип движка в
     // `default` по didActivate мог бы прийти в окне ожидания токена и быть затёрт
     // последующим `none` — движок остался бы выключен, звонок без звука.
-    await _configureIosAudioForCall();
-
+    await _configureIosAudioForCall(callId: callId, alive: () => _callAlive(callId));
+    if (!_callAlive(callId)) {
+      // Свернули, пока настраивали звук: сессию, поднятую нами, гасим сами —
+      // teardown звонка о ней ещё не знал. Если только её не поднял следующий.
+      _diag2('call gone during audio setup — skip');
+      await _releaseManualAudioSession(callId: callId);
+      return false;
+    }
     // Держим gRPC-стрим живым на всё время звонка: на iOS CallKit забирает
     // передний план (приходит paused/hidden), и без этого сигналинг звонка
     // дропался бы с `foreground=false`. Снимается в [_teardown].
@@ -1520,19 +1781,37 @@ class Calls {
     // вшивается в JWT (см. [_e2eeAttribute]). null — звонок без E2EE (выключен в
     // настройках или платформа без FrameCryptor): ключа в запросе нет, и
     // собеседник по отсутствию атрибута тоже пойдёт без шифрования.
-    final e2eePublicKey = await _setupCallE2ee();
+    final e2eePublicKey = await _setupCallE2ee(callId: callId);
+    if (!_callAlive(callId)) return false;
     final e2eeOptions = _e2eeKeyProvider == null ? null : E2EEOptions(keyProvider: _e2eeKeyProvider!);
     // «Позвонить нескольким»: попарного ключа не будет — ключ комнаты наш.
-    if (e2eeOptions != null && _invited.isNotEmpty && _invitedInto.isEmpty && _roomKey == null) await _createRoomKey();
+    if (e2eeOptions != null && _invited.isNotEmpty && _invitedInto.isEmpty && _roomKey == null) await _createRoomKey(callId: callId);
+    if (!_callAlive(callId)) {
+      _diag2('call gone before token — skip');
+      return false;
+    }
     if (e2eeOptions == null && _hasActiveCall) {
       _emit(_snapshot.copyWith(encryption: CallEncryption.unencrypted, sas: const []));
     }
 
     final request = CallToken_Request(callId: callId, toUserID: Uint8List.fromList(remoteUserID), e2eePublicKey: e2eePublicKey);
-    final (status, payload) = await api.unaryEncodedWithResponse(MessageType.CALL_TOKEN, request.writeToBuffer());
+    final (status, payload) = await _requestCallToken(request.writeToBuffer(), alive: () => _callAlive(callId));
+
+    // Отбой или cancel-пуш пришли, пока ждали токен: комната не нужна, не создаём
+    // её (см. выше).
+    if (!_callAlive(callId)) {
+      _diag2('token arrived after teardown — skip');
+      return false;
+    }
 
     if (status.status != APIStatus.success || payload == null) {
-      throw StateError('call token request failed: ${status.error}');
+      // Транспортная ошибка и после повтора по новому соединению — сети нет,
+      // звонящему показываем «нет соединения», а не общий сбой.
+      final unreachable = API.isTransportFailure(status);
+      throw _CallSetupException(
+        unreachable ? CallEndReason.noConnection : CallEndReason.failed,
+        'call token request failed: ${status.error}',
+      );
     }
 
     final response = CallToken_Response.fromBuffer(payload);
@@ -1552,6 +1831,10 @@ class Calls {
     final maxAttempts = _maxConnectAttempts;
     final timeouts = _callTimeouts;
     var attempt = 0;
+    // Комната текущей попытки — держим её локально, а не через `_room`: после
+    // await в `_room` может уже не быть нашей (teardown забрал её, а следующий
+    // звонок поставил свою). Все шаги после await сверяются с ней же.
+    Room? created;
     while (true) {
       attempt++;
       // `stopAudioCaptureOnMute: false` — критично для маршрута аудио. По
@@ -1565,6 +1848,7 @@ class Calls {
       // зависит); E2EE-менеджер LiveKit поднимается сам в room.connect.
       // Десктоп: микрофон, динамик и камера из «Общие → Звонки» (null — системные).
       final devices = AppPlatform.isDesktop ? await MediaDevices.callDevices() : null;
+      if (!_callAlive(callId)) return false;
       final room = Room(
         roomOptions: RoomOptions(
           defaultAudioCaptureOptions: AudioCaptureOptions(deviceId: devices?.microphone, stopAudioCaptureOnMute: false),
@@ -1578,6 +1862,7 @@ class Calls {
           e2eeOptions: e2eeOptions,
         ),
       );
+      created = room;
       _room = room;
       _traffic?.stop();
       _traffic = CallTraffic(room)..start();
@@ -1604,48 +1889,41 @@ class Calls {
       } on MediaConnectException catch (error, stackTrace) {
         logger.warning('room.connect attempt $attempt/$maxAttempts failed: $error');
         logger.handle(error, stackTrace);
+        // Пока ждали `room.connect`, звонок могли свернуть (отбой) — его teardown
+        // уже забрал и разобрал эту комнату, а поле `_room` мог занять следующий
+        // звонок. Чужого не трогаем и выходим молча.
+        if (!_isOurRoom(callId, room)) {
+          _diag2('room.connect failed after teardown — skip');
+          return false;
+        }
         _dbg('ice timeout #$attempt');
         // Разбираем полуоткрытую комнату перед повтором: слушатель + сам Room.
         // `_roomConnected` ещё false — RoomDisconnected на этой фазе teardown не
-        // запускает (см. [_wireRoomEvents]). Поля читаем актуальные: если во время
-        // await сюда пришёл [_teardown] (отбой) — он уже обнулил `_room`/слушателя,
-        // и мы их повторно не диспозим.
-        await _roomListener?.dispose();
-        _roomListener = null;
-        final failed = _room;
-        _room = null;
-        _traffic?.stop();
-        _traffic = null;
-        _audioDiag?.stop();
-        _audioDiag = null;
-        _remoteVideoTrack = null;
-        // iOS PiP: отцепляем нативный рендерер от дорожки умирающей комнаты до её
-        // разбора (см. [CallPipIos]).
-        await CallPipIos.detachTrack();
-        try {
-          await failed?.dispose();
-        } catch (disposeError, disposeStack) {
-          logger.handle(disposeError, disposeStack);
-        }
-        // Исчерпали попытки или звонок уже свернули (отбой/hangup во время
-        // подключения) — пробрасываем; вызывающий свернёт звонок как failed.
-        if (attempt >= maxAttempts || !_hasActiveCall) rethrow;
+        // запускает (см. [_wireRoomEvents]).
+        await _dropRoom(room);
+        // Свернули во время разбора — выходим, не поднимая «соединение» поверх
+        // уже завершённого снимка. Исчерпали попытки — пробрасываем; вызывающий
+        // свернёт звонок как failed.
+        if (!_callAlive(callId)) return false;
+        if (attempt >= maxAttempts) rethrow;
         // Между попытками показываем «соединение» (на прошлой попытке могли
         // пометить active по ParticipantConnected) и сбрасываем состояние медиа
-        // уже мёртвой комнаты.
-        _emit(_snapshot.copyWith(status: CallStatus.connecting, remoteMicMuted: false, mediaEpoch: _snapshot.mediaEpoch + 1));
+        // уже мёртвой комнаты. Исходящий, который ещё не звонил, остаётся
+        // `outgoing`: по этому статусу `_ringPeer` заводит гудки и таймер
+        // дозвона, а сторож «собеседник не подключился» — только для принятых
+        // входящих (`connecting`).
+        final betweenAttempts = _snapshot.status == CallStatus.outgoing ? CallStatus.outgoing : CallStatus.connecting;
+        _emit(_snapshot.copyWith(status: betweenAttempts, remoteMicMuted: false, mediaEpoch: _snapshot.mediaEpoch + 1));
         await Future<void>.delayed(Duration(milliseconds: 400 * attempt));
+        if (!_callAlive(callId)) return false;
       }
     }
-    // Пока ждали `room.connect`, звонок могли свернуть (отбой собеседника,
-    // cancel-пуш → [_teardown]): тот уже забрал и отключил комнату, обнулил
-    // `_room` и сбросил состояние. Продолжать нечего — иначе `_room!` падал с
-    // «Null check operator used on a null value», а ошибка уходила в catch
-    // вызывающего и запускала второй teardown.
-    final room = _room;
-    if (room == null) {
+    // Вышли из цикла — по успешному `room.connect` (при остальных исходах
+    // вернулись выше). Комната попытки всё ещё должна быть нашей.
+    final room = created;
+    if (!_isOurRoom(callId, room)) {
       _diag2('room.connect finished after teardown — skip');
-      return;
+      return false;
     }
 
     _connectingRoom = false;
@@ -1657,16 +1935,28 @@ class Calls {
     // решает, ключ попарный или общий).
     _syncParticipants();
 
+    // Приняли входящий, а звонящего в комнате нет: ждём его [_peerJoinTimeout],
+    // не общий сторож (см. [_startPeerJoinTimeout]).
+    if (_snapshot.status == CallStatus.connecting && room.remoteParticipants.isEmpty) _startPeerJoinTimeout(callId);
+
     // Собеседник уже в комнате (мы принимаем звонок) — решаем E2EE по его атрибуту
     // ДО публикации своего медиа. Если его ещё нет (мы звоним), решим на
     // ParticipantConnected; до тех пор наши кадры отбрасываются (ключа нет).
     if (e2eeOptions != null) {
       for (final participant in room.remoteParticipants.values) {
         await _applyPeerE2ee(participant);
+        if (!_isOurRoom(callId, room)) return false;
       }
     }
 
+    // Абонент вызван (или приглашения отправлены) до публикации нашего медиа.
+    if (beforeMedia != null) await beforeMedia();
+    // Свернули, пока шёл колбэк (отмена при отправке CALL_RING): публиковать
+    // некому.
+    if (!_isOurRoom(callId, room)) return false;
+
     await _publishLocalMedia(video: video);
+    if (!_isOurRoom(callId, room)) return false;
 
     // Начальный маршрут аудио. Для аудиозвонка ожидается разговорный динамик
     // (earpiece), для видео — громкая связь (speaker), см. `speakerOn`. Маршрутом
@@ -1679,6 +1969,7 @@ class Calls {
     } catch (error, stackTrace) {
       logger.handle(error, stackTrace);
     }
+    if (!_isOurRoom(callId, room)) return false;
     // Диагностика звука: сессия и маршрут после начальной настройки звонка.
     unawaited(CallAudioDiagnostics.logSession('connected'));
 
@@ -1689,6 +1980,35 @@ class Calls {
       _adoptRemoteTracks();
       _syncRemoteMic();
       _markActive();
+    }
+    return true;
+  }
+
+  /// Разбирает нашу комнату, не дошедшую до «подключено», перед повторной
+  /// попыткой: слушателя, трафик, диагностику, PiP-трек и сам Room. Поля
+  /// обнуляются синхронно, до await: `_teardown`, случись он во время разбора,
+  /// уже не найдёт комнату и не разберёт её второй раз.
+  Future<void> _dropRoom(Room room) async {
+    final listener = _roomListener;
+    _roomListener = null;
+    _room = null;
+    _traffic?.stop();
+    _traffic = null;
+    _audioDiag?.stop();
+    _audioDiag = null;
+    _remoteVideoTrack = null;
+    try {
+      await listener?.dispose();
+    } catch (error, stackTrace) {
+      logger.handle(error, stackTrace);
+    }
+    // iOS PiP: отцепляем нативный рендерер от дорожки умирающей комнаты до её
+    // разбора (см. [CallPipIos]).
+    await CallPipIos.detachTrack();
+    try {
+      await room.dispose();
+    } catch (error, stackTrace) {
+      logger.handle(error, stackTrace);
     }
   }
 
@@ -1733,15 +2053,22 @@ class Calls {
   ///
   /// `WebRTC.initialize` — идемпотентная прогрузка нативной фабрики, нужна до
   /// обращения к AudioManager (см. [_ensureWebRtcInitialized]). No-op вне iOS.
-  Future<void> _configureIosAudioForCall() async {
+  ///
+  /// [callId] и [alive] — звонок, для которого настраиваем звук, и жив ли он
+  /// ещё: пока идёт настройка, его могут свернуть, и тогда поднятую нами сессию
+  /// гасим сами (`_teardown` свернутого о ней ещё не знал) — но только если её
+  /// не успел поднять следующий звонок.
+  Future<void> _configureIosAudioForCall({required String callId, bool Function()? alive}) async {
     if (!Platform.isIOS) return;
     try {
       await _ensureWebRtcInitialized();
+      if (alive != null && !alive()) return;
       // На iOS всегда отдаём AVAudioSession внешней call-системе — LiveKit сам её
       // НЕ активирует. Так избегаем гонки `startCapture` на ещё не активной сессии
       // в `automatic` (ошибка -4100), которая всплывает на повторных исходящих, и
       // не даём mute/unmute переконфигурировать сессию (рвал соединение).
       await AudioManager.instance.setAudioSessionManagementMode(AudioSessionManagementMode.externalCallSystem);
+      if (alive != null && !alive()) return;
       if (_viaCallKit) {
         // Сессию активирует CallKit → гейтим движок до `didActivate`. Публикация
         // микрофона/подписка на удалённое аудио, сделанные пока движок выключен,
@@ -1751,14 +2078,38 @@ class Calls {
         // Нет CallKit (исходящий/foreground) → внешняя система активации — это мы.
         // Поднимаем сессию нативно ДО подключения/публикации, затем открываем
         // движок. Явная активация (вместо ленивой в automatic) убирает гонку -4100.
+        // Владение сессией берём ДО активации: пока она идёт, звонок могут
+        // свернуть и начать следующий — тогда поздние шаги свёрнутого увидят,
+        // что сессия уже не его, и не тронут её.
+        _iosManualAudioSessionCallId = callId;
         await _setIosAudioSessionActive(true);
+        // Следующий звонок уже владеет сессией.
+        if (_iosManualAudioSessionCallId != callId) return;
         _iosManualAudioSession = true;
+        if (alive != null && !alive()) return await _releaseManualAudioSession(callId: callId);
         await AudioManager.instance.setEngineAvailability(AudioEngineAvailability.defaultAvailability);
         // Сессия активна (запись разрешена) — можно выставить режим мьюта.
         await _applyMicMuteMode();
       }
       // Диагностика звука: какая сессия получилась до подключения комнаты.
       unawaited(CallAudioDiagnostics.logSession('configured'));
+    } catch (error, stackTrace) {
+      logger.handle(error, stackTrace);
+    }
+  }
+
+  /// iOS без CallKit: гасим аудиосессию, поднятую нами ([_iosManualAudioSession]).
+  /// Так завершается звонок ([_teardown]) и выходит настройка звука звонка,
+  /// свёрнутого, пока сессию поднимали. No-op, если сессию поднимали не мы.
+  /// С [callId] — только когда сессию поднял именно этот звонок: свёрнутый
+  /// звонок не гасит сессию следующего.
+  Future<void> _releaseManualAudioSession({String? callId}) async {
+    if (!_iosManualAudioSession) return;
+    if (callId != null && _iosManualAudioSessionCallId != callId) return;
+    _iosManualAudioSession = false;
+    _iosManualAudioSessionCallId = '';
+    try {
+      await _setIosAudioSessionActive(false);
     } catch (error, stackTrace) {
       logger.handle(error, stackTrace);
     }
@@ -1912,7 +2263,11 @@ class Calls {
   /// Возвращает наш публичный ключ (32 байта) для `CALL_TOKEN` или `null`, если
   /// звонок идёт без E2EE (выключен в настройках, нет FrameCryptor на платформе,
   /// ошибка). Повторный вызов в рамках звонка переиспользует уже готовую пару.
-  Future<Uint8List?> _setupCallE2ee() async {
+  ///
+  /// [callId] — звонок, для которого готовим: если его свернули, пока генерировались
+  /// ключи, пара не запоминается — teardown звонка ключи уже вычистил, а следующий
+  /// звонок мог поставить свои.
+  Future<Uint8List?> _setupCallE2ee({String? callId}) async {
     final existing = _callKeyPair;
     if (existing != null && _e2eeKeyProvider != null) {
       return crypto.callKeys.publicKeyBytes(existing);
@@ -1932,6 +2287,7 @@ class Calls {
       final keyPair = await crypto.callKeys.generateKeyPair();
       final publicKey = await crypto.callKeys.publicKeyBytes(keyPair);
       final keyProvider = await BaseKeyProvider.create(ratchetSalt: _e2eeRatchetSalt, discardFrameWhenCryptorNotReady: true);
+      if (callId != null && !_callAlive(callId)) return null;
       _callKeyPair = keyPair;
       _e2eeKeyProvider = keyProvider;
       _dbg('e2ee ready');
@@ -2205,8 +2561,11 @@ class Calls {
   /// [_inviteTimeout], отказ сервера убирает из «звонит».
   Future<CallInviteResult> _ringInvite(String callId, List<int> userID) async {
     final hex = _hex(userID);
-    final status = await _sendRingInitiating(toUserID: userID, callId: callId, video: _snapshot.video);
-    if (_snapshot.callId != callId) return CallInviteResult.failed;
+    final status = await _sendRingInitiating(toUserID: userID, callId: callId, video: _snapshot.video, alive: () => _callAlive(callId));
+    // Звонок уже свёрнут (снимок `ended` ещё хранит callId) или приглашённого
+    // убрали из «звонит» — поздний успех ничего не заводит: таймер и публикация
+    // приглашения остались бы от разобранного звонка.
+    if (!_callAlive(callId) || !_invited.containsKey(hex)) return CallInviteResult.failed;
     if (status.status == APIStatus.success) {
       unawaited(_publishInvite(hex, 'ring'));
       _inviteTimers[hex] = Timer(_inviteTimeout, () {
@@ -2269,13 +2628,15 @@ class Calls {
   }
 
   /// Новый ключ комнаты (32 случайных байта) — групповой звонок начали мы.
-  Future<void> _createRoomKey() async {
+  /// [callId] — как в [_setupCallE2ee]: свёрнутому звонку ключ не оставляем.
+  Future<void> _createRoomKey({String? callId}) async {
     final keyProvider = _e2eeKeyProvider;
     if (keyProvider == null) return;
     try {
       final random = Random.secure();
       final roomKey = Uint8List.fromList(List<int>.generate(32, (_) => random.nextInt(256)));
       await keyProvider.setRawKey(roomKey);
+      if (callId != null && !_callAlive(callId)) return;
       _roomKey = roomKey;
       _keyIndex = 0;
       final sas = await crypto.callKeys.deriveSas(roomKey);
@@ -2704,6 +3065,8 @@ class Calls {
       case CallEndReason.busy:
       case CallEndReason.deviceBusy:
       case CallEndReason.notAllowed:
+      // Разговор не состоялся — сигнала завершения нет.
+      case CallEndReason.peerNotJoined:
         return false;
       case CallEndReason.hangup:
       case CallEndReason.rejected:
@@ -2797,6 +3160,27 @@ class Calls {
     _connectTimer = null;
   }
 
+  // Заменяет общий сторож на [_peerJoinTimeout], когда мы приняли входящий и
+  // вошли в комнату, а звонящего в ней нет (см. [_connectTimer]). По истечении —
+  // звонок всё ещё «соединяется» и собеседник так и не пришёл — завершаем как
+  // [CallEndReason.peerNotJoined]; звонящему уходит `CALL_HANGUP`, иначе его
+  // дозвон слушает гудки до собственного таймаута. Собеседник уже в комнате, но
+  // статус не стал active (медленная подписка) — остаётся общий сторож.
+  // Снимается в [_markActive]/[_teardown] вместе с [_connectTimer].
+  void _startPeerJoinTimeout(String callId) {
+    _cancelConnectTimeout();
+    _connectTimer = Timer(_peerJoinTimeout, () {
+      if (!_hasActiveCall || _snapshot.callId != callId || _snapshot.status != CallStatus.connecting) return;
+      if (_room?.remoteParticipants.isNotEmpty ?? false) {
+        _startConnectTimeout(callId);
+        return;
+      }
+      _dbg('peer did not join — ending call');
+      _notifyCallEnded();
+      unawaited(_teardown(CallEndReason.peerNotJoined));
+    });
+  }
+
   // Переводит звонок в active, если он ещё жив и не завершён.
   void _markActive() {
     if (!_hasActiveCall) return;
@@ -2833,6 +3217,7 @@ class Calls {
     if (_tearingDown) return;
     _tearingDown = true;
 
+    final wasActive = _hasActiveCall;
     final remote = _snapshot.remoteUserID;
     final video = _snapshot.video;
     final callId = _snapshot.callId;
@@ -2863,8 +3248,13 @@ class Calls {
       _pushAcceptedCallId = null;
       _handlingCallId = null;
       _connectingRoom = false;
+      _connectingCallId = null;
+      _ringSentCallId = '';
       _roomConnected = false;
       _viaCallKit = false;
+      // Звонок вёлся этим устройством и закончен: «принял» с нативного экрана по
+      // нему больше не поднимет звонок (см. [_settledIncoming]).
+      if (wasActive) settleIncoming(callId);
 
       // E2EE звонка — эфемерные ключи живут только на время звонка (forward
       // secrecy). Провайдер ключей уходит вместе с Room; здесь выбрасываем пару и
@@ -2927,14 +3317,7 @@ class Calls {
       // как движок остановлен (room disconnected/disposed). Иначе активная сессия
       // осталась бы висеть между звонками. На CallKit-пути деактивацией владеет
       // CallKit (`didDeactivate`), сами не трогаем.
-      if (_iosManualAudioSession) {
-        _iosManualAudioSession = false;
-        try {
-          await _setIosAudioSessionActive(false);
-        } catch (error, stackTrace) {
-          logger.handle(error, stackTrace);
-        }
-      }
+      await _releaseManualAudioSession();
 
       // iOS: снимаем Now Playing (имя/аватар в шапке пикера маршрутов) —
       // независимо от CallKit-пути, т.к. метаданные ставятся на экране звонка.
@@ -3185,36 +3568,105 @@ class Calls {
     }
   }
 
-  Future<void> _sendRing(
-    MessageType type, {
-    required List<int> toUserID,
-    required String callId,
-    required bool video,
-    bool busy = false,
-  }) async {
-    final ring = CallRing(callId: callId, toUserID: Uint8List.fromList(toUserID), video: video, busy: busy);
-    // fromUserID проставит сервер из сессии — здесь не заполняем.
-    try {
-      // Стрим не поднят (ответили / отклонили из CallKit в фоне, комнаты ещё нет)
-      // — [API.send] сигнал молча выбросит: тогда unary. Так терялся CALL_ACCEPT,
-      // и на Mac того же аккаунта висел входящий.
-      if (api.streamActive) {
-        await api.sendEncoded(type, ring.writeToBuffer());
-      } else {
-        unawaited(api.unaryEncoded(type, ring.writeToBuffer()));
-      }
-    } catch (error, stackTrace) {
-      logger.handle(error, stackTrace);
+  /// Отправляет управляющий сигнал звонка (`CALL_HANGUP`, `CALL_REJECT`,
+  /// `CALL_ACCEPT`) unary-вызовом с подтверждением сервера (см.
+  /// [_deliverSignal]) — не ждёт доставки: отбой и отказ завершаются сразу.
+  ///
+  /// Через стрим сигнал терялся, когда тот молчал на «осиротевшем» сокете
+  /// (IPR-QBWFCD: отбой 12:11:19 не дошёл, собеседник слушал гудки). Сервер
+  /// обрабатывает unary-сигнал тем же обработчиком, что и сигнал из стрима.
+  ///
+  /// Один сигнал на звонок: повтор того же сигнала тому же адресату за
+  /// [_recentSignalTtl] отбрасывается. `CALL_HANGUP` шлют и `hangup`, и
+  /// `_notifyCallEnded` (ушёл из комнаты), и `CallPush` по нативному `ENDED`, и
+  /// пока разбор не издал `ended`, второй проход уходил следом; «занято» шлют
+  /// `_onRing` (звонок по стриму) и [rejectBusy] (тот же звонок по push). Серверу
+  /// повтор безвреден, но каждый рассылает лишние cancel-пуши. Новое приглашение
+  /// того же звонка дедуп сбрасывает ([_onRing]): повторный отказ после
+  /// повторного приглашения — не дубль.
+  void _sendRing(MessageType type, {required List<int> toUserID, required String callId, required bool video, bool busy = false}) {
+    final key = '$type:$callId:${_hex(toUserID)}';
+    if (!_remember(_recentSignals, key, _recentSignalTtl)) {
+      logger.info('call: duplicate $type for $callId skipped');
+      return;
     }
+    // fromUserID проставит сервер из сессии — здесь не заполняем.
+    _deliverSignal(type, CallRing(callId: callId, toUserID: Uint8List.fromList(toUserID), video: video, busy: busy).writeToBuffer());
+  }
+
+  /// Доставляет сигнал звонка unary-вызовом: дедлайн [_signalTimeout]; транспортная
+  /// ошибка — пересоздание канала и один повтор по новому соединению (см.
+  /// [API.resetConnection]). Не бросается: ошибки в лог.
+  void _deliverSignal(MessageType type, Uint8List payload) {
+    unawaited(() async {
+      try {
+        final status = await _sendWithFreshRetry(type, payload);
+        if (status.status != APIStatus.success) logger.warning('call: $type not delivered ($status)');
+      } catch (error, stackTrace) {
+        logger.handle(error, stackTrace);
+      }
+    }());
+  }
+
+  /// Unary-вызов сигналинга с дедлайном [_signalTimeout] и одним повтором после
+  /// [API.resetConnection], если первая попытка упала на транспорте: дедлайн,
+  /// `unavailable` или `unknown` означают, что соединение могло «осиротеть» —
+  /// сеть уже работает, а сокет не закрылся (в IPR-QBWFCD `CALL_TOKEN` ушёл по
+  /// такому и ждал 30 с, когда свежий запрос проходил за полсекунды). Повтор по
+  /// тому же каналу бесполезен — он то же соединение и есть. С [alive] повтор
+  /// только пока условие выполняется: инициирующий RING будит абонента, и
+  /// будить некого, если звонок уже свернули; отбой же повторяем всегда.
+  Future<APICallStatus> _sendWithFreshRetry(MessageType type, Uint8List payload, {bool Function()? alive}) async {
+    final first = await api.unaryEncoded(type, payload, timeout: _signalTimeout);
+    if (!API.isTransportFailure(first)) return first;
+    if (alive != null && !alive()) {
+      logger.info('call: $type not retried — the call is over ($first)');
+      return first;
+    }
+    logger.info('call: $type failed on transport ($first) — resetting connection, retrying');
+    await api.resetConnection();
+    // Пересоздание канала — тоже await: звонок могли свернуть и за него.
+    if (alive != null && !alive()) {
+      logger.info('call: $type not sent after reset — the call is over');
+      return first;
+    }
+    return api.unaryEncoded(type, payload, timeout: _signalTimeout);
+  }
+
+  /// Токен комнаты (`CALL_TOKEN`): как [_sendWithFreshRetry], но с дедлайном
+  /// [_tokenTimeout] и телом ответа. Свёрнутому звонку канал не пересоздаём:
+  /// сброс общего соединения прервал бы стрим приложения — в том числе во
+  /// время следующего звонка.
+  Future<(APICallStatus, Uint8List?)> _requestCallToken(Uint8List payload, {required bool Function() alive}) async {
+    const type = MessageType.CALL_TOKEN;
+    final (firstStatus, firstPayload) = await api.unaryEncodedWithResponse(type, payload, timeout: _tokenTimeout);
+    if (!API.isTransportFailure(firstStatus)) return (firstStatus, firstPayload);
+    if (!alive()) {
+      logger.info('call: token not retried — the call is over ($firstStatus)');
+      return (firstStatus, firstPayload);
+    }
+    logger.info('call: token failed on transport ($firstStatus) — resetting connection, retrying');
+    await api.resetConnection();
+    if (!alive()) {
+      logger.info('call: token not requested after reset — the call is over');
+      return (firstStatus, firstPayload);
+    }
+    return api.unaryEncodedWithResponse(type, payload, timeout: _tokenTimeout);
   }
 
   /// Инициирующий CALL_RING (unary) — возвращает статус вызова, чтобы поймать
-  /// серверный гейт (PermissionDenied). В отличие от [_sendRing] (стрим,
-  /// fire-and-forget для RING/HANGUP/REJECT), здесь важен ответ сервера.
-  Future<APICallStatus> _sendRingInitiating({required List<int> toUserID, required String callId, required bool video}) async {
+  /// отказ сервера (гейт звонков — PermissionDenied). В отличие от [_sendRing],
+  /// здесь важен ответ сервера. Доставка та же: дедлайн, при транспортной ошибке
+  /// — новое соединение и один повтор, пока звонок жив ([alive]).
+  Future<APICallStatus> _sendRingInitiating({
+    required List<int> toUserID,
+    required String callId,
+    required bool video,
+    required bool Function() alive,
+  }) {
     final ring = CallRing(callId: callId, toUserID: Uint8List.fromList(toUserID), video: video);
     // fromUserID проставит сервер из сессии — здесь не заполняем.
-    return api.unaryEncoded(MessageType.CALL_RING, ring.writeToBuffer());
+    return _sendWithFreshRetry(MessageType.CALL_RING, ring.writeToBuffer(), alive: alive);
   }
 
   // Совпадает ли сигнал с текущим звонком: тот же callId и тот же собеседник.

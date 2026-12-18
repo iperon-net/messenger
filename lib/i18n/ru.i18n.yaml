@@ -1577,6 +1577,7 @@ dateTime:
   "endedNoConnection": "Нет соединения с интернетом"
   "endedUnavailable": "Абонент недоступен"
   "endedConnectionLost": "Связь прервалась"
+  "endedPeerNotJoined": "Собеседник не подключился"
   "ended": "Звонок завершён"
   "decline": "Отклонить"
   "accept": "Принять"

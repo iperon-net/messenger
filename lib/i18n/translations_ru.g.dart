@@ -1885,6 +1885,7 @@ class _Translations$screenCall$ru extends Translations$screenCall$en {
 	@override String get endedNoConnection => 'Нет соединения с интернетом';
 	@override String get endedUnavailable => 'Абонент недоступен';
 	@override String get endedConnectionLost => 'Связь прервалась';
+	@override String get endedPeerNotJoined => 'Собеседник не подключился';
 	@override String get ended => 'Звонок завершён';
 	@override String get decline => 'Отклонить';
 	@override String get accept => 'Принять';
@@ -3992,6 +3993,7 @@ extension on TranslationsRu {
 			'screenCall.endedNoConnection' => 'Нет соединения с интернетом',
 			'screenCall.endedUnavailable' => 'Абонент недоступен',
 			'screenCall.endedConnectionLost' => 'Связь прервалась',
+			'screenCall.endedPeerNotJoined' => 'Собеседник не подключился',
 			'screenCall.ended' => 'Звонок завершён',
 			'screenCall.decline' => 'Отклонить',
 			'screenCall.accept' => 'Принять',
@@ -4117,9 +4119,9 @@ extension on TranslationsRu {
 			'chatTtl.weeks' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} неделя', few: '${n} недели', many: '${n} недель', other: '${n} недели', ), 
 			'chatTtl.months' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} месяц', few: '${n} месяца', many: '${n} месяцев', other: '${n} месяца', ), 
 			'chatTtl.years' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} год', few: '${n} года', many: '${n} лет', other: '${n} года', ), 
-			'chatTtl.chatFooter' => 'Новые сообщения в этом чате будут удаляться у вас и у собеседника через выбранное время после отправки.',
 			_ => null,
 		} ?? switch (path) {
+			'chatTtl.chatFooter' => 'Новые сообщения в этом чате будут удаляться у вас и у собеседника через выбранное время после отправки.',
 			'chatTtl.defaultFooter' => 'В чатах, которые вы начинаете, новые сообщения будут удаляться через выбранное время после отправки. Существующие чаты не меняются.',
 			'chatTtl.serviceYou' => ({required Object period}) => 'Вы включили автоудаление сообщений: ${period}',
 			'chatTtl.serviceYouOff' => 'Вы выключили автоудаление сообщений',
