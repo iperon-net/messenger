@@ -632,7 +632,7 @@ final class CdnFakeApi extends FakeApi {
   IperonClient get uploadClient => _uploadClient;
 
   @override
-  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(MessageType type, Uint8List payload) async {
+  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(MessageType type, Uint8List payload, {Duration? timeout}) async {
     unaryCalls.add(FakeApiCall(type, payload));
     if (type == MessageType.UPLOAD_CONFIRM) {
       final request = pb.UploadConfirm_Request.fromBuffer(payload);
@@ -649,7 +649,7 @@ final class CdnFakeApi extends FakeApi {
       );
       return (const APICallStatus(status: APIStatus.success, statusCode: 0), response.writeToBuffer());
     }
-    return super.unaryEncodedWithResponse(type, payload);
+    return super.unaryEncodedWithResponse(type, payload, timeout: timeout);
   }
 }
 

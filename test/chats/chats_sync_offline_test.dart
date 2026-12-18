@@ -1404,11 +1404,11 @@ final class GatedFakeApi extends FakeApi {
   }
 
   @override
-  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(MessageType type, Uint8List payload) async {
+  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(MessageType type, Uint8List payload, {Duration? timeout}) async {
     if (type == MessageType.MESSAGES && _messageReleases.isNotEmpty) {
       await _messageReleases.first.future;
     }
-    return super.unaryEncodedWithResponse(type, payload);
+    return super.unaryEncodedWithResponse(type, payload, timeout: timeout);
   }
 }
 

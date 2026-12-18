@@ -150,14 +150,19 @@ class API {
   final logger = getIt.get<Logger>();
   final settings = getIt.get<Settings>();
 
-  /// Дедлайн unary-вызовов (план 01-contacts-loading, шаг 5): без него зависший
-  /// RPC при живом, но молчащем соединении висит неопределённо и молча продлевает
-  /// «загрузку» (контакты, присутствие, профили). 30 с — как connectionTimeout
-  /// канала; истечение даёт DEADLINE_EXCEEDED, обрабатываемый как обычная ошибка
-  /// вызова (retry/офлайн-ветки уже это умеют).
+  /// Дедлайн unary-вызовов по умолчанию (план 01-contacts-loading, шаг 5): без
+  /// него зависший RPC при живом, но молчащем соединении висит неопределённо и
+  /// молча продлевает «загрузку» (контакты, присутствие, профили). 30 с — с
+  /// запасом на переподключение канала после обрыва сети; истечение даёт
+  /// DEADLINE_EXCEEDED, обрабатываемый как обычную ошибку вызова (retry/офлайн-
+  /// ветки уже это умеют). Сигналингу звонков нужен короче — его передают явно
+  /// (`timeout` в [unaryEncoded]).
   static final _unaryOptions = CallOptions(timeout: const Duration(seconds: 30));
 
   late IperonClient client;
+
+  /// Канал [client]. После [resetConnection] здесь уже новый, прежний гасится.
+  late ClientChannel _mainChannel;
 
   /// Отдельный клиент только для стрима `Upload` — на своём [ClientChannel],
   /// чтобы обрывы/отмены upload-стрима не рвали общее gRPC-соединение (см.
@@ -329,15 +334,7 @@ class API {
   API() {
     logger.debug('API channel target: secure=${settings.apiSecure} ${settings.apiHost}:${settings.apiPort}');
 
-    client = IperonClient(
-      _buildChannel('main'),
-      interceptors: [
-        const _LocaleInterceptor(),
-        // Сервисы аккаунта создаются, когда его scope уже активен.
-        _TrafficInterceptor(NetworkUsage.of(AccountScope.current)),
-        TalkerGrpcLogger(talker: logger.talker),
-      ],
-    );
+    client = _createMainClient();
 
     // `Upload` живёт на СВОЁМ канале, а не на общем с персистентным `Stream`/
     // unary-вызовами. Стрим `Upload` открывается/рвётся/отменяется на каждую
@@ -346,6 +343,49 @@ class API {
     // всё gRPC-соединение целиком — тогда заодно валится персистентный `Stream`.
     // Отдельный канал изолирует эти обрывы: они не задевают основной трафик.
     uploadClient = IperonClient(_buildChannel('upload'), interceptors: [TalkerGrpcLogger(talker: logger.talker)]);
+  }
+
+  /// Основной клиент (unary-вызовы и персистентный стрим) на свежем канале —
+  /// то есть на новом TCP+TLS-соединении. Кроме конструктора — в
+  /// [resetConnection].
+  IperonClient _createMainClient() {
+    final channel = _mainChannel = _buildChannel('main');
+    return IperonClient(
+      channel,
+      interceptors: [
+        const _LocaleInterceptor(),
+        // Сервисы аккаунта создаются, когда его scope уже активен.
+        _TrafficInterceptor(NetworkUsage.of(AccountScope.current)),
+        TalkerGrpcLogger(talker: logger.talker),
+      ],
+    );
+  }
+
+  /// Заменяет основное соединение новым: unary-вызовы уходят по новому
+  /// TCP+TLS-соединению, персистентный стрим переоткрывается на нём же.
+  ///
+  /// Нужно, когда канал мог «осиротеть» — сеть уже работает, а сокет не
+  /// закрылся: запрос по такому соединению ждёт дедлайна, хотя по свежему прошёл
+  /// бы (обращение IPR-QBWFCD: `CALL_TOKEN` ждал 30 с, `PRESENCE` следом по
+  /// новому соединению — 0,5 с). Вызовы, ушедшие по старому каналу, там и
+  /// завершатся: `shutdown` не обрывает начатые RPC.
+  Future<void> resetConnection() async {
+    final oldChannel = _mainChannel;
+    logger.info('api: resetting the main connection');
+    client = _createMainClient();
+    // Стрим старого клиента закрываем и тут же открываем на новом — без паузы
+    // [_reconnectDelay], как при обычном обрыве.
+    await _teardownStream();
+    _reconcile();
+    unawaited(oldChannel.shutdown().catchError((Object error, StackTrace stackTrace) => logger.handle(error, stackTrace)));
+  }
+
+  /// Сбой вызова на транспорте — дедлайн, `unavailable` или `unknown`: соединение
+  /// могло «осиротеть», и повтор имеет смысл только по новому ([resetConnection]).
+  /// Прочие коды — ответ сервера, повтор тот же даст тот же.
+  static bool isTransportFailure(APICallStatus status) {
+    return status.status != APIStatus.success &&
+        const [StatusCode.unknown, StatusCode.deadlineExceeded, StatusCode.unavailable].contains(status.statusCode);
   }
 
   /// Строит один [ClientChannel] с общими для приложения опциями (TLS, backoff,
@@ -358,7 +398,15 @@ class API {
 
       options: ChannelOptions(
         credentials: settings.apiSecure ? const ChannelCredentials.secure() : const ChannelCredentials.insecure(),
-        connectionTimeout: const Duration(seconds: 30),
+        // `connectionTimeout` — НЕ таймаут подключения: столько одно соединение
+        // используется для новых запросов (grpc, `ChannelOptions`), затем клиент
+        // поднимает вместо него новое. С 30 с (значение с первичной настройки
+        // проекта) каждые полминуты поднималось новое TCP+TLS — unary то 220 мс,
+        // то 500–750 мс, — а при смене соединения завершался его keepalive, и
+        // персистентный стрим оставался на сокете, который никто не проверял.
+        // 30 минут соединение живёт, keepalive работает весь срок. Таймаут
+        // подключения — отдельный `connectTimeout`.
+        connectionTimeout: const Duration(minutes: 30),
         connectTimeout: const Duration(seconds: 30), // The maximum allowed time to wait for a connection to be established
         userAgent: "Iperon/0.0.1",
         idleTimeout: const Duration(minutes: 5),
@@ -367,9 +415,11 @@ class API {
           final capped = base > const Duration(seconds: 30) ? const Duration(seconds: 30) : base;
           return capped + Duration(milliseconds: Random().nextInt(1000));
         },
+        // Таймаут ping 10 с (в пакете 5 с): в мобильной сети ответ на ping
+        // опаздывает больше чем на 5 с чаще, чем соединение действительно мертво.
         keepAlive: const ClientKeepAliveOptions(
           pingInterval: Duration(seconds: 30),
-          timeout: Duration(seconds: 5),
+          timeout: Duration(seconds: 10),
           permitWithoutCalls: true,
         ),
         codecRegistry: CodecRegistry(codecs: const [GzipCodec(), IdentityCodec()]),
@@ -1069,7 +1119,9 @@ class API {
   /// request-контексте на канале и не зависит от жизни стрима, поэтому его
   /// серверная обработка не будет отменена закрытием стрима (иначе на сервере
   /// операция падает с "context canceled").
-  Future<APICallStatus> unaryEncoded(MessageType type, Uint8List payload) async {
+  ///
+  /// [timeout] — свой дедлайн вызова вместо общего [_unaryOptions].
+  Future<APICallStatus> unaryEncoded(MessageType type, Uint8List payload, {Duration? timeout}) async {
     final crypto = getIt.get<Crypto>();
     final session = _currentSession;
 
@@ -1078,7 +1130,7 @@ class API {
     return call(() async {
       await client.unary(
         Message(messageType: type, message: encoded),
-        options: _unaryOptions,
+        options: _unaryCallOptions(timeout),
       );
     }, session: _session == null ? null : session);
   }
@@ -1086,14 +1138,14 @@ class API {
   /// Как [unaryEncoded], но от имени другой сессии [session] — неактивного
   /// аккаунта того же сервера (отклонить звонок ему, не переключаясь). Отказ
   /// UNAUTHENTICATED не разлогинивает активный аккаунт: `Auth` сверяет сессию.
-  Future<APICallStatus> unaryEncodedAs(models.Session session, MessageType type, Uint8List payload) async {
+  Future<APICallStatus> unaryEncodedAs(models.Session session, MessageType type, Uint8List payload, {Duration? timeout}) async {
     final crypto = getIt.get<Crypto>();
     final encoded = await crypto.syncer.encode(session: session, message: payload);
 
     return call(() async {
       await client.unary(
         Message(messageType: type, message: encoded),
-        options: _unaryOptions,
+        options: _unaryCallOptions(timeout),
       );
     }, session: session);
   }
@@ -1104,7 +1156,7 @@ class API {
   /// `UPLOAD_CONFIRM`, который должен вернуть `CDN`). [unaryEncoded] его
   /// специально отбрасывает и трогать не нужно — большинству unary-вызовов
   /// тело ответа не требуется.
-  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(MessageType type, Uint8List payload) async {
+  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(MessageType type, Uint8List payload, {Duration? timeout}) async {
     final crypto = getIt.get<Crypto>();
     final session = _currentSession;
 
@@ -1114,13 +1166,18 @@ class API {
     final status = await call(() async {
       final response = await client.unary(
         Message(messageType: type, message: encoded),
-        options: _unaryOptions,
+        options: _unaryCallOptions(timeout),
       );
       final decoded = await crypto.syncer.decode(session: session, message: Uint8List.fromList(response.message));
       responsePayload = Uint8List.fromList(decoded);
     }, session: _session == null ? null : session);
 
     return (status, responsePayload);
+  }
+
+  static CallOptions _unaryCallOptions(Duration? timeout) {
+    if (timeout == null) return _unaryOptions;
+    return CallOptions(timeout: timeout);
   }
 
   /// Планирует переподключение стрима через фиксированные [_reconnectDelay].

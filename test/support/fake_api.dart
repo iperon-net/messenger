@@ -93,17 +93,22 @@ base class FakeApi implements API {
     return const APICallStatus(status: APIStatus.success, statusCode: 0);
   }
 
+  /// Дедлайны unary-вызовов (`timeout`), по порядку вызовов.
+  final unaryTimeouts = <Duration?>[];
+
   @override
-  Future<APICallStatus> unaryEncoded(MessageType type, Uint8List payload) async {
+  Future<APICallStatus> unaryEncoded(MessageType type, Uint8List payload, {Duration? timeout}) async {
     unaryCalls.add(FakeApiCall(type, payload));
+    unaryTimeouts.add(timeout);
     final results = _unaryResults[type];
     if (results != null && results.isNotEmpty) return results.removeAt(0);
     return const APICallStatus(status: APIStatus.success, statusCode: 0);
   }
 
   @override
-  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(MessageType type, Uint8List payload) async {
+  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(MessageType type, Uint8List payload, {Duration? timeout}) async {
     unaryCalls.add(FakeApiCall(type, payload));
+    unaryTimeouts.add(timeout);
     final results = _unaryResults[type];
     if (results != null && results.isNotEmpty) return (results.removeAt(0), null);
     final responses = _unaryResponses[type];
@@ -116,6 +121,14 @@ base class FakeApi implements API {
   @override
   Future<void> sendEncoded(MessageType type, Uint8List payload) async {
     sentMessages.add(FakeApiCall(type, payload));
+  }
+
+  /// Сколько раз соединение пересоздавали (см. [API.resetConnection]).
+  int resetConnectionCount = 0;
+
+  @override
+  Future<void> resetConnection() async {
+    resetConnectionCount++;
   }
 
   List<StreamController<Message>> get responseStreams => _client.responseStreams;
