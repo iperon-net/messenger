@@ -61,8 +61,10 @@ enum CallStatus { idle, outgoing, incoming, connecting, active, ended }
 // берёт трубку): в отличие от hangup («я сам сбросил») показываем это звонящему.
 /// [connectionLost] — разговор шёл, но связь с собеседником (или наша с SFU) так и
 /// не восстановилась за окно переподключения (см. [Calls._peerGraceTimeout]).
-/// [peerNotJoined] — принятый входящий: мы вошли в комнату, а звонящий за
-/// [Calls._peerJoinTimeout] так и не появился.
+/// [peerNotJoined] — разговор не состоялся, хотя звонок уже принят: на входящем мы
+/// вошли в комнату, а звонящий за [Calls._peerJoinTimeout] так и не появился; на
+/// исходящем собеседник прислал `CALL_ACCEPT`, но в комнату за то же время не вошёл
+/// (см. [Calls._peerAccepted]).
 enum CallEndReason {
   none,
   hangup,
@@ -425,10 +427,12 @@ class Calls {
   // [_markActive]/[_teardown]. См. [_startConnectTimeout].
   Timer? _connectTimer;
 
-  // Приняли входящий и вошли в комнату, а звонящего в ней нет: столько ждём его
-  // входа, затем завершаем как [CallEndReason.peerNotJoined] — раньше так же
-  // ждал общий сторож [_incomingTimeout] (60 с тишины после ответа, обращение
-  // IPR-QBWFCD). См. [_startPeerJoinTimeout].
+  // Мы в комнате, а собеседника в ней нет: столько ждём его входа, затем
+  // завершаем как [CallEndReason.peerNotJoined]. Входящий: звонящий не пришёл —
+  // раньше так же ждал общий сторож [_incomingTimeout] (60 с тишины после
+  // ответа, обращение IPR-QBWFCD). Исходящий: собеседник принял (`CALL_ACCEPT`),
+  // но не вошёл — раньше звонящий до таймаута дозвона слушал гудки.
+  // См. [_startPeerJoinTimeout].
   static const _peerJoinTimeout = Duration(seconds: 15);
 
   // Дедлайны сигналинга звонка и пауза одного повтора по новому соединению при
@@ -1630,6 +1634,8 @@ class Calls {
             settleIncoming(ring.callId);
             _dismissIncoming(ring.callId);
           }
+        } else if (_snapshot.status == CallStatus.outgoing && !_snapshot.group && _isCurrentPeer(ring.callId, from)) {
+          _peerAccepted(ring.callId);
         }
       default:
         break;
@@ -3160,10 +3166,28 @@ class Calls {
     _connectTimer = null;
   }
 
-  // Заменяет общий сторож на [_peerJoinTimeout], когда мы приняли входящий и
-  // вошли в комнату, а звонящего в ней нет (см. [_connectTimer]). По истечении —
-  // звонок всё ещё «соединяется» и собеседник так и не пришёл — завершаем как
-  // [CallEndReason.peerNotJoined]; звонящему уходит `CALL_HANGUP`, иначе его
+  // Собеседник принял наш исходящий 1-на-1: дальше ждём его в комнате, а не
+  // ответа — гудки и таймер дозвона снимаются, звонок «соединяется», и за входом
+  // собеседника следит [_startPeerJoinTimeout]. Раньше `CALL_ACCEPT` в статусе
+  // `outgoing` ничего не делал: собеседник принять успел, а войти нет (упало
+  // приложение, сбой подключения на старой сборке без отбоя) — звонящий до
+  // таймаута дозвона слушал гудки и снимал звонок как неотвеченный. Дубликат
+  // (второе устройство собеседника) и `CALL_ACCEPT` после начала разговора не
+  // проходят по статусу; групповые звонки и «позвонить нескольким» — по адресату
+  // ([_isCurrentPeer]).
+  void _peerAccepted(String callId) {
+    unawaited(_stopRingback());
+    _cancelRingTimeout();
+    _dbg('accepted');
+    _emit(_snapshot.copyWith(status: CallStatus.connecting));
+    _startPeerJoinTimeout(callId);
+  }
+
+  // Заменяет общий сторож на [_peerJoinTimeout], когда мы ждём собеседника в
+  // комнате: приняли входящий и вошли, а звонящего в ней нет (см. [_connectTimer]),
+  // либо собеседник принял наш исходящий ([_peerAccepted]). По истечении — звонок
+  // всё ещё «соединяется» и собеседник так и не пришёл — завершаем как
+  // [CallEndReason.peerNotJoined]; другой стороне уходит `CALL_HANGUP`, иначе её
   // дозвон слушает гудки до собственного таймаута. Собеседник уже в комнате, но
   // статус не стал active (медленная подписка) — остаётся общий сторож.
   // Снимается в [_markActive]/[_teardown] вместе с [_connectTimer].

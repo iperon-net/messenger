@@ -587,6 +587,36 @@ void main() {
     expect(sentTypes(), unorderedEquals([MessageType.CALL_ACCEPT, MessageType.CALL_TOKEN, MessageType.CALL_HANGUP]));
   });
 
+  // --- Звонящий после CALL_ACCEPT (план 25, решение 2026-12-19): сам сторож 15 с
+  // и `CALL_HANGUP` собеседнику — e2e (нужна комната), здесь — переход. ---
+
+  test('CALL_ACCEPT от собеседника переводит исходящий из «вызова» в «соединение»', () async {
+    utils.network = true;
+    api.gateToken = Completer<void>();
+    final call = calls.startCall(toUserID: peer, video: false);
+    await Future<void>.delayed(Duration.zero);
+    expect(calls.snapshot.status, CallStatus.outgoing);
+    final outgoing = calls.snapshot.callId;
+
+    // Копия «принято» от своего аккаунта — не ответ собеседника.
+    await receive(MessageType.CALL_ACCEPT, ring(id: outgoing, from: me));
+    expect(calls.snapshot.status, CallStatus.outgoing);
+
+    await receive(MessageType.CALL_ACCEPT, ring(id: outgoing));
+    expect(calls.snapshot.status, CallStatus.connecting);
+    expect(calls.snapshot.debug, contains('accepted'));
+
+    // Дубликат (второе устройство собеседника) ничего не меняет.
+    await receive(MessageType.CALL_ACCEPT, ring(id: outgoing));
+    expect(calls.snapshot.status, CallStatus.connecting);
+
+    api.gateToken!.complete();
+    await call;
+    await settle();
+    expect(calls.snapshot.endReason, CallEndReason.failed);
+    expect(sentTypes(), [MessageType.CALL_TOKEN]);
+  });
+
   // --- Ответ сервера на инициирующий RING (план 25): сам RING идёт после входа в
   // комнату, которого юнит-тест без нативного LiveKit не проходит, — поэтому
   // проверяем классификацию ответа, а не доставку. ---
