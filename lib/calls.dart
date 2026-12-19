@@ -969,6 +969,13 @@ class Calls {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) return;
       unawaited(pauseVideoForBackground());
     };
+    // Android: «Прекратить» в уведомлении сервиса демонстрации экрана.
+    if (Platform.isAndroid) _screenShareChannel.setMethodCallHandler(_onScreenShareServiceCall);
+  }
+
+  Future<void> _onScreenShareServiceCall(MethodCall call) async {
+    // Сервис ждёт нашего `stop` и только затем гаснет: иначе система погасит и трансляцию раньше, чем снимется публикация (см. ScreenShareService.kt).
+    if (call.method == 'stopped') await stopScreenShare();
   }
 
   void _emit(CallSnapshot snapshot) {
@@ -1647,6 +1654,13 @@ class Calls {
       if (_isOurRoom(callId, room) && _snapshot.screenSharePending) _emit(_snapshot.copyWith(screenSharePending: false));
     }
 
+    // Захват не начался: сервис демонстрации на Android уже может быть запущен — гасим.
+    Future<CallScreenShareResult> fail() async {
+      await stopScreenShareService();
+      endPending();
+      return CallScreenShareResult.failed;
+    }
+
     _emit(_snapshot.copyWith(screenSharePending: true));
     try {
       if (Platform.isIOS) {
@@ -1672,13 +1686,21 @@ class Calls {
           return CallScreenShareResult.cancelled;
         }
       } else {
-        // Android: согласие на трансляцию — системный запрос.
+        // Android: согласие на трансляцию — системный запрос (оно одноразовое,
+        // поэтому перед каждым запуском), затем foreground-сервис: без него
+        // захват не начнётся (см. [ScreenShareService] в android/…/).
         final permitted = await requestScreenCapturePermission();
         if (!_isOurRoom(callId, room)) return CallScreenShareResult.unavailable;
         if (!permitted) {
           endPending();
           return CallScreenShareResult.permissionDenied;
         }
+        final serviceStarted = await startScreenShareService();
+        if (!_isOurRoom(callId, room)) {
+          await stopScreenShareService();
+          return CallScreenShareResult.unavailable;
+        }
+        if (!serviceStarted) return await fail();
       }
 
       final publication = await room.localParticipant?.setScreenShareEnabled(
@@ -1689,11 +1711,10 @@ class Calls {
       endPending();
       // Состояние — по факту публикации: событие комнаты обычно уже пришло.
       _syncLocalScreenShare();
-      return publication?.track != null ? CallScreenShareResult.started : CallScreenShareResult.failed;
+      return publication?.track != null ? CallScreenShareResult.started : await fail();
     } catch (error, stackTrace) {
       logger.handle(error, stackTrace);
-      endPending();
-      return CallScreenShareResult.failed;
+      return await fail();
     }
   }
 
@@ -1732,7 +1753,10 @@ class Calls {
     // Ожидание — сразу: снятие публикации может ждать сигналинга.
     if (_snapshot.screenSharePending) _emit(_snapshot.copyWith(screenSharePending: false));
     final room = _room;
-    if (room == null || localScreenTrack == null) return CallScreenShareResult.stopped;
+    if (room == null || localScreenTrack == null) {
+      await stopScreenShareService();
+      return CallScreenShareResult.stopped;
+    }
 
     // «Показываем» снимаем сразу, не дожидаясь SFU: SDK первым действием убирает
     // публикацию и останавливает захват, дальше ждёт только переговоры с
@@ -1748,7 +1772,36 @@ class Calls {
     _screenShareStopping = false;
     // По факту: снятие сорвалось и публикация осталась — возвращаем «показываем».
     _syncLocalScreenShare();
+    // Android: публикация снята — foreground-сервис демонстрации больше не нужен.
+    await stopScreenShareService();
     return CallScreenShareResult.stopped;
+  }
+
+  static const _screenShareChannel = MethodChannel('net.iperon.messenger/screen_share');
+
+  /// Android: запускает foreground-сервис демонстрации экрана
+  /// (`ScreenShareService.kt`) — без него захват не начнётся. `true` — сервис
+  /// вышел на передний план; `false` — система не позволила (нет согласия на
+  /// трансляцию, запуск из фона) или натив недоступен. Вне Android — `true`.
+  Future<bool> startScreenShareService() async {
+    if (!Platform.isAndroid) return true;
+    try {
+      return await _screenShareChannel.invokeMethod<bool>('start') == true;
+    } catch (error, stackTrace) {
+      logger.handle(error, stackTrace);
+      return false;
+    }
+  }
+
+  /// Android: останавливает сервис демонстрации — после снятия публикации,
+  /// вместе с завершением звонка или если захват не начался. Вне Android — no-op.
+  Future<void> stopScreenShareService() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _screenShareChannel.invokeMethod<void>('stop');
+    } catch (error, stackTrace) {
+      logger.handle(error, stackTrace);
+    }
   }
 
   /// Можно ли начать демонстрацию экрана: платформа умеет ([supported], см.
@@ -3870,6 +3923,8 @@ class Calls {
       } catch (error, stackTrace) {
         logger.handle(error, stackTrace);
       }
+      // Android: foreground-сервис демонстрации гаснет вместе со звонком.
+      unawaited(stopScreenShareService());
       // iOS PiP: отцепляем нативный рендерер от удалённой дорожки и закрываем
       // мини-окно ДО `room.disconnect()` — рендерер не должен пережить peer
       // connection, на треке которого висит (см. [CallPipIos]).
@@ -4387,6 +4442,7 @@ class Calls {
   }
 
   Future<void> dispose() async {
+    if (Platform.isAndroid) _screenShareChannel.setMethodCallHandler(null);
     for (final sub in _signalSubs) {
       await sub.cancel();
     }
