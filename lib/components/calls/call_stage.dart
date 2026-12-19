@@ -31,6 +31,14 @@ double stageTopOffset({required bool notice}) => 32 + 8 + 2 * 26 + 8 + 22 + 24 +
 double stageTileTop({required bool desktop, required double safeTop, required bool twoNameLines, required bool notice}) =>
     desktop ? stageTopOffset(notice: notice) : safeTop + 128 + (twoNameLines ? 30 : 0) + (notice ? 24 : 0);
 
+/// Включать ли автоскрытие панели и плавающих элементов сцены (шаг 14): на
+/// мобильных — как раньше, на активном видео с картинкой на главном экране;
+/// на десктопе — только пока главный экран занимает демонстрация ([stage],
+/// плитки на ней, тап возвращает), вне сцены панель и плитки постоянны.
+/// Чистая — покрыта тестом.
+bool overlayAutoHides({required bool desktop, required bool stage, required bool mainOn, required bool active, required bool pip}) =>
+    !pip && mainOn && active && (!desktop || stage);
+
 /// Сцена демонстрации в групповом звонке (план 27): полоса над лентой плиток —
 /// демонстрация целиком ([video], с `contain`) и подпись, кто показывает.
 class GroupStage extends StatelessWidget {

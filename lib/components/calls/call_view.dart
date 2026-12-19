@@ -3,7 +3,7 @@ import 'dart:io' show File, Platform;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -612,10 +612,19 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
           return _GroupCallView(state: state, palette: _CallPalette.of(context, darkMode));
         }
 
-        // Task1: панель управления скрываем по тапу только на активном видеозвонке
-        // с картинкой на главном экране (в дозвоне/соединении/аудио — всегда видна).
-        // Десктоп — всегда видна: видео её не перекрывает.
-        _syncOverlayHideable(!desktop && mainOn && state.callStatus == CallStatus.active && !_inPip);
+        // Task1 + шаг 14: панель управления скрываем по тапу на активном видео с
+        // картинкой на главном экране (в дозвоне/соединении/аудио — всегда видна).
+        // Десктоп — только пока главный экран занимает демонстрация: плитки на ней,
+        // тап возвращает всё; вне сцены видео панель не перекрывает — она постоянна.
+        _syncOverlayHideable(
+          overlayAutoHides(
+            desktop: desktop,
+            stage: layout.stage,
+            mainOn: mainOn,
+            active: state.callStatus == CallStatus.active,
+            pip: _inPip,
+          ),
+        );
 
         // Единый Stack для обоих режимов (полный экран и мини-окно PiP). Главный
         // видеорендерер — ПЕРВЫМ; при свапе/входе-выходе PiP его виджет переносится
@@ -680,12 +689,16 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
                   // звука в этот момент всё равно нет). См. [CallNotice].
                   if (!_inPip && mainOn && (state.remoteMicMuted || CallNotice.of(state) != null))
                     Positioned.fill(
-                      child: SafeArea(
-                        child: Align(
-                          alignment: Alignment.bottomCenter,
-                          child: Padding(
-                            padding: EdgeInsets.only(bottom: 32 + _Overlay.mediaControlsHeight + 12),
-                            child: RemoteMicPill(notice: CallNotice.of(state), peerName: screenSharerName(state)),
+                      // Шаг 14: во время демонстрации плашка гаснет вместе с панелью.
+                      child: StageFloat(
+                        visible: layout.stage ? _overlayVisible : null,
+                        child: SafeArea(
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: Padding(
+                              padding: EdgeInsets.only(bottom: 32 + _Overlay.mediaControlsHeight + 12),
+                              child: RemoteMicPill(notice: CallNotice.of(state), peerName: screenSharerName(state)),
+                            ),
                           ),
                         ),
                       ),
@@ -720,6 +733,8 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
                       pos: _selfViewPos,
                       maxWidth: constraints.maxWidth,
                       maxHeight: constraints.maxHeight,
+                      // Шаг 14: во время демонстрации мини-окно гаснет с панелью.
+                      fadeWith: layout.stage ? _overlayVisible : null,
                       // Двухстрочная шапка (имя+фамилия) выше — опускаем дефолтную
                       // позицию мини-окна на строку, чтобы оно не налезало на имя
                       // (критично на маленьких экранах).
@@ -728,7 +743,8 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
                     ),
                   // Камера собеседника — плиткой у левого края, пока главный экран
                   // занимает демонстрация. Не перетаскивается и не меняет камеры
-                  // местами. Выше панели: она его не перекрывает.
+                  // местами. Выше панели: она его не перекрывает. Шаг 14: гаснет
+                  // вместе с панелью.
                   if (layout.peerTile && remoteVideo != null)
                     _PeerTile(
                       top: stageTileTop(
@@ -737,6 +753,7 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
                         twoNameLines: state.nameLines.length > 1,
                         notice: _headerNotice(state),
                       ),
+                      fadeWith: layout.stage ? _overlayVisible : null,
                       child: remoteVideo,
                     ),
                 ],
@@ -776,6 +793,10 @@ class _SelfView extends StatefulWidget {
   // пересоздавать (см. комментарий у ключей в [_CallViewState]).
   final bool hidden;
 
+  // Шаг 14: во время демонстрации окно гаснет вместе с панелью (тап возвращает).
+  // `null` — рисуется как раньше (вне сцены).
+  final ValueListenable<bool>? fadeWith;
+
   const _SelfView({
     required this.child,
     required this.onTapTile,
@@ -784,6 +805,7 @@ class _SelfView extends StatefulWidget {
     required this.maxHeight,
     this.extraTopOffset = 0,
     this.hidden = false,
+    this.fadeWith,
   });
 
   // Размер окна. Было 110×160, увеличено на 20%.
@@ -863,8 +885,10 @@ class _SelfViewState extends State<_SelfView> {
   Widget build(BuildContext context) {
     return ValueListenableBuilder<Offset?>(
       valueListenable: widget.pos,
-      // child (содержимое) прокидывается насквозь — не перестраивается при драге.
-      child: _buildContent(context),
+      // child (содержимое) прокидывается насквозь — не перестраивается при драге;
+      // [ValueListenableBuilder] погружён внутрь, чтобы скрытие/появление
+      // ([widget.fadeWith]) тоже не пересобирало позицию.
+      child: StageFloat(visible: widget.fadeWith, child: _buildContent(context)),
       builder: (context, raw, child) {
         final base = raw ?? _defaultPos;
         // Клампим на случай смены размеров экрана (поворот и т.п.).
@@ -885,12 +909,14 @@ class _SelfViewState extends State<_SelfView> {
 
 /// Плитка камеры собеседника у левого края, пока главный экран занимает
 /// демонстрация экрана (план 27). Размер — как у мини-окна своей камеры
-/// ([_SelfView]); не перетаскивается.
+/// ([_SelfView]); не перетаскивается. Шаг 14: во время демонстрации гаснет
+/// вместе с панелью ([fadeWith]).
 class _PeerTile extends StatelessWidget {
   final Widget child;
   final double top;
+  final ValueListenable<bool>? fadeWith;
 
-  const _PeerTile({required this.child, required this.top});
+  const _PeerTile({required this.child, required this.top, this.fadeWith});
 
   @override
   Widget build(BuildContext context) {
@@ -899,7 +925,34 @@ class _PeerTile extends StatelessWidget {
       top: top,
       width: _SelfView._width,
       height: _SelfView._height,
-      child: ClipRRect(borderRadius: BorderRadius.circular(12), child: child),
+      child: StageFloat(
+        visible: fadeWith,
+        child: ClipRRect(borderRadius: BorderRadius.circular(12), child: child),
+      ),
+    );
+  }
+}
+
+/// Плавающий элемент сцены (шаг 14): когда [visible] стал `false`, содержимое
+/// растворяется и перестаёт ловить жесты — тап проходит к слою показа панели.
+/// `null` — элемент рисуется как раньше (вне демонстрации). [ValueListenableBuilder]
+/// погружён к содержимому: позиция [_SelfView] при этом не пересобирается.
+class StageFloat extends StatelessWidget {
+  final ValueListenable<bool>? visible;
+  final Widget child;
+
+  const StageFloat({super.key, required this.child, this.visible});
+
+  @override
+  Widget build(BuildContext context) {
+    final listener = visible;
+    if (listener == null) return child;
+    return ValueListenableBuilder<bool>(
+      valueListenable: listener,
+      builder: (context, shown, _) => IgnorePointer(
+        ignoring: !shown,
+        child: AnimatedOpacity(opacity: shown ? 1 : 0, duration: const Duration(milliseconds: 200), child: child),
+      ),
     );
   }
 }

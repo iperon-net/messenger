@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/components/calls/call_view.dart';
@@ -76,5 +77,41 @@ void main() {
     final narrow = tester.getSize(text);
     expect(narrow.height, greaterThan(wide.height * 3));
     expect(tester.getSize(find.byType(RemoteMicPill)).width, lessThanOrEqualTo(180));
+  });
+
+  // Шаг 14: плавающий элемент сцены гаснет вместе с панелью (тап возвращает) —
+  // без прослушиваемого нотификатора рисуется как раньше.
+  testWidgets('плавающий элемент сцены гаснет и возвращается вместе с панелью', (tester) async {
+    final visible = ValueNotifier<bool>(true);
+    Widget float({ValueListenable<bool>? listener}) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: StageFloat(visible: listener, child: const Text('плитка')),
+    );
+    double opacity() => tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity)).opacity;
+    bool ignoring() => tester.widget<IgnorePointer>(find.byType(IgnorePointer)).ignoring;
+
+    // Без нотификатора — как раньше: обычное содержимое, без обёрток.
+    await tester.pumpWidget(float());
+    expect(find.byType(AnimatedOpacity), findsNothing);
+    expect(find.text('плитка'), findsOneWidget);
+
+    await tester.pumpWidget(float(listener: visible));
+    expect(opacity(), 1);
+    expect(ignoring(), isFalse);
+
+    // Панель скрылась — элемент растворился и не ловит жесты (тап уходит к
+    // слою показа панели).
+    visible.value = false;
+    await tester.pumpAndSettle();
+    expect(opacity(), 0);
+    expect(ignoring(), isTrue);
+
+    // Тап по экрану вернул панель — элемент вернулся вместе с ней.
+    visible.value = true;
+    await tester.pumpAndSettle();
+    expect(opacity(), 1);
+    expect(ignoring(), isFalse);
+
+    visible.dispose();
   });
 }

@@ -66,6 +66,25 @@ void main() {
     });
   });
 
+  group('автоскрытие панели и плавающих элементов (шаг 14)', () {
+    bool hides({bool desktop = false, bool stage = false, bool mainOn = true, bool active = true, bool pip = false}) =>
+        overlayAutoHides(desktop: desktop, stage: stage, mainOn: mainOn, active: active, pip: pip);
+
+    test('телефон — как раньше: активное видео с картинкой, вне системного PiP', () {
+      expect(hides(), isTrue);
+      // Аудио/дозвон — панель постоянна; в системном мини-окне плавающих нет.
+      expect(hides(mainOn: false), isFalse);
+      expect(hides(active: false), isFalse);
+      expect(hides(pip: true), isFalse);
+    });
+
+    test('десктоп — только пока главный экран занимает демонстрация', () {
+      expect(hides(desktop: true, stage: true), isTrue);
+      // Вне демонстрации панель и плитки постоянны — видео их не перекрывает.
+      expect(hides(desktop: true, stage: false), isFalse);
+    });
+  });
+
   group('подпись сцены', () {
     // Полоса сцены во всю ширину «телефона»: [sharing] даёт подпись по снимку.
     Future<void> pumpStage(WidgetTester tester, CallState sharing) async {
