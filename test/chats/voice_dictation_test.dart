@@ -2,55 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/chats/voice_dictation.dart';
 import 'package:messenger/di.dart';
 import 'package:messenger/logger.dart';
-import 'package:speech_to_text/speech_recognition_error.dart';
-import 'package:speech_to_text/speech_recognition_result.dart';
-import 'package:speech_to_text/speech_to_text.dart';
 
-class _FakeSpeechApi implements SpeechApi {
-  _FakeSpeechApi();
-
-  bool initializeResult = true;
-  Object? initializeError;
-  List<LocaleName> localesResult = [LocaleName('ru-RU', 'Russian'), LocaleName('en-US', 'English'), LocaleName('en-GB', 'English (UK)')];
-  Object? localesError;
-  bool startResult = true; // false — сбой старта (ListenFailedException из плагина)
-  Object? startError;
-
-  final List<String> startedLocaleIds = [];
-  bool cancelled = false;
-  void Function(SpeechRecognitionResult)? onResult;
-  void Function(SpeechRecognitionError)? onError;
-
-  @override
-  Future<bool> initialize({void Function(SpeechRecognitionError error)? onError, void Function(String status)? onStatus}) async {
-    if (initializeError != null) throw initializeError!;
-    this.onError = onError;
-    return initializeResult;
-  }
-
-  @override
-  Future<List<LocaleName>> locales() async {
-    if (localesError != null) throw localesError!;
-    return localesResult;
-  }
-
-  @override
-  Future<void> start({required String localeId, required void Function(SpeechRecognitionResult result) onResult}) async {
-    if (startError != null) throw startError!;
-    if (!startResult) throw Exception('listen failed');
-    startedLocaleIds.add(localeId);
-    this.onResult = onResult;
-  }
-
-  @override
-  Future<void> cancel() async {
-    cancelled = true;
-  }
-
-  void deliver(String text) => onResult?.call(SpeechRecognitionResult([SpeechRecognitionWords(text, null, 0.9)], ResultType.partial.value));
-}
-
-SpeechRecognitionError _error() => SpeechRecognitionError('error_recognizer', true);
+import 'fake_speech_api.dart';
 
 void main() {
   setUpAll(() async {
@@ -89,7 +42,7 @@ void main() {
 
   group('VoiceDictation', () {
     test('готово: initialize и локаль нашлись', () async {
-      final api = _FakeSpeechApi();
+      final api = FakeSpeechApi();
       final dictation = VoiceDictation(api: api);
 
       expect(dictation.ready, isFalse);
@@ -99,14 +52,14 @@ void main() {
     });
 
     test('язык приложения не поддерживается — не готово', () async {
-      final dictation = VoiceDictation(api: _FakeSpeechApi());
+      final dictation = VoiceDictation(api: FakeSpeechApi());
 
       await dictation.prepare(languageCode: 'fr');
       expect(dictation.ready, isFalse);
     });
 
     test('отказ в разрешении (initialize false) — не готово', () async {
-      final api = _FakeSpeechApi()..initializeResult = false;
+      final api = FakeSpeechApi()..initializeResult = false;
       final dictation = VoiceDictation(api: api);
 
       await dictation.prepare(languageCode: 'ru');
@@ -114,7 +67,7 @@ void main() {
     });
 
     test('сбой initialize не бросает и помечает движок сломанным', () async {
-      final api = _FakeSpeechApi()..initializeError = Exception('permission crash');
+      final api = FakeSpeechApi()..initializeError = Exception('permission crash');
       final dictation = VoiceDictation(api: api);
 
       await dictation.prepare(languageCode: 'ru');
@@ -127,7 +80,7 @@ void main() {
     });
 
     test('сбой locales не бросает и помечает движок сломанным', () async {
-      final api = _FakeSpeechApi()..localesError = Exception('no locales');
+      final api = FakeSpeechApi()..localesError = Exception('no locales');
       final dictation = VoiceDictation(api: api);
 
       await dictation.prepare(languageCode: 'ru');
@@ -135,7 +88,7 @@ void main() {
     });
 
     test('dictate: частичные результаты копятся, стартуют с локалью языка', () async {
-      final api = _FakeSpeechApi();
+      final api = FakeSpeechApi();
       final dictation = VoiceDictation(api: api);
       await dictation.prepare(languageCode: 'ru');
 
@@ -149,7 +102,7 @@ void main() {
     });
 
     test('dictate без готовности — false и без старта', () async {
-      final api = _FakeSpeechApi();
+      final api = FakeSpeechApi();
       final dictation = VoiceDictation(api: api);
 
       expect(await dictation.start(), isFalse);
@@ -157,7 +110,7 @@ void main() {
     });
 
     test('сбой старта возвращает false и скрывает зону до конца запуска', () async {
-      final api = _FakeSpeechApi()..startResult = false;
+      final api = FakeSpeechApi()..startResult = false;
       final dictation = VoiceDictation(api: api);
       await dictation.prepare(languageCode: 'ru');
 
@@ -167,7 +120,7 @@ void main() {
     });
 
     test('finish возвращает накопленный текст, гасит слушание и отменяет плагин', () async {
-      final api = _FakeSpeechApi();
+      final api = FakeSpeechApi();
       final dictation = VoiceDictation(api: api);
       await dictation.prepare(languageCode: 'ru');
       await dictation.start();
@@ -180,20 +133,20 @@ void main() {
     });
 
     test('finish без старта — пустой текст', () async {
-      final dictation = VoiceDictation(api: _FakeSpeechApi());
+      final dictation = VoiceDictation(api: FakeSpeechApi());
 
       expect(await dictation.finish(), isEmpty);
     });
 
     test('постоянная ошибка распознавания скрывает зону', () async {
-      final api = _FakeSpeechApi();
+      final api = FakeSpeechApi();
       final dictation = VoiceDictation(api: api);
       await dictation.prepare(languageCode: 'ru');
       expect(dictation.ready, isTrue);
       await dictation.start();
 
       // Ошибка приходит из колбэка, зарегистрированного в initialize.
-      api.onError?.call(_error());
+      api.fail();
       expect(dictation.ready, isFalse);
       expect(dictation.text, isEmpty);
     });

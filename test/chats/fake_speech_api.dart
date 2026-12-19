@@ -1,0 +1,52 @@
+import 'package:messenger/chats/voice_dictation.dart';
+import 'package:speech_to_text/speech_recognition_error.dart';
+import 'package:speech_to_text/speech_recognition_result.dart';
+import 'package:speech_to_text/speech_to_text.dart';
+
+/// Фейковый [SpeechApi] для тестов диктовки: управляемые результаты,
+/// ошибки и сбои.
+class FakeSpeechApi implements SpeechApi {
+  bool initializeResult = true;
+  Object? initializeError;
+  List<LocaleName> localesResult = [LocaleName('ru-RU', 'Russian'), LocaleName('en-US', 'English'), LocaleName('en-GB', 'English (UK)')];
+  Object? localesError;
+  bool startResult = true; // false — сбой старта (ListenFailedException из плагина)
+  Object? startError;
+
+  final List<String> startedLocaleIds = [];
+  bool cancelled = false;
+  void Function(SpeechRecognitionResult)? onResult;
+  void Function(SpeechRecognitionError)? onError;
+
+  @override
+  Future<bool> initialize({void Function(SpeechRecognitionError error)? onError, void Function(String status)? onStatus}) async {
+    if (initializeError != null) throw initializeError!;
+    this.onError = onError;
+    return initializeResult;
+  }
+
+  @override
+  Future<List<LocaleName>> locales() async {
+    if (localesError != null) throw localesError!;
+    return localesResult;
+  }
+
+  @override
+  Future<void> start({required String localeId, required void Function(SpeechRecognitionResult result) onResult}) async {
+    if (startError != null) throw startError!;
+    if (!startResult) throw Exception('listen failed');
+    startedLocaleIds.add(localeId);
+    this.onResult = onResult;
+  }
+
+  @override
+  Future<void> cancel() async {
+    cancelled = true;
+  }
+
+  /// Частичный результат распознавания, как его отдаёт плагин.
+  void deliver(String text) => onResult?.call(SpeechRecognitionResult([SpeechRecognitionWords(text, null, 0.9)], ResultType.partial.value));
+
+  /// Постоянная ошибка распознавания, как её отдаёт плагин.
+  void fail() => onError?.call(SpeechRecognitionError('error_recognizer', true));
+}

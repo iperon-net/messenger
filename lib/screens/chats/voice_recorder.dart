@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:record/record.dart';
 
+import '../../chats/voice_dictation.dart';
 import '../../chats/voice_player.dart';
 import '../../desktop.dart';
 import '../../di.dart';
@@ -23,7 +24,9 @@ import '../../models.dart' as models;
 
 /// Запись голосового (как в Telegram): удерживаешь микрофон — пишется,
 /// отпустил — отправилось; влево — отмена, вверх — «замок» (пишется без
-/// пальца, потом «Отмена» или отправка тапом по кругу).
+/// пальца, потом «Отмена» или отправка тапом по кругу); по диагонали
+/// вверх-влево на «→A» — диктовка (план 28: голосовое отбрасывается,
+/// надиктованный текст попадает в поле ввода).
 enum VoiceRecordState { idle, recording, locked }
 
 class VoiceRecorder extends ChangeNotifier {
@@ -38,10 +41,48 @@ class VoiceRecorder extends ChangeNotifier {
   /// сам и возвращает `false`); `null` — всегда можно.
   final bool Function()? canStart;
 
-  VoiceRecorder({required this.onSend, required this.onDenied, this.canStart});
+  /// Диктовка при записи (план 28); `null` — фича выключена/недоступна, зоны
+  /// «→A» нет и жесты как раньше. Текст из диктовки — в [onDictation].
+  final VoiceDictation? dictation;
+
+  /// Надиктованный текст: вставить в поле ввода у курсора.
+  final void Function(String text)? onDictation;
+
+  /// Язык приложения для распознавания (BCP-47 без региона, `ru`/`en`).
+  final String dictationLanguage;
+
+  VoiceRecorder({
+    required this.onSend,
+    required this.onDenied,
+    this.canStart,
+    this.dictation,
+    this.onDictation,
+    this.dictationLanguage = 'en',
+  }) {
+    dictation?.addListener(notifyListeners);
+  }
 
   static const cancelDistance = 110.0;
   static const lockDistance = 70.0;
+
+  /// Зоны расходятся веером от точки нажатия: вбок влево — отмена,
+  /// вертикально вверх — замок, диагональ вверх-влево между ними — диктовка.
+  static const dictationDistance = 90.0;
+  static const dictationSideDistance = 60.0;
+
+  /// Замок — только близко к вертикали, отмена — только вбок; иначе
+  /// диагональ к «→A» срабатывала бы как соседний жест.
+  static const lockCorridor = 40.0;
+  static const cancelFloor = 60.0;
+
+  /// Отмена: вбок влево; при доступной диктовке — только с малым подъёмом.
+  static bool cancelZone(Offset drag, {required bool canDictate}) => drag.dx <= -cancelDistance && (!canDictate || drag.dy > -cancelFloor);
+
+  /// Замок: вверх; при доступной диктовке — только близко к вертикали.
+  static bool lockZone(Offset drag, {required bool canDictate}) => drag.dy <= -lockDistance && (!canDictate || drag.dx > -lockCorridor);
+
+  /// Диктовка: диагональ вверх-влево.
+  static bool dictationZone(Offset drag) => drag.dx <= -dictationSideDistance && drag.dy <= -dictationDistance;
 
   /// Короче — не отправляем, подсказываем «Удерживайте».
   static const minDuration = Duration(milliseconds: 700);
@@ -61,11 +102,15 @@ class VoiceRecorder extends ChangeNotifier {
   /// Текущая громкость 0..1 — пульсирует круг под пальцем.
   double level = 0;
 
-  /// Смещение пальца от точки нажатия (только влево/вверх).
+  /// Смещение пальца от точки нажатия (влево/вверх; вправо — к «→A»).
   Offset drag = Offset.zero;
 
   /// Короткий тап — подсказка «Удерживайте, чтобы записать».
   bool holdHint = false;
+
+  /// Палец дошёл до «→A», идёт диктовка; режим липкий до отпускания.
+  bool _dictating = false;
+  bool get dictating => _dictating;
 
   bool get active => state != VoiceRecordState.idle;
 
@@ -105,6 +150,10 @@ class VoiceRecorder extends ChangeNotifier {
     _releasedWhileStarting = false;
     await VoicePlayer.instance.stop();
     HapticFeedback.mediumImpact();
+    // Готовим диктовку заранее: на первом нажатии iOS спросит разрешение на
+    // распознавание речи, дальше зона «→A» уже видна (не ждём — запись не
+    // должна ждать системный диалог).
+    unawaited(dictation?.prepare(languageCode: dictationLanguage) ?? Future.value());
     try {
       // Десктоп: микрофон из «Настройки → Общие» (если подключён).
       final device = AppPlatform.isDesktop
@@ -150,30 +199,79 @@ class VoiceRecorder extends ChangeNotifier {
     if (_releasedWhileStarting) await release();
   }
 
-  /// Палец двигается: влево — к отмене, вверх — к замку.
+  /// Палец двигается: вбок влево — к отмене, вверх — к замку, по диагонали
+  /// вверх-влево — к «→A» (диктовка).
   void move(Offset delta) {
     if (state != VoiceRecordState.recording) return;
     drag = Offset(math.min(0, drag.dx + delta.dx), math.min(0, drag.dy + delta.dy));
-    if (drag.dx <= -cancelDistance) {
+    // В диктовке жест уже сделан: палец болтается, пока говорим.
+    if (_dictating) {
+      notifyListeners();
+      return;
+    }
+    final canDictate = dictation?.ready ?? false;
+    if (cancelZone(drag, canDictate: canDictate)) {
       HapticFeedback.lightImpact();
       cancel();
       return;
     }
-    if (drag.dy <= -lockDistance) {
+    if (lockZone(drag, canDictate: canDictate)) {
       HapticFeedback.mediumImpact();
       state = VoiceRecordState.locked;
       drag = Offset.zero;
+      notifyListeners();
+      return;
+    }
+    if (canDictate && dictationZone(drag)) {
+      HapticFeedback.mediumImpact();
+      _dictating = true;
+      unawaited(
+        dictation!.start().then((ok) {
+          if (!ok) {
+            // Распознавание сорвалось — зона до конца запуска скрыта,
+            // палец продолжает обычную запись голосового.
+            _dictating = false;
+            notifyListeners();
+          }
+        }),
+      );
     }
     notifyListeners();
   }
 
-  /// Палец отпущен: запись — отправить; «замок» — продолжаем писать.
+  /// Палец отпущен: диктовка — текст (голосовое отбрасывается); запись —
+  /// отправить; «замок» — продолжаем писать.
   Future<void> release() async {
     if (_starting) {
       _releasedWhileStarting = true;
       return;
     }
+    if (_dictating) {
+      await _finishDictation();
+      return;
+    }
     if (state == VoiceRecordState.recording) await send();
+  }
+
+  /// Палец отпущен в диктовке: голосовое отбрасывается всегда; текст пуст —
+  /// это просто отмена (решение плана 28), непустой — в [onDictation].
+  Future<void> _finishDictation() async {
+    final text = await _stopDictation();
+    if (active) await cancel();
+    if (text.isNotEmpty) onDictation?.call(text);
+  }
+
+  /// Погасить диктовку, вернув накопленный текст ('' — диктовки не было).
+  Future<String> _stopDictation() async {
+    final d = dictation;
+    if (d == null || !_dictating) return '';
+    _dictating = false;
+    try {
+      return await d.finish();
+    } catch (e, s) {
+      getIt.get<Logger>().handle(e, s, 'VoiceRecorder.dictation.finish');
+      return '';
+    }
   }
 
   Future<void> send() async {
@@ -193,6 +291,7 @@ class VoiceRecorder extends ChangeNotifier {
 
   Future<void> cancel() async {
     if (!active) return;
+    await _stopDictation();
     _reset();
     try {
       await _recorder.cancel();
@@ -219,6 +318,7 @@ class VoiceRecorder extends ChangeNotifier {
     state = VoiceRecordState.idle;
     drag = Offset.zero;
     level = 0;
+    _dictating = false;
     notifyListeners();
   }
 
@@ -261,6 +361,7 @@ class VoiceRecorder extends ChangeNotifier {
   @override
   void dispose() {
     _hintTimer?.cancel();
+    dictation?.removeListener(notifyListeners);
     if (active) cancel();
     _recorder.dispose();
     super.dispose();
@@ -291,7 +392,8 @@ class VoiceRecorderStyle {
 /// Кнопка-микрофон справа в поле ввода (когда текста нет); размер — от
 /// родителя (слот [ComposeActionSlot]). Пока пишется —
 /// над ней большой круг за пальцем (пульсирует от громкости) и плашка
-/// «замка» сверху; в режиме «замка» тап по кругу — отправить.
+/// «замка» сверху; по диагонали вверх-влево — цель «→A» и пилюля диктовки
+/// с живым текстом; в режиме «замка» тап по кругу — отправить.
 class VoiceRecordButton extends StatefulWidget {
   final VoiceRecorder recorder;
   final VoiceRecorderStyle style;
@@ -377,11 +479,15 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
       );
     }
     final locked = recorder.state == VoiceRecordState.locked;
+    final dictation = recorder.dictation;
+    final canDictate = !locked && !recorder.dictating && (dictation?.ready ?? false);
+    final dictating = recorder.dictating;
     final pulse = _circle * (1 + 0.45 * recorder.level);
     return Stack(
       children: [
-        // Плашка «замка»: тянешь вверх — подъезжает к кругу.
-        if (!locked)
+        // Плашка «замка»: тянешь вверх — подъезжает к кругу. В диктовке
+        // прячем — вверх-влево занято «→A».
+        if (!locked && !dictating)
           _follow(
             offset: Offset(0, -110 + recorder.drag.dy * 0.5),
             child: _Bubble(
@@ -393,6 +499,53 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
                   const SizedBox(height: 6),
                   FaIcon(FontAwesomeIcons.chevronUp, size: 11, color: style.secondary),
                 ],
+              ),
+            ),
+          ),
+        // Цель «→A»: тянешь по диагонали вверх-влево — подъезжает под палец,
+        // дошёл до зоны — начинается диктовка.
+        if (canDictate)
+          _follow(
+            offset: Offset(-84 + recorder.drag.dx * 0.4, -110 + recorder.drag.dy * 0.5),
+            child: _Bubble(
+              color: style.surface,
+              child: _dictationMark(color: style.secondary, size: 15),
+            ),
+          ),
+        // Пилюля диктовки (как в Telegram): живой текст и кружок «→A», к
+        // которому тянулся палец; запись под ней продолжается.
+        if (dictating)
+          _followRight(
+            offset: const Offset(-8, -96),
+            child: _Bubble(
+              color: style.surface,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 280),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    if (dictation!.text.isNotEmpty)
+                      Flexible(
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 10),
+                          child: Text(
+                            dictation.text,
+                            maxLines: 3,
+                            overflow: TextOverflow.fade,
+                            style: TextStyle(fontSize: 15, color: style.text),
+                          ),
+                        ),
+                      ),
+                    Container(
+                      width: 40,
+                      height: 40,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: style.primary, shape: BoxShape.circle),
+                      child: _dictationMark(color: style.onPrimary, size: 14),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -446,6 +599,37 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
       ),
     );
   }
+
+  /// Ребёнок правым нижним углом у правого верхнего угла кнопки: пилюля
+  /// диктовки растёт влево, не вылезая за правый край экрана.
+  Widget _followRight({required Offset offset, required Widget child}) {
+    return Align(
+      alignment: Alignment.topLeft,
+      child: CompositedTransformFollower(
+        link: _link,
+        showWhenUnlinked: false,
+        targetAnchor: Alignment.topRight,
+        followerAnchor: Alignment.bottomRight,
+        offset: offset,
+        child: child,
+      ),
+    );
+  }
+}
+
+/// Знак «→A» — метка диктовки: на цели, в кружке пилюли.
+Widget _dictationMark({required Color color, required double size}) {
+  return Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      FaIcon(FontAwesomeIcons.arrowRightLong, size: size * 0.6, color: color),
+      const SizedBox(width: 3),
+      Text(
+        'A',
+        style: TextStyle(fontSize: size, fontWeight: FontWeight.w700, color: color),
+      ),
+    ],
+  );
 }
 
 class _Bubble extends StatelessWidget {
@@ -513,6 +697,8 @@ class VoiceRecordingPanel extends StatelessWidget {
                         ),
                       ),
                     )
+                  : recorder.dictating
+                  ? const SizedBox.shrink()
                   : Opacity(
                       opacity: fade,
                       child: Transform.translate(
