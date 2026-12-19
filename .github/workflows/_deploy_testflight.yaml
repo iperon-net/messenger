@@ -25,6 +25,10 @@ on:
       # Профиль Notification Service Extension (net.iperon.messenger.NotificationService).
       ios_nse_provisioning_profile_base64:
         required: true
+      # Профиль Broadcast Upload Extension (net.iperon.messenger.BroadcastUpload) —
+      # демонстрация экрана в звонке (docs/plans/27-screen-share.md).
+      ios_broadcast_provisioning_profile_base64:
+        required: true
       asc_key_id:
         required: true
       asc_issuer_id:
@@ -42,6 +46,7 @@ on:
 env:
   BUNDLE_ID: "net.iperon.messenger"
   NSE_BUNDLE_ID: "net.iperon.messenger.NotificationService"
+  BROADCAST_BUNDLE_ID: "net.iperon.messenger.BroadcastUpload"
   APPLE_TEAM_ID: "BPXUY5LQZC"
   BUNDLE_GEMFILE: ${{ github.workspace }}/ios/Gemfile
 
@@ -120,11 +125,13 @@ jobs:
         env:
           PROFILE_BASE64: ${{ secrets.ios_provisioning_profile_base64 }}
           NSE_PROFILE_BASE64: ${{ secrets.ios_nse_provisioning_profile_base64 }}
+          BROADCAST_PROFILE_BASE64: ${{ secrets.ios_broadcast_provisioning_profile_base64 }}
         run: |
           set -euo pipefail
           PROFILES_DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
           mkdir -p "$PROFILES_DIR"
-          # Два профиля: приложение (Runner) и Notification Service Extension.
+          # Три профиля: приложение (Runner), Notification Service Extension и
+          # Broadcast Upload Extension.
           # install <base64> <имя переменной окружения для Name профиля>
           install() {
             if [ -z "$1" ]; then
@@ -142,11 +149,13 @@ jobs:
           }
           install "$PROFILE_BASE64" PROFILE_NAME
           install "$NSE_PROFILE_BASE64" NSE_PROFILE_NAME
+          install "$BROADCAST_PROFILE_BASE64" BROADCAST_PROFILE_NAME
 
       - name: Force manual signing for archive
         env:
           PROFILE_NAME: ${{ env.PROFILE_NAME }}
           NSE_PROFILE_NAME: ${{ env.NSE_PROFILE_NAME }}
+          BROADCAST_PROFILE_NAME: ${{ env.BROADCAST_PROFILE_NAME }}
         run: |
           set -euo pipefail
           # The Runner target (Release) has no CODE_SIGN_STYLE in pbxproj, so
@@ -176,6 +185,16 @@ jobs:
           COMPILER_INDEX_STORE_ENABLE = NO
           EOF
 
+          # Broadcast Upload Extension — так же: свой базовый xcconfig и свой профиль.
+          cat >> ios/BroadcastUpload/Release.xcconfig <<EOF
+
+          CODE_SIGN_STYLE = Manual
+          DEVELOPMENT_TEAM = ${APPLE_TEAM_ID}
+          CODE_SIGN_IDENTITY = Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER = ${BROADCAST_PROFILE_NAME}
+          COMPILER_INDEX_STORE_ENABLE = NO
+          EOF
+
       - name: Generate ExportOptions.plist
         run: |
           set -euo pipefail
@@ -198,6 +217,8 @@ jobs:
               <string>${PROFILE_NAME}</string>
               <key>${NSE_BUNDLE_ID}</key>
               <string>${NSE_PROFILE_NAME}</string>
+              <key>${BROADCAST_BUNDLE_ID}</key>
+              <string>${BROADCAST_PROFILE_NAME}</string>
             </dict>
           </dict>
           </plist>
@@ -283,7 +304,8 @@ jobs:
 
       # Страховка перед выгрузкой: вход через VK должен быть настроен в самом
       # приложении — ключи попадают в Info.plist из ios/Flutter/VKIDCredentials.xcconfig.
-      - name: Check VK ID is configured in the built app
+      # Здесь же проверяем демонстрацию экрана (docs/plans/27-screen-share.md).
+      - name: Check VK ID and screen sharing in the built app
         run: |
           set -euo pipefail
           PLIST=$(find build/ios/archive -path '*Runner.app/Info.plist' | head -1)
@@ -299,12 +321,42 @@ jobs:
           done
           echo "VK ID keys are set in the built Info.plist"
 
+          # Без этих ключей livekit_client не находит расширение трансляции:
+          # пикер не открывается, демонстрация экрана в звонке молча не работает.
+          check_key() {
+            local value
+            value=$(/usr/libexec/PlistBuddy -c "Print :$1" "$PLIST" 2>/dev/null || true)
+            if [ "$value" != "$2" ]; then
+              echo "::error::$1 is '${value}' in the built Info.plist, expected '$2' — screen sharing extension is not wired"
+              exit 1
+            fi
+          }
+          check_key RTCAppGroupIdentifier group.net.iperon.messenger
+          check_key RTCScreenSharingExtension ${BROADCAST_BUNDLE_ID}
+          if [ ! -d "$(dirname "$PLIST")/PlugIns/BroadcastUpload.appex" ]; then
+            echo "::error::PlugIns/BroadcastUpload.appex is missing in the archived Runner.app"
+            exit 1
+          fi
+          echo "Screen sharing extension is embedded in the built app"
+
       - name: Locate IPA
         run: |
           set -euo pipefail
           IPA=$(ls build/ios/ipa/*.ipa | head -1)
           echo "IPA_PATH=$PWD/$IPA" >> "$GITHUB_ENV"
           echo "IPA: $IPA"
+
+      - name: Check screen sharing extension is in the IPA
+        run: |
+          set -euo pipefail
+          # Расширение трансляции должно попасть и в экспортированный IPA, причём
+          # подписанным: экспорт с ручной подписью переподписывает каждое вложение
+          # своим профилем. Без него TestFlight-сборка выйдет без демонстрации экрана.
+          unzip -l "$IPA_PATH" | grep 'PlugIns/BroadcastUpload.appex/embedded.mobileprovision' || {
+            echo "::error::PlugIns/BroadcastUpload.appex is missing or not signed in the IPA — check the ios_broadcast_provisioning_profile_base64 secret"
+            exit 1
+          }
+          echo "BroadcastUpload.appex is in the IPA with a provisioning profile"
 
       - name: Upload to TestFlight
         working-directory: ios
