@@ -734,6 +734,10 @@ class Calls {
   /// «Добавить участника» / «Позвонить нескольким».
   bool get groupCallsEnabled => settings.groupCallsEnabled;
 
+  /// Можно ли показать свой экран в звонке (`SCREEN_SHARE_ENABLED`) — пункт
+  /// «Поделиться экраном» в меню звонка (план 27).
+  bool get screenShareEnabled => settings.screenShareEnabled;
+
   /// Отладка (экран «Разработчик»): медиа только через TURN (`relay`) — проверка
   /// запасного пути turns:turn.iperon.net:443. В памяти, до перезапуска.
   static final forceRelay = ValueNotifier<bool>(false);

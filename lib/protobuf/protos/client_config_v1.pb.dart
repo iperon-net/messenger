@@ -61,6 +61,7 @@ class ClientConfig_Response extends $pb.GeneratedMessage {
     $core.String? minimalVersion,
     $core.int? chatEditWindowHours,
     $core.bool? ticketsDisabled,
+    $core.bool? screenShareEnabled,
   }) {
     final result = create();
     if (secretChatsEnabled != null) result.secretChatsEnabled = secretChatsEnabled;
@@ -74,6 +75,7 @@ class ClientConfig_Response extends $pb.GeneratedMessage {
     if (minimalVersion != null) result.minimalVersion = minimalVersion;
     if (chatEditWindowHours != null) result.chatEditWindowHours = chatEditWindowHours;
     if (ticketsDisabled != null) result.ticketsDisabled = ticketsDisabled;
+    if (screenShareEnabled != null) result.screenShareEnabled = screenShareEnabled;
     return result;
   }
 
@@ -97,6 +99,7 @@ class ClientConfig_Response extends $pb.GeneratedMessage {
     ..aOS(9, _omitFieldNames ? '' : 'minimalVersion', protoName: 'minimalVersion')
     ..aI(10, _omitFieldNames ? '' : 'chatEditWindowHours', protoName: 'chatEditWindowHours')
     ..aOB(11, _omitFieldNames ? '' : 'ticketsDisabled', protoName: 'ticketsDisabled')
+    ..aOB(12, _omitFieldNames ? '' : 'screenShareEnabled', protoName: 'screenShareEnabled')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -228,6 +231,18 @@ class ClientConfig_Response extends $pb.GeneratedMessage {
   $core.bool hasTicketsDisabled() => $_has(10);
   @$pb.TagNumber(11)
   void clearTicketsDisabled() => $_clearField(11);
+
+  /// calls.screenShareEnabled — демонстрация экрана в звонке («Поделиться
+  /// экраном» на экране звонка). По умолчанию выключена: 0 и старые серверы
+  /// без поля — пункта в звонке нет.
+  @$pb.TagNumber(12)
+  $core.bool get screenShareEnabled => $_getBF(11);
+  @$pb.TagNumber(12)
+  set screenShareEnabled($core.bool value) => $_setBool(11, value);
+  @$pb.TagNumber(12)
+  $core.bool hasScreenShareEnabled() => $_has(11);
+  @$pb.TagNumber(12)
+  void clearScreenShareEnabled() => $_clearField(12);
 }
 
 /// Настройки приложения с сервера (админка → «Настройки», этап 5б плана

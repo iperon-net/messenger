@@ -19,6 +19,9 @@ abstract final class AppPlatform {
   /// Звонки (LiveKit): мобильные и macOS (§7 плана, шаг 1); Windows — позже.
   static bool get hasCalls => isMobile || Platform.isMacOS;
 
+  /// Демонстрация экрана в звонке (план 27): там же, где звонки.
+  static bool get hasScreenShare => hasCalls;
+
   /// Системный экран звонка (CallKit / ConnectionService) и call-пуши. На
   /// десктопе входящий — свой экран `/call` + рингтон, пока приложение запущено.
   static bool get hasSystemCallUi => isMobile;

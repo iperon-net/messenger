@@ -293,6 +293,15 @@ void main() {
     expect(calls.snapshot.remoteUserID, peer);
   });
 
+  test('флаг демонстрации экрана читается из настроек', () {
+    final settings = getIt.get<Settings>() as FakeSettings;
+    expect(calls.screenShareEnabled, isFalse);
+
+    settings.screenShareEnabled = true;
+
+    expect(calls.screenShareEnabled, isTrue);
+  });
+
   test('toggleMic без комнаты меняет только локальный снимок', () async {
     await calls.toggleMic();
     expect(calls.snapshot.micMuted, isTrue);
@@ -859,6 +868,9 @@ final class FakeAuth implements Auth {
 final class FakeSettings implements Settings {
   @override
   int get callRingTimeoutSeconds => 45;
+
+  @override
+  bool screenShareEnabled = false;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

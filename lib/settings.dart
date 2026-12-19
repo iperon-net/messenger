@@ -52,6 +52,9 @@ class Settings extends ChangeNotifier {
     // Групповые звонки: «Добавить участника» и «Позвонить нескольким». На
     // старте выключены (только 1-на-1); сервер дублирует — calls.groupEnabled.
     "GROUP_CALLS_ENABLED": false,
+    // Демонстрация экрана в звонке: пункт «Поделиться экраном» в меню «Ещё».
+    // На старте выключен; сервер дублирует — calls.screenShareEnabled.
+    "SCREEN_SHARE_ENABLED": false,
   };
 
   String _getString(String key) => _defaults[key] as String? ?? '';
@@ -166,6 +169,10 @@ class Settings extends ChangeNotifier {
   /// Групповые звонки. Выключены — нет «Добавить участника» и «Позвонить
   /// нескольким»; приглашения в чужой групповой звонок по-прежнему принимаются.
   bool get groupCallsEnabled => _flag('GROUP_CALLS_ENABLED', (config) => config.groupCallsEnabled);
+
+  /// Демонстрация экрана в звонке (план 27). Выключена — пункта «Поделиться
+  /// экраном» в меню звонка нет.
+  bool get screenShareEnabled => _flag('SCREEN_SHARE_ENABLED', (config) => config.screenShareEnabled);
 
   /// Создавать секретные чаты может только Premium (принять — любой).
   bool get secretChatsPremiumOnly => _flag('SECRET_CHATS_PREMIUM_ONLY', (config) => config.secretChatsPremiumOnly);
