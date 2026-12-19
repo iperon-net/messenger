@@ -855,6 +855,8 @@ class _Translations$screenChat$ru extends Translations$screenChat$en {
 	@override String get deleteSelectedMessageSelf => 'Сообщения будут удалены из «Избранного».';
 	@override String get voiceSlideToCancel => 'Влево — отмена';
 	@override String get voiceHoldHint => 'Удерживайте, чтобы записать';
+	@override String get voiceDictateSpeak => 'Говорите…';
+	@override String get voiceDictateTarget => 'Продиктовать текстом вместо голосового';
 	@override String get voiceSpeed => 'Скорость воспроизведения';
 	@override String get micDeniedTitle => 'Нет доступа к микрофону';
 	@override String get micDeniedMessage => 'Разрешите доступ к микрофону в настройках, чтобы записывать голосовые сообщения.';
@@ -3183,6 +3185,8 @@ extension on TranslationsRu {
 			'screenChat.deleteSelectedMessageSelf' => 'Сообщения будут удалены из «Избранного».',
 			'screenChat.voiceSlideToCancel' => 'Влево — отмена',
 			'screenChat.voiceHoldHint' => 'Удерживайте, чтобы записать',
+			'screenChat.voiceDictateSpeak' => 'Говорите…',
+			'screenChat.voiceDictateTarget' => 'Продиктовать текстом вместо голосового',
 			'screenChat.voiceSpeed' => 'Скорость воспроизведения',
 			'screenChat.micDeniedTitle' => 'Нет доступа к микрофону',
 			'screenChat.micDeniedMessage' => 'Разрешите доступ к микрофону в настройках, чтобы записывать голосовые сообщения.',
@@ -3621,10 +3625,10 @@ extension on TranslationsRu {
 			'screenTickets.card.inputPlaceholder' => 'Сообщение поддержке',
 			'screenTickets.card.send' => 'Отправить',
 			'screenTickets.card.finishedNote' => 'Обращение закрыто. Поддержка больше не ответит по нему — при необходимости заведите новое.',
-			'screenTickets.card.closeTicket' => 'Закрыть обращение',
-			'screenTickets.card.closeTitle' => 'Закрыть обращение?',
 			_ => null,
 		} ?? switch (path) {
+			'screenTickets.card.closeTicket' => 'Закрыть обращение',
+			'screenTickets.card.closeTitle' => 'Закрыть обращение?',
 			'screenTickets.card.closeMessage' => 'Поддержка больше не ответит по этому обращению. Отменить закрытие нельзя.',
 			'screenTickets.error.subject' => ({required Object count}) => 'Укажите тему — до ${count} символов.',
 			'screenTickets.error.description' => ({required Object count}) => 'Укажите описание — до ${count} символов.',
@@ -4135,10 +4139,10 @@ extension on TranslationsRu {
 			'chatAction.usernameInvalid' => 'Ссылка — от 5 до 24 символов: латиница, цифры и «_».',
 			'chatAction.newcomerRestricted' => 'Вы недавно вступили в группу: пока можно отправлять только текст без ссылок и медиа.',
 			'chatAction.slowModeWait' => 'В группе включён медленный режим — сообщение отправится, когда закончится ожидание.',
-			'chatAction.pollClosed' => 'Опрос уже завершён.',
-			'chatAction.pollForward' => 'Опрос нельзя переслать.',
 			_ => null,
 		} ?? switch (path) {
+			'chatAction.pollClosed' => 'Опрос уже завершён.',
+			'chatAction.pollForward' => 'Опрос нельзя переслать.',
 			'chatAction.mediaInvalid' => 'Не удалось изменить вложения: такое сочетание или вид вложений в этом сообщении недопустим.',
 			'chatAction.reactionsLimit' => 'Под этим постом уже набран максимум разных реакций. Можно поставить только ту, что уже есть.',
 			'chatAction.subscribeRequired' => 'Подпишитесь на канал, чтобы ставить реакции и голосовать в опросах.',

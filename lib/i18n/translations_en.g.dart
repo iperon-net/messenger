@@ -2000,6 +2000,12 @@ class Translations$screenChat$en {
 	/// en: 'Hold to record'
 	String get voiceHoldHint => 'Hold to record';
 
+	/// en: 'Speaking…'
+	String get voiceDictateSpeak => 'Speaking…';
+
+	/// en: 'Dictate as text instead of a voice message'
+	String get voiceDictateTarget => 'Dictate as text instead of a voice message';
+
 	/// en: 'Playback speed'
 	String get voiceSpeed => 'Playback speed';
 
@@ -6614,6 +6620,8 @@ extension on Translations {
 			'screenChat.deleteSelectedMessageSelf' => 'The messages will be deleted from Saved Messages.',
 			'screenChat.voiceSlideToCancel' => 'Slide to cancel',
 			'screenChat.voiceHoldHint' => 'Hold to record',
+			'screenChat.voiceDictateSpeak' => 'Speaking…',
+			'screenChat.voiceDictateTarget' => 'Dictate as text instead of a voice message',
 			'screenChat.voiceSpeed' => 'Playback speed',
 			'screenChat.micDeniedTitle' => 'No microphone access',
 			'screenChat.micDeniedMessage' => 'Allow microphone access in Settings to record voice messages.',
@@ -7052,10 +7060,10 @@ extension on Translations {
 			'screenTickets.card.inputPlaceholder' => 'Message to support',
 			'screenTickets.card.send' => 'Send',
 			'screenTickets.card.finishedNote' => 'The ticket is closed. Support won\'t reply to it anymore — open a new one if needed.',
-			'screenTickets.card.closeTicket' => 'Close ticket',
-			'screenTickets.card.closeTitle' => 'Close the ticket?',
 			_ => null,
 		} ?? switch (path) {
+			'screenTickets.card.closeTicket' => 'Close ticket',
+			'screenTickets.card.closeTitle' => 'Close the ticket?',
 			'screenTickets.card.closeMessage' => 'Support won\'t reply to this ticket anymore. This can\'t be undone.',
 			'screenTickets.error.subject' => ({required Object count}) => 'Add a subject — up to ${count} characters.',
 			'screenTickets.error.description' => ({required Object count}) => 'Add a description — up to ${count} characters.',
@@ -7566,10 +7574,10 @@ extension on Translations {
 			'chatAction.usernameInvalid' => 'The link must be 5–24 characters: Latin letters, digits and «_».',
 			'chatAction.newcomerRestricted' => 'You joined this group recently: for now you can only send text without links or media.',
 			'chatAction.slowModeWait' => 'Slow mode is on in this group — the message will be sent when the wait is over.',
-			'chatAction.pollClosed' => 'This poll has already ended.',
-			'chatAction.pollForward' => 'Polls can\'t be forwarded.',
 			_ => null,
 		} ?? switch (path) {
+			'chatAction.pollClosed' => 'This poll has already ended.',
+			'chatAction.pollForward' => 'Polls can\'t be forwarded.',
 			'chatAction.mediaInvalid' => 'Couldn\'t change the attachments: this combination or type of attachments isn\'t allowed in this message.',
 			'chatAction.reactionsLimit' => 'This post already has the maximum number of different reactions. You can only add one that\'s already there.',
 			'chatAction.subscribeRequired' => 'Subscribe to the channel to react and vote in polls.',

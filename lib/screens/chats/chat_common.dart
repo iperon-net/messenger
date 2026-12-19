@@ -32,6 +32,9 @@ import '../../extensions.dart';
 import '../../i18n/translations.g.dart';
 import '../../models.dart' as models;
 import '../../platform.dart';
+import '../../chats/voice_dictation.dart';
+import '../../di.dart';
+import '../../settings.dart';
 import 'chat_create_common.dart';
 import 'chat_info_common.dart';
 import 'comments_limit.dart';
@@ -1536,6 +1539,28 @@ class ForwardPreview extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Диктовка при записи голосового (план 28): включена серверным флагом
+/// `chats.voiceDictationEnabled` и только на телефоне; `null` — зоны «→A» нет.
+VoiceDictation? newVoiceDictation() {
+  final enabled = getIt.get<Settings>().voiceDictationEnabled;
+  return enabled && AppPlatform.isMobile ? VoiceDictation() : null;
+}
+
+/// Вставить надиктованный текст у курсора, не трогая набранное. Поле было
+/// скрыто панелью записи — выделение недействительно, пишем в конец; курсор
+/// остаётся после вставки.
+void insertDictatedText(TextEditingController input, String text) {
+  final value = input.value;
+  final selection = value.selection;
+  final valid = selection.isValid && selection.start >= 0 && selection.end <= value.text.length;
+  final start = valid ? selection.start : value.text.length;
+  final end = valid && !selection.isCollapsed ? selection.end : start;
+  input.value = TextEditingValue(
+    text: value.text.replaceRange(start, end, text),
+    selection: TextSelection.collapsed(offset: start + text.length),
+  );
 }
 
 /// Плашка над полем ввода: «Ответ Анне: …» / «Редактирование: …».

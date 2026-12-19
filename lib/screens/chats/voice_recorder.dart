@@ -507,9 +507,13 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
         if (canDictate)
           _follow(
             offset: Offset(-84 + recorder.drag.dx * 0.4, -110 + recorder.drag.dy * 0.5),
-            child: _Bubble(
-              color: style.surface,
-              child: _dictationMark(color: style.secondary, size: 15),
+            child: Semantics(
+              button: true,
+              label: context.t.screenChat.voiceDictateTarget,
+              child: _Bubble(
+                color: style.surface,
+                child: _dictationMark(color: style.secondary, size: 15),
+              ),
             ),
           ),
         // Пилюля диктовки (как в Telegram): живой текст и кружок «→A», к
@@ -525,24 +529,26 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    if (dictation!.text.isNotEmpty)
-                      Flexible(
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 10),
-                          child: Text(
-                            dictation.text,
-                            maxLines: 3,
-                            overflow: TextOverflow.fade,
-                            style: TextStyle(fontSize: 15, color: style.text),
-                          ),
+                    Flexible(
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 10),
+                        child: Text(
+                          dictation!.text.isNotEmpty ? dictation.text : context.t.screenChat.voiceDictateSpeak,
+                          maxLines: 3,
+                          overflow: TextOverflow.fade,
+                          style: TextStyle(fontSize: 15, color: dictation.text.isNotEmpty ? style.text : style.secondary),
                         ),
                       ),
+                    ),
                     Container(
                       width: 40,
                       height: 40,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(color: style.primary, shape: BoxShape.circle),
-                      child: _dictationMark(color: style.onPrimary, size: 14),
+                      child: Semantics(
+                        label: context.t.screenChat.voiceDictateTarget,
+                        child: _dictationMark(color: style.onPrimary, size: 14),
+                      ),
                     ),
                   ],
                 ),

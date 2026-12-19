@@ -17,6 +17,7 @@ import '../../components/chats/emoji_panel.dart';
 import '../../components/chats/reaction_emoji_picker.dart';
 import '../../chats/reactions.dart';
 import '../../chats/read_receipts.dart';
+import '../../chats/voice_dictation.dart';
 import '../../chats/voice_player.dart';
 import '../../components.dart';
 import '../../constants.dart';
@@ -101,13 +102,29 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
     onPasteMedia: (context) => pasteClipboardMedia(context, input: _input),
     focus: _focus,
   );
+
+  /// Диктовка при записи голосового (план 28): «→A» над панелью записи.
+  late final VoiceDictation? _dictation = newVoiceDictation();
+
   late final _recorder = VoiceRecorder(
     onSend: (path, seconds, waveform) => _cubit.sendVoice(localPath: path, duration: seconds, waveform: waveform),
     canStart: () => checkNewcomer(context, media: true),
     onDenied: _micDenied,
+    dictation: _dictation,
+    onDictation: _dictated,
+    dictationLanguage: LocaleSettings.currentLocale.languageCode,
   );
   final _focus = FocusNode();
   late final _emoji = EmojiPanelController(focus: _focus);
+
+  /// Надиктованный текст: вставить у курсора и вернуть клавиатуру — поле
+  /// ввода только что вернулось на место панели записи.
+  void _dictated(String text) {
+    insertDictatedText(_input, text);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_focus.canRequestFocus) _focus.requestFocus();
+    });
+  }
 
   /// Десктоп: окошко эмодзи у кнопки справа в поле (вместо панели снизу).
   final _emojiPopup = OverlayPortalController();
@@ -221,6 +238,7 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
     if (_input.markdown != _shownDraft) _cubit.saveDraft(_input.markdown);
     _formatMenu.dispose();
     _recorder.dispose();
+    _dictation?.dispose();
     VoicePlayer.instance.stop();
     _mentions.dispose();
     _input.dispose();

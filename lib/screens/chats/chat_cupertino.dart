@@ -14,6 +14,7 @@ import '../../components/chats/emoji_panel.dart';
 import '../../components/chats/reaction_emoji_picker.dart';
 import '../../chats/reactions.dart';
 import '../../chats/read_receipts.dart';
+import '../../chats/voice_dictation.dart';
 import '../../chats/voice_player.dart';
 import '../../constants.dart';
 import '../../components.dart';
@@ -100,15 +101,31 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
     onPasteMedia: (context) => pasteClipboardMedia(context, input: _input),
     focus: _focus,
   );
+
+  /// Диктовка при записи голосового (план 28): «→A» над панелью записи.
+  late final VoiceDictation? _dictation = newVoiceDictation();
+
   late final _recorder = VoiceRecorder(
     onSend: (path, seconds, waveform) => _cubit.sendVoice(localPath: path, duration: seconds, waveform: waveform),
     canStart: () => checkNewcomer(context, media: true),
     onDenied: _micDenied,
+    dictation: _dictation,
+    onDictation: _dictated,
+    dictationLanguage: LocaleSettings.currentLocale.languageCode,
   );
   final _focus = FocusNode();
   late final _emoji = EmojiPanelController(focus: _focus);
   final _scroll = ScrollController();
   final _searchInput = TextEditingController();
+
+  /// Надиктованный текст: вставить у курсора и вернуть клавиатуру — поле
+  /// ввода только что вернулось на место панели записи.
+  void _dictated(String text) {
+    insertDictatedText(_input, text);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_focus.canRequestFocus) _focus.requestFocus();
+    });
+  }
 
   /// Ключи строк ленты — для прокрутки к найденному (поиск по чату).
   final _messageKeys = <String, GlobalKey>{};
@@ -216,6 +233,7 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
     if (_input.markdown != _shownDraft) _cubit.saveDraft(_input.markdown);
     _formatMenu.dispose();
     _recorder.dispose();
+    _dictation?.dispose();
     VoicePlayer.instance.stop();
     _mentions.dispose();
     _input.dispose();
