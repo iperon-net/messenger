@@ -349,6 +349,81 @@ void main() {
     expect(mac.params.dimensions.width, 1920);
   });
 
+  test('демонстрацию можно запустить только на умеющей платформе, с флагом, комнатой и вне переподключения', () {
+    bool allowed({bool supported = true, bool enabled = true, bool hasRoom = true, bool reconnecting = false}) =>
+        Calls.screenShareAllowed(supported: supported, enabled: enabled, hasRoom: hasRoom, reconnecting: reconnecting);
+
+    expect(allowed(), isTrue);
+    expect(allowed(supported: false), isFalse);
+    expect(allowed(enabled: false), isFalse);
+    expect(allowed(hasRoom: false), isFalse);
+    expect(allowed(reconnecting: true), isFalse);
+  });
+
+  test('запуск демонстрации без комнаты или с выключенным флагом недоступен и снимок не меняет', () async {
+    final settings = getIt.get<Settings>() as FakeSettings;
+    var permissionRequests = 0;
+    calls.requestScreenCapturePermission = () async {
+      permissionRequests++;
+      return true;
+    };
+
+    // Флаг выключен (так по умолчанию): до системного запроса разрешения дело не доходит.
+    expect(await calls.startScreenShare(), CallScreenShareResult.unavailable);
+    expect(permissionRequests, 0);
+    expect(calls.snapshot.screenSharePending, isFalse);
+
+    settings.screenShareEnabled = true;
+    // Флаг включён, но звонка нет — комнаты LiveKit тоже.
+    expect(await calls.startScreenShare(), CallScreenShareResult.unavailable);
+    expect(await calls.toggleScreenShare(), CallScreenShareResult.unavailable);
+    expect(permissionRequests, 0);
+    expect(calls.snapshot.screenSharePending, isFalse);
+    expect(calls.snapshot.localScreenShare, isFalse);
+    expect(calls.snapshot.status, CallStatus.idle);
+  });
+
+  test('повторный запуск во время показа или ожидания не начинает второй', () async {
+    // Снимок публикуем напрямую: комнаты в юнит-тесте нет.
+    calls.snapshot = const CallSnapshot(status: CallStatus.active, callId: callID, remoteUserID: [2], localScreenShare: true);
+    expect(await calls.startScreenShare(), CallScreenShareResult.started);
+
+    calls.snapshot = const CallSnapshot(status: CallStatus.active, callId: callID, remoteUserID: [2], screenSharePending: true);
+    expect(await calls.startScreenShare(), CallScreenShareResult.pending);
+    expect(calls.snapshot.screenSharePending, isTrue);
+  });
+
+  test('«Отменить» в ожидании запуска снимает ожидание и ничего не публикует', () async {
+    calls.snapshot = const CallSnapshot(status: CallStatus.active, callId: callID, remoteUserID: [2], screenSharePending: true);
+
+    expect(await calls.toggleScreenShare(), CallScreenShareResult.stopped);
+    expect(calls.snapshot.screenSharePending, isFalse);
+    expect(calls.snapshot.localScreenShare, isFalse);
+    expect(calls.snapshot.status, CallStatus.active);
+
+    // Нечего прекращать — тоже «прекращено», без изменений.
+    expect(await calls.stopScreenShare(), CallScreenShareResult.stopped);
+    expect(calls.snapshot.screenSharePending, isFalse);
+  });
+
+  test('разбор звонка снимает и демонстрацию, и её ожидание', () async {
+    calls.snapshot = const CallSnapshot(
+      status: CallStatus.active,
+      callId: callID,
+      remoteUserID: [2],
+      localScreenShare: true,
+      screenSharePending: true,
+      screenShareUserID: [3],
+    );
+
+    await calls.hangup();
+
+    expect(calls.snapshot.status, CallStatus.ended);
+    expect(calls.snapshot.localScreenShare, isFalse);
+    expect(calls.snapshot.screenSharePending, isFalse);
+    expect(calls.snapshot.screenShareUserID, isEmpty);
+  });
+
   test('toggleMic без комнаты меняет только локальный снимок', () async {
     await calls.toggleMic();
     expect(calls.snapshot.micMuted, isTrue);
@@ -652,6 +727,34 @@ void main() {
     expect(plays, 3);
 
     await tester.runAsync(tone.dispose);
+  });
+
+  testWidgets('ожидание запуска демонстрации снимается само через 90 секунд', (tester) async {
+    // Как у сигнала удержания: время двигает tester.pump, объект разбираем в настоящей зоне.
+    late Calls sharing;
+    await tester.runAsync(() async => sharing = Calls());
+    const pending = CallSnapshot(status: CallStatus.active, callId: callID, remoteUserID: [2], screenSharePending: true);
+
+    // Пользователь закрыл системный интерфейс, не начав показывать: события нет.
+    sharing.snapshot = pending;
+    await tester.pump(const Duration(seconds: 90) - const Duration(milliseconds: 1));
+    expect(sharing.snapshot.screenSharePending, isTrue);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(sharing.snapshot.screenSharePending, isFalse);
+    expect(sharing.snapshot.localScreenShare, isFalse);
+    expect(sharing.snapshot.status, CallStatus.active);
+
+    // Внутри окна ожидание стоит.
+    sharing.snapshot = pending;
+    await tester.pump(const Duration(seconds: 30));
+    expect(sharing.snapshot.screenSharePending, isTrue);
+
+    // Разбор звонка снимает ожидание раньше таймаута.
+    sharing.snapshot = const CallSnapshot(status: CallStatus.ended, callId: callID, remoteUserID: [2]);
+    await tester.pump(const Duration(seconds: 60));
+    expect(sharing.snapshot.screenSharePending, isFalse);
+
+    await tester.runAsync(sharing.dispose);
   });
 
   test('повторное приглашение того же звонка: второй отказ не съедается дедупом', () async {

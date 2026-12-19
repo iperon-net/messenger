@@ -16,7 +16,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart' show FlutterCallkitIncoming;
-import 'package:flutter_webrtc/flutter_webrtc.dart' show WebRTC;
+import 'package:flutter_webrtc/flutter_webrtc.dart' show Helper, WebRTC;
 import 'package:grpc/grpc.dart' show StatusCode;
 import 'package:livekit_client/livekit_client.dart';
 
@@ -108,6 +108,19 @@ enum CallEncryption { negotiating, encrypted, unencrypted }
 
 /// Итог [Calls.invite].
 enum CallInviteResult { sent, already, full, notAllowed, noConnection, failed }
+
+/// Итог запуска или прекращения демонстрации экрана (план 27,
+/// [Calls.startScreenShare] / [Calls.stopScreenShare]).
+/// - [started] — дорожка опубликована, экран показывается;
+/// - [stopped] — демонстрация (или её ожидание) прекращена;
+/// - [pending] — открыт системный интерфейс (на iOS — пикер трансляции), дорожка
+///   появится позже, по событию комнаты;
+/// - [unavailable] — сейчас нельзя: нет комнаты, переподключение, флаг выключен
+///   или звонок закончился, пока был открыт системный запрос;
+/// - [permissionDenied] — пользователь не разрешил запись экрана;
+/// - [cancelled] — пользователь закрыл выбор источника, ничего не выбрав;
+/// - [failed] — опубликовать дорожку не удалось.
+enum CallScreenShareResult { started, stopped, pending, unavailable, permissionDenied, cancelled, failed }
 
 /// Участник группового звонка (кроме нас). [joined] — уже в комнате LiveKit;
 /// `false` — приглашён и у него ещё звонит. Остальные поля — по его дорожкам в
@@ -259,7 +272,7 @@ class CallSnapshot {
   /// [Calls._syncLocalScreenShare]). `false`, пока публикации нет.
   final bool localScreenShare;
 
-  /// Запущен запуск демонстрации: ждём согласия пользователя или системный
+  /// Идёт запуск демонстрации: ждём согласия пользователя или системный
   /// пикер, дорожки ещё нет. Снимается публикацией, ошибкой или таймаутом.
   final bool screenSharePending;
 
@@ -596,6 +609,27 @@ class Calls {
   int _screenSeq = 0;
   String _stageScreenIdentity = '';
 
+  // Запуск демонстрации ([CallSnapshot.screenSharePending]): пока идёт
+  // системный запрос (разрешение, выбор источника, пикер трансляции), дорожки
+  // ещё нет. Ждём не дольше [_screenSharePendingTimeout] — если пользователь
+  // просто закрыл системный интерфейс, события нет, и «Отменить» висел бы до
+  // конца звонка. Заводится с каждым снимком в [_syncScreenSharePending].
+  static const _screenSharePendingTimeout = Duration(seconds: 90);
+  Timer? _screenSharePendingTimer;
+
+  // Снятие публикации запущено из [stopScreenShare]: SDK убирает публикацию
+  // первым действием, а дождаться может только сигналинга; пока ждём, события
+  // комнаты не должны вернуть «показываем» из ещё не убранной публикации.
+  // Сбрасывается по завершении снятия и в [_teardown].
+  bool _screenShareStopping = false;
+
+  /// Разрешение на запись экрана (macOS — «Запись экрана» в Системных
+  /// настройках, Android — согласие на трансляцию; `Helper.requestCapturePermission`
+  /// из flutter_webrtc). Поле, а не вызов, ради тестов: настоящему запросу
+  /// нужен нативный канал.
+  @visibleForTesting
+  late Future<bool> Function() requestScreenCapturePermission = _requestScreenCapturePermission;
+
   // Позиция фронтальной/тыловой камеры для switchCamera.
   CameraPosition _cameraPosition = CameraPosition.front;
 
@@ -930,6 +964,7 @@ class Calls {
     _syncIosPip();
     _syncProximity();
     _syncHoldTone();
+    _syncScreenSharePending();
     if (!_snapshotController.isClosed) _snapshotController.add(snapshot);
   }
 
@@ -1556,6 +1591,134 @@ class Calls {
     }
     _emit(_snapshot.copyWith(speakerOn: on));
     _audioDiagEvent(on ? 'speaker-on' : 'speaker-off');
+  }
+
+  /// Переключает демонстрацию экрана: запускает ([startScreenShare]) или
+  /// прекращает ([stopScreenShare]) — в том числе ожидание запуска (открыт
+  /// системный интерфейс).
+  Future<CallScreenShareResult> toggleScreenShare({Future<String?> Function()? pickSource}) =>
+      _snapshot.localScreenShare || _snapshot.screenSharePending ? stopScreenShare() : startScreenShare(pickSource: pickSource);
+
+  /// Запускает демонстрацию экрана (план 27). Дорожку публикует SDK, состояние
+  /// ([CallSnapshot.localScreenShare]) ставится только фактом публикации.
+  ///
+  /// - macOS: разрешение «Запись экрана» (системный запрос, если его ещё не
+  ///   давали), затем выбор источника — [pickSource] возвращает id экрана или
+  ///   окна, `null` — отмена;
+  /// - Android: согласие на трансляцию, затем публикация;
+  /// - iOS: SDK показывает системный пикер трансляции и отвечает сразу
+  ///   ([CallScreenShareResult.pending]) — дорожка публикуется, когда
+  ///   пользователь выберет в пикере Iperon.
+  ///
+  /// На время системных запросов стоит [CallSnapshot.screenSharePending]. Ошибки
+  /// не бросает: отказ разрешения — [CallScreenShareResult.permissionDenied],
+  /// сбой публикации — [CallScreenShareResult.failed].
+  Future<CallScreenShareResult> startScreenShare({Future<String?> Function()? pickSource}) async {
+    // Повторный запуск (второй тап, пока открыт системный интерфейс) не нужен.
+    if (_snapshot.localScreenShare) return CallScreenShareResult.started;
+    if (_snapshot.screenSharePending) return CallScreenShareResult.pending;
+    final room = _room;
+    if (room == null ||
+        !screenShareAllowed(
+          supported: AppPlatform.hasScreenShare,
+          enabled: screenShareEnabled,
+          hasRoom: _roomConnected,
+          reconnecting: _snapshot.reconnecting,
+        )) {
+      return CallScreenShareResult.unavailable;
+    }
+
+    final callId = _snapshot.callId;
+    // Снимает ожидание, только пока звонок тот же: в завершённом оно уже снято разбором.
+    void endPending() {
+      if (_isOurRoom(callId, room) && _snapshot.screenSharePending) _emit(_snapshot.copyWith(screenSharePending: false));
+    }
+
+    _emit(_snapshot.copyWith(screenSharePending: true));
+    try {
+      if (Platform.isIOS) {
+        await room.localParticipant?.setScreenShareEnabled(true, screenShareCaptureOptions: screenShareOptions(ios: true, desktop: false));
+        // Если трансляция уже шла — дорожка опубликована сразу; иначе ждём событие комнаты.
+        return _snapshot.localScreenShare ? CallScreenShareResult.started : CallScreenShareResult.pending;
+      }
+
+      // macOS / Android: разрешение на запись экрана (системный запрос). Без него
+      // захват невозможен — на macOS нечего будет показать и в выборе источника.
+      final permitted = await requestScreenCapturePermission();
+      if (!_isOurRoom(callId, room)) return CallScreenShareResult.unavailable;
+      if (!permitted) {
+        endPending();
+        return CallScreenShareResult.permissionDenied;
+      }
+
+      String? sourceId;
+      if (AppPlatform.isDesktop && pickSource != null) {
+        sourceId = await pickSource();
+        if (!_isOurRoom(callId, room)) return CallScreenShareResult.unavailable;
+        if (sourceId == null) {
+          endPending();
+          return CallScreenShareResult.cancelled;
+        }
+      }
+
+      final publication = await room.localParticipant?.setScreenShareEnabled(
+        true,
+        screenShareCaptureOptions: screenShareOptions(ios: false, desktop: AppPlatform.isDesktop, sourceId: sourceId),
+      );
+      if (!_isOurRoom(callId, room)) return CallScreenShareResult.unavailable;
+      endPending();
+      // Состояние — по факту публикации: событие комнаты обычно уже пришло.
+      _syncLocalScreenShare();
+      return publication?.track != null ? CallScreenShareResult.started : CallScreenShareResult.failed;
+    } catch (error, stackTrace) {
+      logger.handle(error, stackTrace);
+      endPending();
+      return CallScreenShareResult.failed;
+    }
+  }
+
+  /// Прекращает демонстрацию экрана — вместе с ожиданием запуска ([CallSnapshot.
+  /// screenSharePending]). Если показывать нечего, только снимает ожидание.
+  Future<CallScreenShareResult> stopScreenShare() async {
+    // Ожидание — сразу: снятие публикации может ждать сигналинга.
+    if (_snapshot.screenSharePending) _emit(_snapshot.copyWith(screenSharePending: false));
+    final room = _room;
+    if (room == null || localScreenTrack == null) return CallScreenShareResult.stopped;
+
+    // «Показываем» снимаем сразу, не дожидаясь SFU: SDK первым действием убирает
+    // публикацию и останавливает захват, дальше ждёт только переговоры с
+    // сервером (при плохой сети — долго). [_screenShareStopping] не даёт событиям
+    // комнаты вернуть «показываем» из ещё не убранной публикации.
+    _screenShareStopping = true;
+    _syncLocalScreenShare();
+    try {
+      await room.localParticipant?.setScreenShareEnabled(false);
+    } catch (error, stackTrace) {
+      logger.handle(error, stackTrace);
+    }
+    _screenShareStopping = false;
+    // По факту: снятие сорвалось и публикация осталась — возвращаем «показываем».
+    _syncLocalScreenShare();
+    return CallScreenShareResult.stopped;
+  }
+
+  /// Можно ли начать демонстрацию экрана: платформа умеет ([supported], см.
+  /// [AppPlatform.hasScreenShare]), серверный флаг включён ([enabled],
+  /// `calls.screenShareEnabled`), комната LiveKit подключена ([hasRoom]) и
+  /// звонок не в переподключении ([reconnecting]). Чистая — покрыта тестом.
+  @visibleForTesting
+  static bool screenShareAllowed({required bool supported, required bool enabled, required bool hasRoom, required bool reconnecting}) =>
+      supported && enabled && hasRoom && !reconnecting;
+
+  // Ошибка запроса разрешения (натив недоступен) равна отказу: без разрешения
+  // захват всё равно не начнётся.
+  Future<bool> _requestScreenCapturePermission() async {
+    try {
+      return await Helper.requestCapturePermission();
+    } catch (error, stackTrace) {
+      logger.handle(error, stackTrace);
+      return false;
+    }
   }
 
   /// Переиздаёт предпочтение динамика, если у пользователя выбрана громкая связь.
@@ -3252,7 +3415,7 @@ class Calls {
   // трансляции), в том числе когда пользователь прекратил показывать
   // системным интерфейсом. Публикация снимает и ожидание запуска.
   void _syncLocalScreenShare() {
-    final sharing = localScreenTrack != null;
+    final sharing = !_screenShareStopping && localScreenTrack != null;
     if (sharing == _snapshot.localScreenShare) return;
 
     logger.info('call: screen share local=$sharing');
@@ -3265,6 +3428,28 @@ class Calls {
         mediaEpoch: _snapshot.mediaEpoch + 1,
       ),
     );
+  }
+
+  // Держит таймер ожидания запуска ([CallSnapshot.screenSharePending]): по
+  // истечении — как «Отменить» ([stopScreenShare]). Зовётся с каждым снимком.
+  void _syncScreenSharePending() {
+    final pending = _snapshot.screenSharePending && !_tearingDown;
+    if (pending == (_screenSharePendingTimer != null)) return;
+    if (pending) {
+      _screenSharePendingTimer = Timer(_screenSharePendingTimeout, () {
+        _screenSharePendingTimer = null;
+        if (!_snapshot.screenSharePending) return;
+        logger.info('call: screen share pending timeout');
+        unawaited(stopScreenShare());
+      });
+    } else {
+      _cancelScreenSharePending();
+    }
+  }
+
+  void _cancelScreenSharePending() {
+    _screenSharePendingTimer?.cancel();
+    _screenSharePendingTimer = null;
   }
 
   // Забирает уже опубликованные видеодорожки присутствующих участников (когда мы
@@ -3593,6 +3778,7 @@ class Calls {
       _cancelRingTimeout();
       _cancelIncomingTimeout();
       _cancelConnectTimeout();
+      _cancelScreenSharePending();
       _stopHoldMonitor();
       _stopHoldTone();
       _resetGroup();
@@ -3625,6 +3811,16 @@ class Calls {
       _screenOrder.clear();
       _screenSeq = 0;
       _stageScreenIdentity = '';
+      _screenShareStopping = false;
+      // Демонстрация экрана прекращается вместе со звонком. Захват останавливаем
+      // здесь же, не дожидаясь dispose комнаты (он может зависнуть — см. ниже):
+      // индикатор записи экрана не должен пережить звонок. Повторный stop при
+      // dispose SDK идемпотентен.
+      try {
+        await localScreenTrack?.stop();
+      } catch (error, stackTrace) {
+        logger.handle(error, stackTrace);
+      }
       // iOS PiP: отцепляем нативный рендерер от удалённой дорожки и закрываем
       // мини-окно ДО `room.disconnect()` — рендерер не должен пережить peer
       // connection, на треке которого висит (см. [CallPipIos]).
