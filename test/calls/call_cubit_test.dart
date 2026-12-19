@@ -78,6 +78,9 @@ void main() {
       encryption: CallEncryption.encrypted,
       sas: const ['a', 'b'],
       mediaEpoch: 4,
+      localScreenShare: true,
+      screenSharePending: true,
+      screenShareUserID: peer,
     );
     final cubit = CallCubit();
     addTearDown(cubit.close);
@@ -101,6 +104,10 @@ void main() {
     expect(cubit.state.encryption, CallEncryption.encrypted);
     expect(cubit.state.sas, ['a', 'b']);
     expect(cubit.state.mediaEpoch, 4);
+    expect(cubit.state.localScreenShare, isTrue);
+    expect(cubit.state.screenSharePending, isTrue);
+    expect(cubit.state.screenShareUserID, peer);
+    expect(cubit.state.screenShare, isTrue);
     expect(api.sentMessages.single.type, MessageType.PROFILE);
     expect(calls.nowPlayingTitles, ['Peer contact']);
   });
@@ -116,7 +123,7 @@ void main() {
         callId: 'call-2',
         remoteUserID: peer,
         participants: [
-          CallParticipant(userID: peer, micMuted: true, speaking: true),
+          CallParticipant(userID: peer, micMuted: true, speaking: true, screenSharing: true),
           CallParticipant(userID: other, joined: false),
         ],
         focusUserID: peer,
@@ -130,7 +137,10 @@ void main() {
     expect(cubit.state.participants[0].name, 'Peer contact');
     expect(cubit.state.participants[0].micMuted, isTrue);
     expect(cubit.state.participants[0].speaking, isTrue);
+    expect(cubit.state.participants[0].screenSharing, isTrue);
     expect(cubit.state.participants[1].joined, isFalse);
+    expect(cubit.state.participants[1].screenSharing, isFalse);
+    expect(cubit.state.screenShare, isFalse);
     expect(cubit.state.focusUserID, peer);
     expect(cubit.state.inviteNoticeOutcome, 'busy');
     expect(cubit.state.inviteNoticeSeq, 3);

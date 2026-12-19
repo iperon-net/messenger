@@ -19,6 +19,10 @@ class CallParticipantView with CallParticipantViewMappable {
   final bool videoOff;
   final bool speaking;
 
+  /// Показывает экран — метка на плитке (сам экран идёт на сцену, см.
+  /// [CallState.screenShareUserID]).
+  final bool screenSharing;
+
   const CallParticipantView({
     required this.userID,
     this.name = '',
@@ -27,6 +31,7 @@ class CallParticipantView with CallParticipantViewMappable {
     this.micMuted = false,
     this.videoOff = true,
     this.speaking = false,
+    this.screenSharing = false,
   });
 }
 
@@ -117,6 +122,19 @@ class CallState with CallStateMappable {
   /// Групповой звонок: на ком фокус мини-окна (PiP) — см. [CallSnapshot.focusUserID].
   final List<int> focusUserID;
 
+  /// Мы показываем экран (см. [CallSnapshot.localScreenShare]).
+  final bool localScreenShare;
+
+  /// Запущен запуск демонстрации — ждём согласия или системный пикер (см.
+  /// [CallSnapshot.screenSharePending]).
+  final bool screenSharePending;
+
+  /// Чей экран на сцене; пусто — демонстрации нет (см.
+  /// [CallSnapshot.screenShareUserID]).
+  final List<int> screenShareUserID;
+
+  bool get screenShare => screenShareUserID.isNotEmpty;
+
   /// «Надя отклонила звонок»: имя, исход (`declined` / `busy` / `noAnswer`) и
   /// счётчик — новое значение [inviteNoticeSeq] = показать плашку.
   final String inviteNoticeName;
@@ -155,5 +173,8 @@ class CallState with CallStateMappable {
     this.inviteNoticeName = '',
     this.inviteNoticeOutcome = '',
     this.inviteNoticeSeq = 0,
+    this.localScreenShare = false,
+    this.screenSharePending = false,
+    this.screenShareUserID = const [],
   });
 }

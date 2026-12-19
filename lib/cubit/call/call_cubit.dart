@@ -45,6 +45,9 @@ class CallCubit extends Cubit<CallState> {
   VideoTrack? get localVideoTrack => _calls.localVideoTrack;
   VideoTrack? get remoteVideoTrack => _calls.remoteVideoTrack;
 
+  /// Демонстрация экрана на сцене (чей — [CallState.screenShareUserID]).
+  VideoTrack? get remoteScreenTrack => _calls.remoteScreenTrack;
+
   /// Видео участника группового звонка (плитка сетки).
   VideoTrack? remoteVideoTrackOf(List<int> userID) => _calls.remoteVideoTrackOf(userID);
 
@@ -104,6 +107,9 @@ class CallCubit extends Cubit<CallState> {
     inviteNoticeName: s.inviteNotice == null ? '' : _names[utils.bytesToHex(Uint8List.fromList(s.inviteNotice!.userID))] ?? '',
     inviteNoticeOutcome: s.inviteNotice?.outcome.name ?? '',
     inviteNoticeSeq: s.inviteNotice?.seq ?? 0,
+    localScreenShare: s.localScreenShare,
+    screenSharePending: s.screenSharePending,
+    screenShareUserID: s.screenShareUserID,
   );
 
   List<CallParticipantView> _participants(List<CallParticipant> participants) {
@@ -120,6 +126,7 @@ class CallCubit extends Cubit<CallState> {
           micMuted: participant.micMuted,
           videoOff: participant.videoOff,
           speaking: participant.speaking,
+          screenSharing: participant.screenSharing,
         ),
       );
     }

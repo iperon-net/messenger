@@ -302,6 +302,53 @@ void main() {
     expect(calls.screenShareEnabled, isTrue);
   });
 
+  test('сцена демонстрации: текущий держит, пока показывает, затем — начавший позже', () {
+    const order = {'a': 1, 'b': 3, 'c': 2};
+
+    // Сцену никто не держит — показывает начавший последним.
+    expect(Calls.stageSharer(current: null, order: order), 'b');
+    // Держащий сцену продолжает показывать и остаётся, хотя кто-то начал позже.
+    expect(Calls.stageSharer(current: 'a', order: order), 'a');
+    // Перестал показывать — сцена уходит к самому свежему из оставшихся.
+    expect(Calls.stageSharer(current: 'gone', order: {'a': 1, 'c': 2}), 'c');
+    // Показывать больше некому.
+    expect(Calls.stageSharer(current: 'a', order: const {}), isNull);
+  });
+
+  test('порядок демонстраций: новый показывающий получает следующий номер, переставший забывается', () {
+    final first = Calls.shareOrder(const {}, {'a', 'b'}, 0);
+    expect(first.order, {'a': 1, 'b': 2});
+    expect(first.nextSeq, 2);
+
+    // «a» продолжает показывать — номер прежний; «c» начал позже, «b» закончил.
+    final second = Calls.shareOrder(first.order, {'a', 'c'}, first.nextSeq);
+    expect(second.order['a'], first.order['a']);
+    expect(second.order['c'], 3);
+    expect(second.order, isNot(contains('b')));
+    expect(second.nextSeq, 3);
+
+    // Прекратил и начал заново — новая демонстрация считается заново.
+    final paused = Calls.shareOrder(second.order, {'a'}, second.nextSeq);
+    final restart = Calls.shareOrder(paused.order, {'a', 'c'}, paused.nextSeq);
+    expect(restart.order['c'], greaterThan(restart.order['a']!));
+  });
+
+  test('параметры демонстрации: на iOS — только через расширение, телефон 720p, десктоп 1080p', () {
+    final ios = Calls.screenShareOptions(ios: true, desktop: false);
+    expect(ios.useiOSBroadcastExtension, isTrue);
+    expect(ios.maxFrameRate, 15);
+    expect(ios.params.dimensions.width, 1280);
+
+    final android = Calls.screenShareOptions(ios: false, desktop: false);
+    expect(android.useiOSBroadcastExtension, isFalse);
+    expect(android.params, ios.params);
+
+    final mac = Calls.screenShareOptions(ios: false, desktop: true, sourceId: 'screen:1');
+    expect(mac.useiOSBroadcastExtension, isFalse);
+    expect(mac.deviceId, 'screen:1');
+    expect(mac.params.dimensions.width, 1920);
+  });
+
   test('toggleMic без комнаты меняет только локальный снимок', () async {
     await calls.toggleMic();
     expect(calls.snapshot.micMuted, isTrue);

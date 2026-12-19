@@ -69,6 +69,13 @@ class CallParticipantViewMapper extends ClassMapperBase<CallParticipantView> {
     opt: true,
     def: false,
   );
+  static bool _$screenSharing(CallParticipantView v) => v.screenSharing;
+  static const Field<CallParticipantView, bool> _f$screenSharing = Field(
+    'screenSharing',
+    _$screenSharing,
+    opt: true,
+    def: false,
+  );
 
   @override
   final MappableFields<CallParticipantView> fields = const {
@@ -79,6 +86,7 @@ class CallParticipantViewMapper extends ClassMapperBase<CallParticipantView> {
     #micMuted: _f$micMuted,
     #videoOff: _f$videoOff,
     #speaking: _f$speaking,
+    #screenSharing: _f$screenSharing,
   };
 
   static CallParticipantView _instantiate(DecodingData data) {
@@ -90,6 +98,7 @@ class CallParticipantViewMapper extends ClassMapperBase<CallParticipantView> {
       micMuted: data.dec(_f$micMuted),
       videoOff: data.dec(_f$videoOff),
       speaking: data.dec(_f$speaking),
+      screenSharing: data.dec(_f$screenSharing),
     );
   }
 
@@ -172,6 +181,7 @@ abstract class CallParticipantViewCopyWith<
     bool? micMuted,
     bool? videoOff,
     bool? speaking,
+    bool? screenSharing,
   });
   CallParticipantViewCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
@@ -202,6 +212,7 @@ class _CallParticipantViewCopyWithImpl<$R, $Out>
     bool? micMuted,
     bool? videoOff,
     bool? speaking,
+    bool? screenSharing,
   }) => $apply(
     FieldCopyWithData({
       if (userID != null) #userID: userID,
@@ -211,6 +222,7 @@ class _CallParticipantViewCopyWithImpl<$R, $Out>
       if (micMuted != null) #micMuted: micMuted,
       if (videoOff != null) #videoOff: videoOff,
       if (speaking != null) #speaking: speaking,
+      if (screenSharing != null) #screenSharing: screenSharing,
     }),
   );
   @override
@@ -222,6 +234,7 @@ class _CallParticipantViewCopyWithImpl<$R, $Out>
     micMuted: data.get(#micMuted, or: $value.micMuted),
     videoOff: data.get(#videoOff, or: $value.videoOff),
     speaking: data.get(#speaking, or: $value.speaking),
+    screenSharing: data.get(#screenSharing, or: $value.screenSharing),
   );
 
   @override
@@ -457,6 +470,27 @@ class CallStateMapper extends ClassMapperBase<CallState> {
     opt: true,
     def: 0,
   );
+  static bool _$localScreenShare(CallState v) => v.localScreenShare;
+  static const Field<CallState, bool> _f$localScreenShare = Field(
+    'localScreenShare',
+    _$localScreenShare,
+    opt: true,
+    def: false,
+  );
+  static bool _$screenSharePending(CallState v) => v.screenSharePending;
+  static const Field<CallState, bool> _f$screenSharePending = Field(
+    'screenSharePending',
+    _$screenSharePending,
+    opt: true,
+    def: false,
+  );
+  static List<int> _$screenShareUserID(CallState v) => v.screenShareUserID;
+  static const Field<CallState, List<int>> _f$screenShareUserID = Field(
+    'screenShareUserID',
+    _$screenShareUserID,
+    opt: true,
+    def: const [],
+  );
 
   @override
   final MappableFields<CallState> fields = const {
@@ -491,6 +525,9 @@ class CallStateMapper extends ClassMapperBase<CallState> {
     #inviteNoticeName: _f$inviteNoticeName,
     #inviteNoticeOutcome: _f$inviteNoticeOutcome,
     #inviteNoticeSeq: _f$inviteNoticeSeq,
+    #localScreenShare: _f$localScreenShare,
+    #screenSharePending: _f$screenSharePending,
+    #screenShareUserID: _f$screenShareUserID,
   };
 
   static CallState _instantiate(DecodingData data) {
@@ -526,6 +563,9 @@ class CallStateMapper extends ClassMapperBase<CallState> {
       inviteNoticeName: data.dec(_f$inviteNoticeName),
       inviteNoticeOutcome: data.dec(_f$inviteNoticeOutcome),
       inviteNoticeSeq: data.dec(_f$inviteNoticeSeq),
+      localScreenShare: data.dec(_f$localScreenShare),
+      screenSharePending: data.dec(_f$screenSharePending),
+      screenShareUserID: data.dec(_f$screenShareUserID),
     );
   }
 
@@ -598,6 +638,7 @@ abstract class CallStateCopyWith<$R, $In extends CallState, $Out>
   >
   get participants;
   ListCopyWith<$R, int, ObjectCopyWith<$R, int, int>> get focusUserID;
+  ListCopyWith<$R, int, ObjectCopyWith<$R, int, int>> get screenShareUserID;
   $R call({
     Status? status,
     CallStatus? callStatus,
@@ -630,6 +671,9 @@ abstract class CallStateCopyWith<$R, $In extends CallState, $Out>
     String? inviteNoticeName,
     String? inviteNoticeOutcome,
     int? inviteNoticeSeq,
+    bool? localScreenShare,
+    bool? screenSharePending,
+    List<int>? screenShareUserID,
   });
   CallStateCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
@@ -682,6 +726,13 @@ class _CallStateCopyWithImpl<$R, $Out>
         (v) => call(focusUserID: v),
       );
   @override
+  ListCopyWith<$R, int, ObjectCopyWith<$R, int, int>> get screenShareUserID =>
+      ListCopyWith(
+        $value.screenShareUserID,
+        (v, t) => ObjectCopyWith(v, $identity, t),
+        (v) => call(screenShareUserID: v),
+      );
+  @override
   $R call({
     Status? status,
     CallStatus? callStatus,
@@ -714,6 +765,9 @@ class _CallStateCopyWithImpl<$R, $Out>
     String? inviteNoticeName,
     String? inviteNoticeOutcome,
     int? inviteNoticeSeq,
+    bool? localScreenShare,
+    bool? screenSharePending,
+    List<int>? screenShareUserID,
   }) => $apply(
     FieldCopyWithData({
       if (status != null) #status: status,
@@ -748,6 +802,9 @@ class _CallStateCopyWithImpl<$R, $Out>
       if (inviteNoticeOutcome != null)
         #inviteNoticeOutcome: inviteNoticeOutcome,
       if (inviteNoticeSeq != null) #inviteNoticeSeq: inviteNoticeSeq,
+      if (localScreenShare != null) #localScreenShare: localScreenShare,
+      if (screenSharePending != null) #screenSharePending: screenSharePending,
+      if (screenShareUserID != null) #screenShareUserID: screenShareUserID,
     }),
   );
   @override
@@ -789,6 +846,15 @@ class _CallStateCopyWithImpl<$R, $Out>
       or: $value.inviteNoticeOutcome,
     ),
     inviteNoticeSeq: data.get(#inviteNoticeSeq, or: $value.inviteNoticeSeq),
+    localScreenShare: data.get(#localScreenShare, or: $value.localScreenShare),
+    screenSharePending: data.get(
+      #screenSharePending,
+      or: $value.screenSharePending,
+    ),
+    screenShareUserID: data.get(
+      #screenShareUserID,
+      or: $value.screenShareUserID,
+    ),
   );
 
   @override

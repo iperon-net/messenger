@@ -119,7 +119,19 @@ class CallParticipant {
   final bool videoOff;
   final bool speaking;
 
-  const CallParticipant({required this.userID, this.joined = true, this.micMuted = false, this.videoOff = true, this.speaking = false});
+  /// Показывает экран (дорожка демонстрации опубликована и не muted) — метка на
+  /// плитке группового звонка. Сама демонстрация идёт на сцену, см.
+  /// [CallSnapshot.screenShareUserID].
+  final bool screenSharing;
+
+  const CallParticipant({
+    required this.userID,
+    this.joined = true,
+    this.micMuted = false,
+    this.videoOff = true,
+    this.speaking = false,
+    this.screenSharing = false,
+  });
 
   @override
   bool operator ==(Object other) =>
@@ -128,10 +140,11 @@ class CallParticipant {
       other.joined == joined &&
       other.micMuted == micMuted &&
       other.videoOff == videoOff &&
-      other.speaking == speaking;
+      other.speaking == speaking &&
+      other.screenSharing == screenSharing;
 
   @override
-  int get hashCode => Object.hash(Object.hashAll(userID), joined, micMuted, videoOff, speaking);
+  int get hashCode => Object.hash(Object.hashAll(userID), joined, micMuted, videoOff, speaking, screenSharing);
 }
 
 /// Чем закончилось приглашение в групповой звонок (видят все участники).
@@ -242,6 +255,19 @@ class CallSnapshot {
   /// Последнее несостоявшееся приглашение (групповой звонок).
   final CallInviteNotice? inviteNotice;
 
+  /// Мы показываем экран: дорожка демонстрации опубликована (см.
+  /// [Calls._syncLocalScreenShare]). `false`, пока публикации нет.
+  final bool localScreenShare;
+
+  /// Запущен запуск демонстрации: ждём согласия пользователя или системный
+  /// пикер, дорожки ещё нет. Снимается публикацией, ошибкой или таймаутом.
+  final bool screenSharePending;
+
+  /// Чей экран на сцене (12 байт ObjectID): в звонке 1-на-1 — собеседник, в
+  /// группе — показавший последним. Пусто — демонстрации нет. Появление
+  /// переводит звонок в видео ([video]), как включение камеры собеседником.
+  final List<int> screenShareUserID;
+
   const CallSnapshot({
     this.status = CallStatus.idle,
     this.callId = '',
@@ -266,6 +292,9 @@ class CallSnapshot {
     this.participants = const [],
     this.focusUserID = const [],
     this.inviteNotice,
+    this.localScreenShare = false,
+    this.screenSharePending = false,
+    this.screenShareUserID = const [],
   });
 
   CallSnapshot copyWith({
@@ -292,6 +321,9 @@ class CallSnapshot {
     List<CallParticipant>? participants,
     List<int>? focusUserID,
     CallInviteNotice? inviteNotice,
+    bool? localScreenShare,
+    bool? screenSharePending,
+    List<int>? screenShareUserID,
   }) {
     return CallSnapshot(
       status: status ?? this.status,
@@ -317,6 +349,9 @@ class CallSnapshot {
       participants: participants ?? this.participants,
       focusUserID: focusUserID ?? this.focusUserID,
       inviteNotice: inviteNotice ?? this.inviteNotice,
+      localScreenShare: localScreenShare ?? this.localScreenShare,
+      screenSharePending: screenSharePending ?? this.screenSharePending,
+      screenShareUserID: screenShareUserID ?? this.screenShareUserID,
     );
   }
 }
@@ -550,6 +585,16 @@ class Calls {
   // перечитывает по бампу CallSnapshot.mediaEpoch.
   VideoTrack? _localVideoTrack;
   VideoTrack? _remoteVideoTrack;
+
+  // Демонстрация экрана (план 27). Дорожка на сцене — экран того, кого называет
+  // [CallSnapshot.screenShareUserID]; своя не рендерится (на iOS трансляция
+  // захватывает и само приложение). [_screenOrder] помнит, кто позже начал
+  // показывать (identity → номер): сцена остаётся за ним, пока он не прекратит,
+  // затем переходит к следующему по свежести. Чистятся в [_teardown].
+  VideoTrack? _remoteScreenTrack;
+  final _screenOrder = <String, int>{};
+  int _screenSeq = 0;
+  String _stageScreenIdentity = '';
 
   // Позиция фронтальной/тыловой камеры для switchCamera.
   CameraPosition _cameraPosition = CameraPosition.front;
@@ -855,6 +900,15 @@ class Calls {
   /// не подписан.
   VideoTrack? get remoteVideoTrack => _remoteVideoTrack;
 
+  /// Дорожка демонстрации на сцене ([CallSnapshot.screenShareUserID]) — для
+  /// рендера. `null`, пока демонстрации нет или подписка не состоялась.
+  VideoTrack? get remoteScreenTrack => _remoteScreenTrack;
+
+  /// Наша дорожка демонстрации. Не рендерим: на iOS трансляция захватывает и
+  /// само приложение («зеркальный коридор»). `null`, пока мы не показываем.
+  VideoTrack? get localScreenTrack =>
+      _room?.localParticipant?.getTrackPublicationBySource(TrackSource.screenShareVideo)?.track as VideoTrack?;
+
   Calls() {
     _signalSubs.addAll([
       api.on(MessageType.CALL_RING).listen((p) => _handleSignal(MessageType.CALL_RING, p)),
@@ -880,7 +934,8 @@ class Calls {
   }
 
   /// iOS: держит нативный PiP (мини-окно при сворачивании) в актуальном состоянии
-  /// — разрешён на идущем видеозвонке, видео из текущей удалённой дорожки. Зовётся
+  /// — разрешён на идущем видеозвонке, видео из текущей удалённой дорожки (пока
+  /// идёт демонстрация — она, иначе камера собеседника). Зовётся
   /// на каждый снимок (дешёвый дедуп внутри [CallPipIos]). На разборе звонка PiP
   /// снимается явно и с await ДО `room.disconnect()` (см. [_teardown]); пока идёт
   /// разбор, не даём событиям комнаты включить его обратно.
@@ -888,7 +943,12 @@ class Calls {
     if (!Platform.isIOS) return;
     final status = _snapshot.status;
     final enabled = !_tearingDown && _snapshot.video && (status == CallStatus.active || status == CallStatus.connecting);
-    CallPipIos.sync(enabled: enabled, track: enabled ? _remoteVideoTrack : null, videoOff: _snapshot.remoteVideoOff);
+    final screen = _remoteScreenTrack;
+    CallPipIos.sync(
+      enabled: enabled,
+      track: enabled ? (screen ?? _remoteVideoTrack) : null,
+      videoOff: screen == null ? _snapshot.remoteVideoOff : false,
+    );
   }
 
   /// Датчик приближения (экран гаснет у уха) — пока идёт звонок без
@@ -1913,6 +1973,8 @@ class Calls {
           defaultAudioCaptureOptions: AudioCaptureOptions(deviceId: devices?.microphone, stopAudioCaptureOnMute: false),
           defaultCameraCaptureOptions: CameraCaptureOptions(deviceId: devices?.camera),
           defaultAudioOutputOptions: AudioOutputOptions(deviceId: devices?.speaker),
+          // Демонстрация экрана (план 27): параметры по платформе.
+          defaultScreenShareCaptureOptions: screenShareOptions(ios: Platform.isIOS, desktop: AppPlatform.isDesktop),
           // Не кодировать слои simulcast, которые сейчас никто не смотрит
           // (групповой звонок: плитки маленькие). adaptiveStream пока не включаем:
           // он ставит на паузу видео без видимого Flutter-рендерера, а мини-окно
@@ -2314,6 +2376,20 @@ class Calls {
     return defaults.copyWith(params: VideoParametersPresets.h540_169, cameraPosition: _cameraPosition);
   }
 
+  /// Параметры демонстрации экрана (план 27): телефон — 720p / 15 кадров в
+  /// секунду (камера и так нагружает кодировщик), десктоп — 1080p / 15. На iOS
+  /// захват идёт только через Broadcast Upload Extension
+  /// (`useiOSBroadcastExtension`): без флага плагин снял бы экран самого
+  /// приложения. [sourceId] — выбранные экран или окно на десктопе.
+  @visibleForTesting
+  static ScreenShareCaptureOptions screenShareOptions({required bool ios, required bool desktop, String? sourceId}) =>
+      ScreenShareCaptureOptions(
+        useiOSBroadcastExtension: ios,
+        sourceId: sourceId,
+        maxFrameRate: 15,
+        params: desktop ? VideoParametersPresets.screenShareH1080FPS15 : VideoParametersPresets.screenShareH720FPS15,
+      );
+
   // ---------------------------------------------------------------------------
   // E2EE звонка
   // ---------------------------------------------------------------------------
@@ -2466,13 +2542,23 @@ class Calls {
       if (userID.isEmpty) continue;
       seen.add(participant.identity);
       var videoOff = true;
+      var screenSharing = false;
       for (final publication in participant.videoTrackPublications) {
         if (publication.source == TrackSource.camera) {
           videoOff = publication.muted;
-          break;
+        } else if (publication.source == TrackSource.screenShareVideo && !publication.muted) {
+          screenSharing = true;
         }
       }
-      list.add(CallParticipant(userID: userID, micMuted: participant.isMuted, videoOff: videoOff, speaking: participant.isSpeaking));
+      list.add(
+        CallParticipant(
+          userID: userID,
+          micMuted: participant.isMuted,
+          videoOff: videoOff,
+          screenSharing: screenSharing,
+          speaking: participant.isSpeaking,
+        ),
+      );
     }
     for (final MapEntry(key: hex, value: userID) in [..._invited.entries, ..._othersInvited.entries]) {
       if (seen.add(hex)) list.add(CallParticipant(userID: userID, joined: false));
@@ -2844,7 +2930,12 @@ class Calls {
       })
       ..on<TrackSubscribedEvent>((event) {
         final track = event.track;
-        if (track is VideoTrack) {
+        // Демонстрация экрана (наша или собеседника) — не камера: сцену
+        // пересчитает [_syncScreenShare] в конце обработчика.
+        final screenShare = event.publication.source == TrackSource.screenShareVideo;
+        if (track is VideoTrack && screenShare) {
+          _dbg('remote screen');
+        } else if (track is VideoTrack) {
           _remoteVideoTrack = track;
           _dbg('remote video');
           // Апгрейд аудио→видео со стороны собеседника: он включил камеру в
@@ -2874,6 +2965,7 @@ class Calls {
         _syncRemoteMic();
         _syncRemoteVideo();
         _syncParticipants();
+        _syncScreenShare();
         _markActive();
       })
       ..on<TrackUnsubscribedEvent>((event) {
@@ -2883,6 +2975,7 @@ class Calls {
         }
         _syncRemoteVideo();
         _syncParticipants();
+        _syncScreenShare();
       })
       // Собеседник выключил/включил микрофон или камеру (или опубликовал дорожку
       // уже замьюченной) — отражаем состояние удалённых дорожек в снимке для
@@ -2892,20 +2985,24 @@ class Calls {
         _syncRemoteMic();
         _syncRemoteVideo();
         _syncParticipants();
+        _syncScreenShare();
       })
       ..on<TrackUnmutedEvent>((event) {
         _syncRemoteMic();
         _syncRemoteVideo();
         _syncParticipants();
+        _syncScreenShare();
       })
       ..on<TrackPublishedEvent>((event) {
         _syncRemoteMic();
         _syncRemoteVideo();
         _syncParticipants();
+        _syncScreenShare();
       })
       ..on<TrackUnpublishedEvent>((event) {
         _syncRemoteVideo();
         _syncParticipants();
+        _syncScreenShare();
       })
       // Групповой звонок: подсветка говорящего (и фокус мини-окна).
       ..on<ActiveSpeakersChangedEvent>((event) => _syncParticipants())
@@ -2921,6 +3018,8 @@ class Calls {
       // Новая своя дорожка (включили камеру после смены ключа) — её шифратор
       // LiveKit создаёт с индексом 0; переводим на текущий.
       ..on<LocalTrackPublishedEvent>((event) {
+        // Наша демонстрация экрана появилась — факт публикации, не запуск.
+        _syncLocalScreenShare();
         if (_keyIndex == 0) return;
         final index = _keyIndex;
         unawaited(
@@ -2929,6 +3028,9 @@ class Calls {
           }),
         );
       })
+      // Сняли публикацию (в том числе SDK — когда пользователь прекратил
+      // трансляцию iOS системным интерфейсом).
+      ..on<LocalTrackUnpublishedEvent>((event) => _syncLocalScreenShare())
       ..on<ParticipantConnectionQualityUpdatedEvent>((event) {
         // Индикатор показывает качество собеседника — локального участника
         // игнорируем. Обновляем только для живого звонка.
@@ -2991,6 +3093,10 @@ class Calls {
         _dbg('reconnected');
         if (!_hasActiveCall) return;
         _emit(_snapshot.copyWith(reconnecting: false));
+        // Комната пересобрана после обрыва: демонстрации могли начаться или
+        // закончиться, пока нас не было.
+        _syncScreenShare();
+        _syncLocalScreenShare();
         // Пока нас не было, собеседник мог пропустить смену удержания.
         _resendHold();
       })
@@ -3059,15 +3165,119 @@ class Calls {
     _emit(_snapshot.copyWith(remoteVideoOff: off));
   }
 
+  // ---------------------------------------------------------------------------
+  // Демонстрация экрана (план 27)
+  // ---------------------------------------------------------------------------
+
+  /// Показывает ли участник экран: публикация демонстрации есть и не muted
+  /// (LiveKit мьютит дорожку, а не отписывает). Метаданные приходят всегда —
+  /// и до подписки.
+  static bool _sharesScreen(RemoteParticipant participant) {
+    for (final publication in participant.videoTrackPublications) {
+      if (publication.source == TrackSource.screenShareVideo && !publication.muted) return true;
+    }
+    return false;
+  }
+
+  /// Кто держит сцену, когда показывают несколько: [current], пока показывает;
+  /// иначе начавший показывать последним ([order] — когда участник начал,
+  /// больше значит позже). `null` — демонстраций нет. Чистая, покрыта тестом.
+  static String? stageSharer({required String? current, required Map<String, int> order}) {
+    if (current != null && order.containsKey(current)) return current;
+    String? latest;
+    for (final identity in order.keys) {
+      if (latest == null || order[identity]! > order[latest]!) latest = identity;
+    }
+    return latest;
+  }
+
+  /// Порядок «кто позже начал»: новые показывающие получают следующий номер
+  /// ([seq] — последний выданный), переставшие забываются (их новая
+  /// демонстрация считается заново). Чистая, покрыта тестом.
+  static ({Map<String, int> order, int nextSeq}) shareOrder(Map<String, int> previous, Set<String> sharing, int seq) {
+    final order = <String, int>{};
+    for (final identity in sharing) {
+      order[identity] = previous[identity] ?? ++seq;
+    }
+    return (order: order, nextSeq: seq);
+  }
+
+  // Пересчитывает сцену демонстрации по публикациям комнаты: кто показывает
+  // ([CallSnapshot.screenShareUserID]) и его дорожка ([remoteScreenTrack]).
+  // Зовётся из событий комнаты; ничего не издаёт, пока ничего не поменялось.
+  void _syncScreenShare() {
+    final room = _room;
+    if (room == null || !_hasActiveCall) return;
+
+    final remote = room.remoteParticipants.values.toList();
+    final sharing = {
+      for (final participant in remote)
+        if (_sharesScreen(participant)) participant.identity,
+    };
+    final updated = shareOrder(_screenOrder, sharing, _screenSeq);
+    _screenOrder
+      ..clear()
+      ..addAll(updated.order);
+    _screenSeq = updated.nextSeq;
+
+    final stage = stageSharer(current: _stageScreenIdentity, order: _screenOrder);
+    _stageScreenIdentity = stage ?? '';
+    final userID = stage == null ? const <int>[] : utils.hexToBytes(stage);
+
+    VideoTrack? track;
+    if (userID.isNotEmpty) {
+      final participant = remote.where((p) => p.identity == stage).firstOrNull;
+      for (final publication in participant?.videoTrackPublications ?? const <RemoteTrackPublication>[]) {
+        final candidate = publication.track;
+        if (publication.source == TrackSource.screenShareVideo && !publication.muted && candidate is VideoTrack) {
+          track = candidate as VideoTrack;
+          break;
+        }
+      }
+    }
+
+    final changed = !listEquals(userID, _snapshot.screenShareUserID) || !identical(track, _remoteScreenTrack);
+    _remoteScreenTrack = track;
+    if (!changed) return;
+
+    logger.info('call: remote screen share ${userID.isEmpty ? 'stopped' : 'from $stage'}');
+    // Демонстрация появилась — звонок теперь видео: на главном экране сцена и
+    // видео-контролы, как при включении камеры собеседником.
+    final appeared = userID.isNotEmpty && _snapshot.screenShareUserID.isEmpty;
+    _emit(_snapshot.copyWith(screenShareUserID: userID, video: appeared ? true : null, mediaEpoch: _snapshot.mediaEpoch + 1));
+  }
+
+  // Наша демонстрация: [CallSnapshot.localScreenShare] — по факту публикации
+  // дорожки. Её публикует и снимает SDK (на iOS — по событиям расширения
+  // трансляции), в том числе когда пользователь прекратил показывать
+  // системным интерфейсом. Публикация снимает и ожидание запуска.
+  void _syncLocalScreenShare() {
+    final sharing = localScreenTrack != null;
+    if (sharing == _snapshot.localScreenShare) return;
+
+    logger.info('call: screen share local=$sharing');
+    _emit(
+      _snapshot.copyWith(
+        localScreenShare: sharing,
+        screenSharePending: sharing ? false : null,
+        // Аудиозвонок стал видео: собеседник смотрит наш экран.
+        video: sharing ? true : null,
+        mediaEpoch: _snapshot.mediaEpoch + 1,
+      ),
+    );
+  }
+
   // Забирает уже опубликованные видеодорожки присутствующих участников (когда мы
   // подключились после них — события подписки уже прошли).
   void _adoptRemoteTracks() {
     final room = _room;
     if (room == null) return;
+    _syncScreenShare();
     for (final participant in room.remoteParticipants.values) {
       for (final publication in participant.videoTrackPublications) {
+        // Дорожка демонстрации ушла на сцену выше; здесь — только камера.
         final track = publication.track;
-        if (track is VideoTrack) {
+        if (track is VideoTrack && publication.source != TrackSource.screenShareVideo) {
           _remoteVideoTrack = track;
           // Собеседник вошёл в комнату с уже включённой камерой (или мы приняли
           // после апгрейда) — промоутим звонок в видео, см. TrackSubscribed.
@@ -3411,6 +3621,10 @@ class Calls {
 
       _localVideoTrack = null;
       _remoteVideoTrack = null;
+      _remoteScreenTrack = null;
+      _screenOrder.clear();
+      _screenSeq = 0;
+      _stageScreenIdentity = '';
       // iOS PiP: отцепляем нативный рендерер от удалённой дорожки и закрываем
       // мини-окно ДО `room.disconnect()` — рендерер не должен пережить peer
       // connection, на треке которого висит (см. [CallPipIos]).
