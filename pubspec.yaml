@@ -155,6 +155,7 @@ dependencies:
   # lib/crypto/ristretto.dart.
   sodium: ^4.1.2+1
   ffi: ^2.2.0
+  speech_to_text: ^7.5.0
 
 dev_dependencies:
   flutter_test:
