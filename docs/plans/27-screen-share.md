@@ -1,6 +1,6 @@
 # 27-screen-share — демонстрация экрана в звонке
 
-**Статус:** draft
+**Статус:** in progress (с 2026-12-19)
 
 ## Цель
 
@@ -15,6 +15,47 @@
   iPhone передаём весь экран устройства через Broadcast Upload Extension. Кнопка на телефоне — меню «Ещё»
   (…). Выключатель в админке — `calls.screenShareEnabled`, по умолчанию выключен: включается, когда нагрузка
   на SFU проверена; сервер выкладывается тегом раньше версии клиента.
+
+- **Остановка трансляции на iOS** (уточнение по ходу, 2026-12-19; заголовок ReplayKit из SDK iOS 27.3, доки
+  Apple). Снятие публикации (`setScreenShareEnabled(false)`) трансляцию расширения не останавливает — его
+  просят отдельно (`BroadcastManager().requestStop()`, Darwin-уведомление `iOS_BroadcastRequestStop`;
+  `BroadcastManager` не вынесен в публичный API `livekit_client` 2.14.0 — импортируется из `src/`). У
+  `RPBroadcastSampleHandler` единственный способ закончить трансляцию самому — `finishBroadcastWithError:`,
+  и он показывает пользователю ошибку; метода `finishBroadcastNoError` не существует (описка в шаге 10).
+  Тихо заканчивает `finishBroadcastWithError:nil` из ObjC — так делают `client-sdk-swift`
+  (`LKObjCHelpers.finishBroadcastWithoutError`) и Telegram. Поэтому на iOS просьба расширению уходит **до**
+  снятия публикации, с ожиданием окончания не дольше 0,5 с: сокет, закрытый приложением первым, расширение
+  считает сбоем и показывает ошибку. В SDK iOS 27 расширения трансляции объявлены устаревшими («No longer
+  supported», замена — ScreenCaptureKit; во `flutter_webrtc` 1.6.3 для iOS её нет) — расширение продолжает
+  работать. *Альтернатива отклонена:* собственный нативный канал вместо `BroadcastManager` — дублировал бы
+  механизм SDK и его состояние трансляции.
+
+- **Ревью Codex (2026-12-19, по незакоммиченным шагам 4–12).** Исправлено:
+  - флаг выключили во время показа или ожидания — «Прекратить» / «Отменить» остаются: флаг держит только
+    запуск;
+  - кнопки зовут явные `startScreenShare` / `stopScreenShare`, а не переключатель (`toggleScreenShare`
+    убран): пока меню открыто, показ мог закончиться системным интерфейсом, и «Прекратить» по переключателю
+    запускал бы новый;
+  - трансляция расширения, начатая вне запуска из звонка (пикер пережил таймаут, конец звонка или
+    выключение флага), гасится сразу — иначе индикатор записи висел бы до ручной остановки;
+    `BroadcastManager.shouldPublishTrack` не трогаем: подтверждение в системном пикере после отмены или
+    таймаута — осознанный запуск, экран показывает его с «Прекратить»;
+  - сбой натива (плагин недоступен) не маскируется пустым списком источников или отказом в разрешении —
+    бросает дальше, и запуск отвечает `failed` вместо совета перезапустить приложение;
+  - сервис Android не останавливается, пока запускается новый показ или уже идёт (снятие публикации могло
+    ждать сигналинга дольше);
+  - в расширении: кадр, который не удалось подготовить, не оставляет отправку висеть до конца трансляции;
+    таймер подключения к сокету гаснет с концом трансляции.
+  Отклонено:
+  - прерывать асинхронный запуск по отмене и таймауту — системные диалоги модальны, «Отменить» под ними не
+    нажать, а подтверждение после таймаута — выбор пользователя; смену звонка ловит `_isOurRoom`;
+  - возвращать `failed`, если публикация осталась после снятия, — SDK убирает публикацию из локального
+    состояния первым действием, состояние выводится из публикаций, захват к этому моменту остановлен (или
+    гасится вместе с сервисом на Android);
+  - гонка `dataToSend` / `byteIndex` в `SampleUploader` — новый кадр принимается только после отправки
+    предыдущего (атомарный `isReady`), так что одновременного доступа нет;
+  - обработка `.endEncountered` в `SocketConnection` — EOF уже обрабатывается чтением нулевой длины в
+    `.hasBytesAvailable`.
 
 - **Исходные факты** (код клиента, исходники `livekit_client 2.14.0` и `flutter_webrtc 1.6.3` из pub-cache,
   сервер `d9b94d5`; 2026-12-19):
@@ -127,31 +168,34 @@
 
 ## Шаги
 
-- [ ] 1. Сервер: флаг `calls.screenShareEnabled`. `protos/client_config_v1.proto` —
+- [x] 1. Сервер: флаг `calls.screenShareEnabled`. `protos/client_config_v1.proto` —
   `bool screenShareEnabled = 12`; `task gen` → `internal/api/v1`. `internal/settings/runtime.go` — ключ
   `RuntimeCallsScreenShareEnabled` (`RuntimeBool`, `Default: false`, `Client: true`), `Config.ScreenShareEnabled()`;
   `internal/api/client_config.go` — поле в `clientConfig()`. Таблица runtime-настроек админки строится по
   `settings.RuntimeKeys` — ключ появится сам. Тесты `client_config_test.go`, `runtime_config_test.go`.
   Прекоммиты сервера: `go build ./...`, `go vet ./...`, `go test ./...`, `golangci-lint run ./...`.
-- [ ] 2. Клиент: флаг. Копия прото в `protos/`, регенерация `lib/protobuf/protos/client_config_v1.pb*.dart`
+  *Сделано:* как описано. (commit e53e246)
+- [x] 2. Клиент: флаг. Копия прото в `protos/`, регенерация `lib/protobuf/protos/client_config_v1.pb*.dart`
   (`git diff --stat lib/protobuf` пропорционален); `Settings.screenShareEnabled` = `_flag('SCREEN_SHARE_ENABLED', …)`
   (для отладки — в `.env.development`); `Calls.screenShareEnabled`; `AppPlatform.hasScreenShare`
-  (`isMobile || isMacOS`). Тесты.
-- [ ] 3. Сервис: состояние демонстрации, без захвата. `CallSnapshot` / `CallState` (+ `build_runner`):
+  (`isMobile || isMacOS`). Тесты. *Сделано:* как описано. (commit 3ced671)
+- [x] 3. Сервис: состояние демонстрации, без захвата. `CallSnapshot` / `CallState` (+ `build_runner`):
   `localScreenShare`, `screenSharePending`, `screenShareUserID` (кто на сцене), `screenSharing` у
   `CallParticipantView`. `Calls`: геттеры `localScreenTrack`, `remoteScreenTrack`; `TrackSubscribedEvent` и
   `_adoptRemoteTracks` — только камера; `_syncScreenShare()` и `_syncLocalScreenShare()` (см. «Камера и
   демонстрация»); звонок промоутится в видео при появлении демонстрации; `_syncIosPip` отдаёт демонстрацию,
   пока она идёт; `RoomOptions.defaultScreenShareCaptureOptions` (параметры по платформе, на iOS —
   `useiOSBroadcastExtension: true`); сброс полей в `_teardown`. Тесты: маппинг кубита, выбор сцены (чистая
-  функция), камера не подменяется дорожкой демонстрации.
-- [ ] 4. macOS: запуск и остановка. `Calls.startScreenShare({String? sourceId})`, `stopScreenShare()`,
+  функция), камера не подменяется дорожкой демонстрации. *Сделано:* как описано. (commit c5c3588)
+- [x] 4. macOS: запуск и остановка. `Calls.startScreenShare({String? sourceId})`, `stopScreenShare()`,
   `toggleScreenShare()` → `CallScreenShareResult`. Гард: комната подключена, звонок не в переподключении,
   флаг включён, `AppPlatform.hasScreenShare`. `screenSharePending` на время согласия и пикера (не дольше 90 с);
   `localScreenShare` ставится только публикацией (шаг 3). Остановка и `_teardown` — `setScreenShareEnabled(false)`.
   Тесты: без комнаты и в переподключении — `unavailable`, снимок не меняется; `_teardown` сбрасывает поля;
   таймаут ожидания на фейковом времени.
-- [ ] 5. macOS: разрешение и выбор источника. `Helper.requestCapturePermission()`; отказ — `permissionDenied`
+  *Сделано:* как описано; при снятии флаг `_screenShareStopping` не даёт событиям комнаты вернуть
+  «показываем» из ещё не убранной публикации. (commit 4cc7770)
+- [x] 5. macOS: разрешение и выбор источника. `Helper.requestCapturePermission()`; отказ — `permissionDenied`
   и подсказка (Material-десктоп — `SnackBar`): «Разрешите запись экрана в Системных настройках →
   Конфиденциальность и защита → Запись экрана; после разрешения macOS попросит перезапустить Iperon», кнопка
   «Открыть настройки» (`url_launcher`,
@@ -160,7 +204,10 @@
   `thumbnail`, Material-стиль проекта (`material_ui`, тема `settingsDevice`); отмена — `cancelled`.
   *Альтернатива отклонена:* `ScreenSelectDialog` из SDK — жёстко светлый built-in Material, в тёмной теме
   чужой. i18n (+ `dart run slang`).
-- [ ] 6. Меню «Ещё» и пояснения. Мобильные: `call_more_menu.dart` — кнопка «…» в ряду управления (и в ряду
+  *Сделано:* как описано; пикер получает список источников колбэком из `Calls`; добавлен итог
+  `restartRequired` — разрешение выдано, но macOS применит его после перезапуска приложения; сбой натива не
+  маскируется под отказ в разрешении — запуск отвечает `failed`. (commit e4224ba)
+- [x] 6. Меню «Ещё» и пояснения. Мобильные: `call_more_menu.dart` — кнопка «…» в ряду управления (и в ряду
   группового звонка), меню по составу из «Меню "Ещё" на телефоне» (см. «Принятые решения»): iOS —
   `CupertinoMenuAnchor`, Android — `showActionsMaterial`; прямая кнопка «Позвать ещё» на мобильных уходит.
   Десктоп: в ряду 1:1 и группового звонка — прямая кнопка «Поделиться экраном», «Позвать ещё» как сейчас.
@@ -171,24 +218,30 @@
   `peerSharingScreen` («{name} демонстрирует экран»), `sharingPermissionTitle`, `sharingPermissionHint`,
   `sharingFailed`, `sharingPickTitle`, `sharingPickScreens`, `sharingPickWindows`, `sharingPickShare`
   (+ `dart run slang`). Тесты: widget-тесты состава меню по платформе и флагам, трёх состояний пункта,
-  подсветки «…», пояснения.
-- [ ] 7. Сцена. 1:1: пока `screenShareUserID` не пуст, главный экран занимает `remoteScreenTrack`
+  подсветки «…», пояснения. *Сделано:* как описано. (commit 70a61e4)
+- [x] 7. Сцена. 1:1: пока `screenShareUserID` не пуст, главный экран занимает `remoteScreenTrack`
   (`VideoViewFit.contain`, тёмный фон; на десктопе — `_stage`), камера собеседника — плитка у левого края,
   подпись «{name} демонстрирует экран». Групповой звонок: сцена над лентой плиток (высота 112) с той же
   подписью, метка демонстрации на плитке. Остановка возвращает прежнюю раскладку. Тесты: widget-тесты
-  раскладок и подписей.
-- [ ] 8. Android: сервис. `AndroidManifest.xml`: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PROJECTION`,
+  раскладок и подписей. *Сделано:* как описано; раскладка и отступы с учётом строки-пояснения в шапке —
+  чистые функции в `call_stage.dart` (плитка на десктопе — по верху сцены, на телефоне — как мини-окно
+  своей камеры). (commit d52f920)
+- [x] 8. Android: сервис. `AndroidManifest.xml`: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PROJECTION`,
   `<service android:name=".ScreenShareService" android:exported="false"
   android:foregroundServiceType="mediaProjection"/>`. `ScreenShareService.kt`:
   `ServiceCompat.startForeground(…, FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)`, канал уведомлений `screen_share`
   («Демонстрация экрана», «Iperon передаёт экран в звонке»), действие уведомления «Прекратить». Канал
   `net.iperon.messenger/screen_share` (`start`, `stop`, событие `stopped`) в `MainActivity.kt` по образцу
   `HoldTonePlayer`. Строки `res/values{,-ru}/strings.xml`. Нативные правки требуют полного перезапуска.
-- [ ] 9. Android: логика. Порядок: согласие (`Helper.requestCapturePermission()`) → старт сервиса →
+  *Сделано:* как описано; `start` отвечает, вышел ли сервис на передний план (иначе Dart не начал бы
+  захват), «Прекратить» в уведомлении шлёт событие `stopped`. (commit 2e2377f)
+- [x] 9. Android: логика. Порядок: согласие (`Helper.requestCapturePermission()`) → старт сервиса →
   `setScreenShareEnabled(true)`. Отказ или сбой — сервис остановлен, `permissionDenied` / `failed`.
   Остановка: снятие публикации → стоп сервиса. Событие `stopped` (кнопка уведомления) → `stopScreenShare()`.
   `_teardown` останавливает сервис. Проверка на устройстве: Android 14+ (согласие до старта сервиса) и 10–13.
-- [ ] 10. iOS: расширение. (а) Пользователь, Apple Developer: App ID `net.iperon.messenger.BroadcastUpload` с
+  *Сделано:* как описано; сервис гаснет только после снятия публикации, а пока начинается новый показ —
+  не трогается; сбой натива — `failed`. Проверка на устройствах — в e2e. (commit 86926dc)
+- [x] 10. iOS: расширение. (а) Пользователь, Apple Developer: App ID `net.iperon.messenger.BroadcastUpload` с
   App Group `group.net.iperon.messenger` и профиль App Store Distribution для него; для локальной отладки
   App ID заведёт автоподпись Xcode. (б) Клиент: target `BroadcastUpload` (app-extension, iOS 15.0) в
   `ios/Runner.xcodeproj` — разовым скриптом с gem `xcodeproj`, в репозиторий идёт только результат. Файлы
@@ -199,35 +252,61 @@
   (`com.apple.broadcast-services-upload`, `RPBroadcastProcessModeSampleBuffer`), xcconfig по образцу
   `NotificationService`; target — в «Embed Foundation Extensions» Runner. Info.plist Runner:
   `RTCAppGroupIdentifier`, `RTCScreenSharingExtension`. Проверка сборки: `flutter build ios --debug --no-codesign`.
-- [ ] 11. iOS: подпись в CI. `_deploy_testflight.yaml`: секрет `ios_broadcast_provisioning_profile_base64` в
+  *Сделано:* как описано, но: (а) часть «(а) Пользователь» выполнена через App Store Connect API — см. шаг 11;
+  (б) в шаге описка — метода `finishBroadcastNoError` не существует, тихо заканчивает
+  `finishBroadcastWithError:nil` из ObjC (`BroadcastFinish.m`, так делают client-sdk-swift и Telegram);
+  SDK iOS 27 депрекирует расширение — предупреждение снято прагмой (подробнее — «Остановка трансляции
+  на iOS» и «Ревью Codex»). В расширение также добавлены Bridging Header и BroadcastFinish.{h,m}.
+  (commit 140de68)
+- [x] 11. iOS: подпись в CI. `_deploy_testflight.yaml`: секрет `ios_broadcast_provisioning_profile_base64` в
   `workflow_call.secrets`, установка профиля, ручная подпись в `ios/BroadcastUpload/Release.xcconfig`, запись в
   ExportOptions; `build_and_deploy.yaml` передаёт секрет; `actionlint` на изменённых workflow. Проверка
   артефакта в существующем шаге с PlistBuddy: в IPA есть `Payload/Iperon.app/PlugIns/BroadcastUpload.appex`,
   в Info.plist приложения — `RTCScreenSharingExtension`. Секрет в GitHub добавляет пользователь.
-- [ ] 12. iOS: логика. Тап → `setScreenShareEnabled(true)`: показывает системный пикер и вернёт `null`, дальше
+  *Сделано:* workflow правлены, `actionlint` без новых замечаний. Apple Developer — через App Store Connect
+  API (ключ команды пользователя): App ID `net.iperon.messenger.BroadcastUpload` (UNIVERSAL) с capability
+  App Groups; группу `group.net.iperon.messenger` привязал пользователь в портале (через API эндпоинта
+  appGroups нет); профиль App Store `Iperon BroadcastUpload App Store` выпущен API на дистрибутивный
+  сертификат `WD8A73S4A8` (serial совпадает с сертификатом CI), App Group в entitlements проверена;
+  base64 — в секрет `IOS_BROADCAST_PROVISIONING_PROFILE_BASE64` (2026-12-19). До тега нужно закоммитить
+  workflow — старый `build_and_deploy.yaml` секрет не передаёт, сборка упадёт на «Install provisioning
+  profiles». (commit cabeb1a)
+- [x] 12. iOS: логика. Тап → `setScreenShareEnabled(true)`: показывает системный пикер и вернёт `null`, дальше
   — `screenSharePending` до публикации (шаг 3), не дольше 90 с. «Отменить» в ожидании —
   `BroadcastManager().requestStop()` и сброс. Остановка и `_teardown`: `setScreenShareEnabled(false)` и
   `requestStop()`. Прекращение трансляции системным интерфейсом — `iOS_BroadcastStopped` → SDK снимает
   публикацию → `_syncLocalScreenShare()`.
-- [ ] 13. Документация и прекоммиты. AGENTS.md: абзац о демонстрации экрана (iOS-расширение и его секрет
+  *Сделано:* как описано, но просьба расширению уходит **до** снятия публикации (в `stopScreenShare`
+  и `_teardown`) с ожиданием конца не дольше 0,5 с — иначе сокет, закрытый приложением первым,
+  расширение считает сбоем; трансляция, начатая вне запуска из звонка, гасится сразу
+  (`_onIosBroadcastChanged`). (commit 6fdef9c)
+- [x] 13. Документация и прекоммиты. AGENTS.md: абзац о демонстрации экрана (iOS-расширение и его секрет
   CI, порядок на Android «согласие → сервис → публикация», ограничение системной плашки). `dart format lib`,
   `flutter analyze`, `flutter test`; регенерация `INDEX.md` (`scripts/gen-plan-index.sh`) перед
   docs-коммитами, `scripts/check-plans.sh`.
+  *Сделано:* см. «Тестирование»; правки по ревью Codex — см. соответствующий раздел; абзац в AGENTS.md —
+  файл gitignored, остаётся локальным. (этот docs-коммит)
 
 ## Тестирование
 
-- [ ] `dart format lib` (без изменений), `flutter analyze` — чисто, `flutter test` — зелёные.
-- [ ] Юнит-тесты: выбор сцены и «камера не подменяется дорожкой демонстрации» на фейковых публикациях;
+- [🤖] `dart format lib` (без изменений), `flutter analyze` — чисто, `flutter test` — зелёные (1811 тестов,
+  5 skipped; 2026-12-19).
+- [🤖] Юнит-тесты: выбор сцены и «камера не подменяется дорожкой демонстрации» на фейковых публикациях;
   маппинг `CallCubit._fromSnapshot` → новые поля; запуск без комнаты, в переподключении и с выключенным
   флагом возвращает `unavailable` и не меняет снимок; `_teardown` сбрасывает `localScreenShare`,
   `screenSharePending`, `screenShareUserID`; таймаут ожидания на фейковом времени; widget-тесты состава меню
   «Ещё» по платформе и флагам (без пунктов кнопки «…» нет), трёх состояний пункта, подсветки «…», пояснения
   «Вы демонстрируете экран», сцены 1:1 и в группе, подписи «{name} демонстрирует экран», пикера источников.
   Переводы — `await AppLocale.ru.build()` в setUpAll.
-- [ ] Ревью качества кода через Codex (`task review` — `codex exec`): найденные проблемы исправлены или
-  отклонены с обоснованием.
-- [ ] Сервер: `go build ./...`, `go vet ./...`, `go test ./...`, `golangci-lint run ./...`; в админке стенда ключ
-  появился и переключается; `CLIENT_CONFIG` отдаёт флаг.
+- [🤖] Ревью качества кода через Codex (`task review` — `codex exec`): найденные проблемы исправлены или
+  отклонены с обоснованием (см. «Ревью Codex» в «Принятых решениях»; 2026-12-19).
+- [🤖] Сервер, прекоммиты: `go build ./...`, `go vet ./...`, `go test ./...`, `golangci-lint run ./...`
+  (`e53e246`, 2026-12-19).
+- [ ] Сервер, стенд: в админке ключ появился и переключается; `CLIENT_CONFIG` отдаёт флаг (после выкладки
+  `e53e246`).
+- [🤖] Сборки: `flutter build ios --debug --no-codesign` (в `Runner.app/PlugIns/BroadcastUpload.appex`),
+  `flutter build macos --debug`, `flutter build apk --debug` — зелёные; `actionlint` по изменённым
+  workflow — без новых замечаний (2026-12-19).
 - [ ] macOS, агент (`flutter run -d macos`): запрос разрешения и отказ с подсказкой, выбор экрана и окна,
   публикация, остановка кнопкой, отбой во время демонстрации; в собранном бинарнике слинкован ScreenCaptureKit
   (`otool -L`).
@@ -258,3 +337,11 @@
   отдельным планом.
 - Системный звук демонстрации (Android 10+, iOS) — отложен, **не блокирует**: в этом плане звук остаётся у
   микрофона звонка.
+- iOS 27 объявляет Broadcast Upload Extension устаревшим (замена — ScreenCaptureKit на iPhone/iPad). Когда
+  `livekit_client` / `flutter_webrtc` дадут для iOS путь через ScreenCaptureKit — перейти на него и убрать
+  расширение. Отложено, **не блокирует**: расширение продолжает работать на iOS 27, а закреплённые в
+  `pubspec.yaml` версии SDK другого пути не дают.
+- Имена Darwin-уведомлений SDK (`iOS_BroadcastStarted` / `iOS_BroadcastStopped` / `iOS_BroadcastRequestStop`)
+  общесистемные: другое приложение с расширением из примера LiveKit на том же устройстве может прислать их
+  нашему (и наоборот). Отложено, **не блокирует**: нужен патч SDK, а для конфликта на устройстве должна идти
+  чужая трансляция LiveKit-приложения во время нашего звонка.
