@@ -6,7 +6,8 @@ import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 /// Фейковый [SpeechApi] для тестов диктовки: управляемые результаты,
-/// ошибки и сбои.
+/// ошибки и сбои. Повторяет поведение плагина: готовность и ошибки слушания
+/// приходят колбэками, а не возвращаются из [start].
 class FakeSpeechApi implements SpeechApi {
   bool initializeResult = true;
   Object? initializeError;
@@ -15,51 +16,111 @@ class FakeSpeechApi implements SpeechApi {
   /// Если задан — initialize ждёт его завершения (гонки с dispose).
   Completer<bool>? initializeGate;
   List<LocaleName> localesResult = [LocaleName('ru-RU', 'Russian'), LocaleName('en-US', 'English'), LocaleName('en-GB', 'English (UK)')];
+  int localesCalls = 0;
   Object? localesError;
-  bool startResult = true; // false — сбой старта (ListenFailedException из плагина)
+
+  /// Если задан — locales ждёт его завершения (плагин не отвечает).
+  Completer<void>? localesGate;
+
+  /// Событие старта: `null` — плагин принимает запрос; иначе бросает его
+  /// (iOS: onDeviceError — нет on-device для языка).
   Object? startError;
 
-  /// Если задан — start ждёт его завершения (устаревший start с сбоем).
+  /// Если задан — start ждёт его завершения (медленный старт, гонки).
   Completer<void>? startGate;
 
+  /// Подтвердить старт колбэком «listening», как настоящий плагин.
+  bool confirmStart = true;
+
+  /// Вызывается после регистрации запроса (проверка порядка «плагин → …»).
+  void Function(String localeId)? onStart;
+
   final List<String> startedLocaleIds = [];
-  bool cancelled = false;
+  int cancelCalls = 0;
+
+  /// Если задан — cancel ждёт его завершения (зависший или медленный натив).
+  Completer<void>? cancelGate;
+
+  /// Как настоящий плагин: отмена ограничена по времени.
+  Duration cancelTimeout = const Duration(seconds: 2);
+  Future<void>? _cancelling;
   void Function(SpeechRecognitionResult)? onResult;
   void Function(SpeechRecognitionError)? onError;
+  void Function(String)? onStatus;
 
   @override
-  Future<bool> initialize({void Function(SpeechRecognitionError error)? onError, void Function(String status)? onStatus}) async {
-    if (initializeError != null) throw initializeError!;
-    this.onError = onError;
+  Future<bool> initialize() async {
     initializeCalls++;
+    if (initializeError != null) throw initializeError!;
     if (initializeGate != null) await initializeGate!.future;
     return initializeResult;
   }
 
   @override
+  void attach({
+    void Function(SpeechRecognitionError error)? onError,
+    void Function(String status)? onStatus,
+    void Function(SpeechRecognitionResult result)? onResult,
+  }) {
+    this.onError = onError;
+    this.onStatus = onStatus;
+    this.onResult = onResult;
+  }
+
+  @override
   Future<List<LocaleName>> locales() async {
+    localesCalls++;
     if (localesError != null) throw localesError!;
+    if (localesGate != null) await localesGate!.future;
     return localesResult;
   }
 
   @override
   Future<void> start({required String localeId, required void Function(SpeechRecognitionResult result) onResult}) async {
-    if (startGate != null) await startGate!.future;
+    await _cancelling; // как настоящий плагин: старт не обгоняет идущую отмену
     if (startError != null) throw startError!;
-    if (!startResult) throw Exception('listen failed');
+    if (startGate != null) await startGate!.future;
     startedLocaleIds.add(localeId);
     this.onResult = onResult;
+    onStart?.call(localeId);
+    if (confirmStart) listening();
   }
 
   @override
-  Future<void> cancel() async {
-    cancelled = true;
+  Future<void> cancel() {
+    final cancel = _cancelling = _cancelNow().timeout(cancelTimeout);
+    return cancel.whenComplete(() {
+      if (identical(_cancelling, cancel)) _cancelling = null;
+    });
   }
 
-  /// Частичный результат распознавания, как его отдаёт плагин.
-  void deliver(String text) => onResult?.call(SpeechRecognitionResult([SpeechRecognitionWords(text, null, 0.9)], ResultType.partial.value));
+  Future<void> _cancelNow() async {
+    cancelCalls++;
+    if (cancelGate != null) await cancelGate!.future;
+  }
 
-  /// Ошибка распознавания, как её отдаёт плагин; [permanent] — постоянная
-  /// (фича выключается) или временная (тишина, «не расслышал»).
-  void fail({bool permanent = true}) => onError?.call(SpeechRecognitionError('error_recognizer', permanent));
+  /// Плагин подтвердил старт.
+  void listening() => onStatus?.call(SpeechToText.listeningStatus);
+
+  /// Запрос к распознавателю закончился. Плагин отдаёт «done» и вместо
+  /// нативного `doneNoResult` (Dart-слой подменяет), поэтому так выглядит и
+  /// конец фразы с результатом, и срыв: вслед за ним придёт [fail].
+  void ended() => onStatus?.call(SpeechToText.doneStatus);
+
+  /// Статус «не слушает»: Android шлёт его после ошибки и результата, iOS —
+  /// по завершении чтения звука и при отмене.
+  void wentSilent() => onStatus?.call(SpeechToText.notListeningStatus);
+
+  /// Результат распознавания, как его отдаёт плагин: частичный или финальный
+  /// ([finalResult]) для текущего запроса.
+  void deliver(String text, {bool finalResult = false}) => onResult?.call(result(text, finalResult: finalResult));
+
+  /// То же для вручную сохранённого `onResult` — поздний результат прошлого
+  /// запроса.
+  SpeechRecognitionResult result(String text, {bool finalResult = false}) =>
+      SpeechRecognitionResult([SpeechRecognitionWords(text, null, 0.9)], (finalResult ? ResultType.finalResult : ResultType.partial).value);
+
+  /// Ошибка распознавания, как её отдаёт плагин: [permanent] почти всегда
+  /// true, включая тишину.
+  void fail({String message = 'error_recognizer', bool permanent = true}) => onError?.call(SpeechRecognitionError(message, permanent));
 }

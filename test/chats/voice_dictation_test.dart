@@ -7,6 +7,25 @@ import 'package:messenger/logger.dart';
 
 import 'fake_speech_api.dart';
 
+/// Диктовка на фейковом плагине с короткими таймаутами (тесты не ждут секунд).
+VoiceDictation _engine(FakeSpeechApi api, {void Function(DictationFailure)? onFailure, int maxEmptyRestarts = 3}) => VoiceDictation(
+  api: api,
+  localesTimeout: const Duration(milliseconds: 40),
+  startTimeout: const Duration(milliseconds: 40),
+  restartDelay: const Duration(milliseconds: 5),
+  restartBackoff: const Duration(milliseconds: 20),
+  finalDelay: const Duration(milliseconds: 5),
+  maxEmptyRestarts: maxEmptyRestarts,
+)..onFailure = onFailure;
+
+/// Прокрутить очередь микрозадач.
+Future<void> _settle() async {
+  await Future<void>.delayed(Duration.zero);
+}
+
+/// Дать перезапуску после конца фразы состояться (restartDelay 5 мс).
+Future<void> _restarted() => Future<void>.delayed(const Duration(milliseconds: 40));
+
 void main() {
   setUpAll(() async {
     await getIt.reset();
@@ -14,6 +33,8 @@ void main() {
   });
 
   tearDown(() async {
+    // Диктовки тестов никто не dispose-ит: плагин остался бы за прошлой.
+    VoiceDictation.debugResetOwner();
     await getIt.reset();
     getIt.registerSingleton<Logger>(Logger());
   });
@@ -47,10 +68,10 @@ void main() {
     });
   });
 
-  group('VoiceDictation', () {
+  group('VoiceDictation: подготовка', () {
     test('готово: initialize и локаль нашлись', () async {
       final api = FakeSpeechApi();
-      final dictation = VoiceDictation(api: api);
+      final dictation = _engine(api);
 
       expect(dictation.ready, isFalse);
       await dictation.prepare(languageCode: 'ru');
@@ -59,48 +80,169 @@ void main() {
     });
 
     test('язык приложения не поддерживается — не готово', () async {
-      final dictation = VoiceDictation(api: FakeSpeechApi());
+      final dictation = _engine(FakeSpeechApi());
 
       await dictation.prepare(languageCode: 'fr');
       expect(dictation.ready, isFalse);
     });
 
-    test('отказ в разрешении (initialize false) — не готово', () async {
+    test('отказ в разрешении (initialize false) — не готово, зона молчит', () async {
       final api = FakeSpeechApi()..initializeResult = false;
-      final dictation = VoiceDictation(api: api);
+      final dictation = _engine(api);
 
       await dictation.prepare(languageCode: 'ru');
       expect(dictation.ready, isFalse);
     });
 
-    test('сбой initialize не бросает и помечает движок сломанным', () async {
-      final api = FakeSpeechApi()..initializeError = Exception('permission crash');
-      final dictation = VoiceDictation(api: api);
+    test('initialize падает (Android без <queries>: recognizerNotAvailable) — не готово, больше не пытается', () async {
+      final api = FakeSpeechApi()..initializeError = Exception('recognizerNotAvailable');
+      final dictation = _engine(api);
 
       await dictation.prepare(languageCode: 'ru');
       expect(dictation.ready, isFalse);
 
-      // Сломанный движок больше не пытается инициализироваться.
+      // Больше не пытается: инициализация дорогая и уже отказала.
       api.initializeError = null;
       await dictation.prepare(languageCode: 'ru');
+      expect(api.initializeCalls, 1);
       expect(dictation.ready, isFalse);
     });
 
-    test('сбой locales не бросает и помечает движок сломанным', () async {
+    test('сбой locales не бросает — не готово, при следующем нажатии пробует снова', () async {
       final api = FakeSpeechApi()..localesError = Exception('no locales');
-      final dictation = VoiceDictation(api: api);
+      final dictation = _engine(api);
 
       await dictation.prepare(languageCode: 'ru');
       expect(dictation.ready, isFalse);
+
+      api.localesError = null;
+      await dictation.prepare(languageCode: 'ru');
+      expect(api.localesCalls, 2);
+      expect(dictation.ready, isTrue);
     });
 
-    test('dictate: частичные результаты копятся, стартуют с локалью языка', () async {
+    test(
+      'locales не отвечает (плагин глотает сбой checkRecognitionSupport) — не готово по таймауту, повтор на следующем нажатии',
+      () async {
+        final api = FakeSpeechApi()..localesGate = Completer<void>();
+        final dictation = _engine(api);
+
+        await dictation.prepare(languageCode: 'ru');
+        expect(dictation.ready, isFalse);
+        expect(api.initializeCalls, 1);
+
+        api.localesGate!.complete();
+        await dictation.prepare(languageCode: 'ru');
+        expect(api.localesCalls, 2);
+        expect(dictation.ready, isTrue);
+      },
+    );
+
+    test('параллельные prepare не гоняют общий плагин дважды', () async {
+      final api = FakeSpeechApi()..initializeGate = Completer<bool>();
+      final dictation = _engine(api);
+
+      final first = dictation.prepare(languageCode: 'ru');
+      final second = dictation.prepare(languageCode: 'ru'); // нажали быстро два раза
+      await _settle();
+      expect(api.initializeCalls, 1);
+
+      api.initializeGate!.complete(true);
+      await Future.wait([first, second]);
+
+      expect(api.initializeCalls, 1);
+      expect(api.localesCalls, 1);
+      expect(dictation.ready, isTrue);
+    });
+
+    test('чужая подготовка не отбирает плагин у слушающего и не ре-инициализирует', () async {
       final api = FakeSpeechApi();
-      final dictation = VoiceDictation(api: api);
+      final first = _engine(api);
+      await first.prepare(languageCode: 'ru');
+      await first.start();
+      expect(api.initializeCalls, 1);
+
+      // Во втором чате нажали микрофон, пока в первом говорят.
+      final second = _engine(api);
+      await second.prepare(languageCode: 'ru');
+      await second.prepare(languageCode: 'ru'); // повторно — без новой инициализации
+      expect(api.initializeCalls, 2); // по одной на экземпляр
+      expect(api.startedLocaleIds, ['ru-RU']);
+
+      api.fail(message: 'error_language_not_supported');
+      expect(first.ready, isFalse); // ошибка досталась слушающему
+      expect(second.ready, isTrue);
+    });
+
+    test('старт, пока слушает другой чат, — отказ без отмены чужого слушания', () async {
+      final api = FakeSpeechApi();
+      final first = _engine(api);
+      await first.prepare(languageCode: 'ru');
+      await first.start();
+      final failures = <DictationFailure>[];
+      final second = _engine(api, onFailure: failures.add);
+      await second.prepare(languageCode: 'ru');
+
+      expect(await second.start(), isFalse);
+
+      expect(failures, [DictationFailure.notStarted]);
+      expect(first.listening, isTrue);
+      expect(api.startedLocaleIds, hasLength(1));
+      expect(api.cancelCalls, 0);
+    });
+
+    test('dispose фоновой диктовки не обрывает слушание владельца', () async {
+      final api = FakeSpeechApi();
+      final owner = _engine(api);
+      await owner.prepare(languageCode: 'ru');
+      await owner.start();
+
+      // Панель второго чата закрылась, пока в первом говорят.
+      final background = _engine(api);
+      await background.prepare(languageCode: 'ru');
+      background.dispose();
+      await _settle();
+
+      expect(api.cancelCalls, 0);
+      expect(owner.listening, isTrue);
+      expect(await owner.finish(), isEmpty);
+      expect(api.cancelCalls, 1);
+    });
+
+    test('поздний старт отпущенной сессии не обрывает слушающего владельца', () async {
+      final api = FakeSpeechApi();
+      final stale = _engine(api);
+      await stale.prepare(languageCode: 'ru');
+      final gate = api.startGate = Completer<void>();
+      final starting = stale.start(); // ждёт ответа плагина
+      await _settle();
+      expect(await stale.finish(), isEmpty); // палец отпущен до ответа
+      expect(api.cancelCalls, 1);
+
+      // Другой чат начал диктовку и уже слушает.
+      final owner = _engine(api);
+      await owner.prepare(languageCode: 'ru');
+      api.startGate = null;
+      expect(await owner.start(), isTrue);
+
+      gate.complete(); // запрос первой сессии дошёл до плагина только сейчас
+      expect(await starting, isFalse);
+      await _settle();
+
+      expect(api.cancelCalls, 1); // чужой поздний старт не гасит владельца
+      expect(owner.listening, isTrue);
+    });
+  });
+
+  group('VoiceDictation: старт', () {
+    test('слушает с локалью языка, частичные результаты копятся', () async {
+      final api = FakeSpeechApi();
+      final dictation = _engine(api);
       await dictation.prepare(languageCode: 'ru');
 
       expect(await dictation.start(), isTrue);
       expect(api.startedLocaleIds, ['ru-RU']);
+      expect(dictation.listening, isTrue);
 
       api.deliver('Привет');
       expect(dictation.text, 'Привет');
@@ -108,27 +250,180 @@ void main() {
       expect(dictation.text, 'Привет, как дела');
     });
 
-    test('dictate без готовности — false и без старта', () async {
+    test('без готовности — false и без старта', () async {
       final api = FakeSpeechApi();
-      final dictation = VoiceDictation(api: api);
+      final dictation = _engine(api);
 
       expect(await dictation.start(), isFalse);
       expect(api.startedLocaleIds, isEmpty);
     });
 
-    test('сбой старта возвращает false и скрывает зону до конца запуска', () async {
-      final api = FakeSpeechApi()..startResult = false;
-      final dictation = VoiceDictation(api: api);
+    test('iOS onDeviceError: нет on-device для языка — unsupported, зона скрыта', () async {
+      final api = FakeSpeechApi()..startError = Exception('on device recognition is not supported');
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add);
       await dictation.prepare(languageCode: 'ru');
 
       expect(await dictation.start(), isFalse);
+      expect(failures, [DictationFailure.unsupported]);
       expect(dictation.ready, isFalse);
-      expect(api.startedLocaleIds, isEmpty);
+      expect(api.cancelCalls, 1); // iOS после этой ошибки всё равно слушает
     });
 
+    test('iOS noRecognizerError: распознавателя для локали нет — unsupported', () async {
+      final api = FakeSpeechApi()..startError = Exception('Failed to create speech recognizer');
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add);
+      await dictation.prepare(languageCode: 'ru');
+
+      expect(await dictation.start(), isFalse);
+      expect(failures, [DictationFailure.unsupported]);
+      expect(dictation.ready, isFalse);
+    });
+
+    test('иная ошибка старта (несколько запросов подряд) — notStarted, зона остаётся', () async {
+      final api = FakeSpeechApi()..startError = Exception('multiple_requests');
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add);
+      await dictation.prepare(languageCode: 'ru');
+
+      expect(await dictation.start(), isFalse);
+      expect(failures, [DictationFailure.notStarted]);
+      expect(dictation.ready, isTrue);
+    });
+
+    test('плагин умер на старте (error_listen_failed без «listening») — notStarted, зона остаётся', () async {
+      final api = FakeSpeechApi()..confirmStart = false;
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add);
+      await dictation.prepare(languageCode: 'ru');
+
+      final starting = dictation.start();
+      await _settle();
+      api.fail(message: 'error_listen_failed');
+      expect(await starting, isFalse);
+      expect(failures, [DictationFailure.notStarted]);
+      expect(dictation.ready, isTrue);
+    });
+
+    test('ошибка языка на старте — unsupported (не notStarted, и один раз)', () async {
+      final api = FakeSpeechApi()..confirmStart = false;
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add);
+      await dictation.prepare(languageCode: 'ru');
+
+      final starting = dictation.start();
+      await _settle();
+      api.fail(message: 'error_language_not_supported');
+      expect(await starting, isFalse);
+      expect(failures, [DictationFailure.unsupported]);
+      expect(dictation.ready, isFalse);
+    });
+
+    test('плагин молчит о старте — notStarted по таймауту, натив погашен', () async {
+      final api = FakeSpeechApi()..confirmStart = false;
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add);
+      await dictation.prepare(languageCode: 'ru');
+
+      expect(await dictation.start(), isFalse);
+      expect(failures, [DictationFailure.notStarted]);
+      expect(api.cancelCalls, greaterThan(0));
+      expect(dictation.ready, isTrue);
+    });
+
+    test('натив не вернул из start — notStarted по таймауту, поздний старт гасится', () async {
+      final api = FakeSpeechApi()..startGate = Completer<void>();
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add);
+      await dictation.prepare(languageCode: 'ru');
+
+      expect(await dictation.start(), isFalse);
+      expect(failures, [DictationFailure.notStarted]);
+
+      // Натив принял запрос уже после отмены и начал слушать.
+      api.startGate!.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(api.startedLocaleIds, ['ru-RU']);
+      expect(dictation.listening, isFalse);
+      expect(api.cancelCalls, greaterThanOrEqualTo(2)); // и повторно после позднего старта
+    });
+
+    test('поздняя отмена после таймаута старта не трогает диктовку другого чата', () async {
+      final api = FakeSpeechApi()..startGate = Completer<void>();
+      final stale = _engine(api);
+      await stale.prepare(languageCode: 'ru');
+      expect(await stale.start(), isFalse); // натив не вернул — отмена
+      final cancelled = api.cancelCalls;
+
+      // В другом чате уже диктуют, когда срабатывает отложенная отмена.
+      final owner = _engine(api);
+      await owner.prepare(languageCode: 'ru');
+      api.startGate = null;
+      expect(await owner.start(), isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+
+      expect(api.cancelCalls, cancelled);
+      expect(owner.listening, isTrue);
+      await owner.finish();
+    });
+
+    test('поздняя отмена после таймаута старта не трогает новую сессию того же чата', () async {
+      final api = FakeSpeechApi()..startGate = Completer<void>();
+      final dictation = _engine(api);
+      await dictation.prepare(languageCode: 'ru');
+      expect(await dictation.start(), isFalse); // натив не вернул — отмена
+      final cancelled = api.cancelCalls;
+
+      // Палец тут же нажал снова — новая сессия уже слушает.
+      api.startGate = null;
+      expect(await dictation.start(), isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 60)); // сработал отложенный cancel
+
+      expect(api.cancelCalls, cancelled);
+      expect(dictation.listening, isTrue);
+      await dictation.finish();
+    });
+
+    test('finish раньше завершения start: поздний старт гасится, слушания нет', () async {
+      final api = FakeSpeechApi()..startGate = Completer<void>();
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add);
+      await dictation.prepare(languageCode: 'ru');
+
+      final starting = dictation.start();
+      await _settle();
+      expect(await dictation.finish(), isEmpty); // палец тут же отпустили
+
+      api.startGate!.complete(); // натив наконец принял запрос
+      expect(await starting, isFalse);
+      expect(failures, isEmpty);
+      expect(dictation.listening, isFalse);
+      await _settle();
+      expect(api.cancelCalls, greaterThanOrEqualTo(2)); // и повторно после позднего старта
+    });
+
+    test('поздний старт после dispose — без onFailure и без повторного старта', () async {
+      final api = FakeSpeechApi()..startGate = Completer<void>();
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add);
+      await dictation.prepare(languageCode: 'ru');
+
+      final starting = dictation.start();
+      await _settle();
+      dictation.dispose();
+      api.startGate!.complete();
+      expect(await starting, isFalse);
+
+      expect(failures, isEmpty);
+      expect(api.cancelCalls, greaterThanOrEqualTo(1)); // микрофон всё равно погашен
+    });
+  });
+
+  group('VoiceDictation: конец фразы и ошибки', () {
     test('finish возвращает накопленный текст, гасит слушание и отменяет плагин', () async {
       final api = FakeSpeechApi();
-      final dictation = VoiceDictation(api: api);
+      final dictation = _engine(api);
       await dictation.prepare(languageCode: 'ru');
       await dictation.start();
       api.deliver('Привет, как дела ');
@@ -136,100 +431,414 @@ void main() {
       expect(await dictation.finish(), 'Привет, как дела');
       expect(dictation.text, isEmpty);
       expect(dictation.listening, isFalse);
-      expect(api.cancelled, isTrue);
+      expect(api.cancelCalls, 1);
     });
 
     test('finish без старта — пустой текст', () async {
-      final dictation = VoiceDictation(api: FakeSpeechApi());
+      final dictation = _engine(FakeSpeechApi());
 
       expect(await dictation.finish(), isEmpty);
     });
 
-    test('постоянная ошибка распознавания скрывает зону', () async {
+    test('Android: тишина (ошибка speech_timeout, затем notListening) — фраза сохраняется, слушание продолжается', () async {
       final api = FakeSpeechApi();
-      final dictation = VoiceDictation(api: api);
-      await dictation.prepare(languageCode: 'ru');
-      expect(dictation.ready, isTrue);
-      await dictation.start();
-
-      // Ошибка приходит из колбэка, зарегистрированного в initialize.
-      api.fail();
-      expect(dictation.ready, isFalse);
-      expect(dictation.text, isEmpty);
-    });
-
-    test('временная ошибка (тишина) не убивает фичу', () async {
-      final api = FakeSpeechApi();
-      final dictation = VoiceDictation(api: api);
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add);
       await dictation.prepare(languageCode: 'ru');
       await dictation.start();
+      api.deliver('Привет');
 
-      api.fail(permanent: false);
+      api.fail(message: 'error_speech_timeout');
+      api.wentSilent();
+      await _restarted();
+
+      expect(failures, isEmpty);
       expect(dictation.ready, isTrue);
+      expect(dictation.listening, isTrue); // новый запрос
+      expect(api.startedLocaleIds, hasLength(2));
+      expect(dictation.text, 'Привет');
+
+      api.deliver('как дела');
+      expect(dictation.text, 'Привет как дела');
+      expect(await dictation.finish(), 'Привет как дела');
     });
 
-    test('повторный prepare переподключает обработчики общего плагина', () async {
+    test('iOS: конец фразы статусом done + error_no_match — продолжаем слушать', () async {
       final api = FakeSpeechApi();
-      final dictation = VoiceDictation(api: api);
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add);
       await dictation.prepare(languageCode: 'ru');
-      expect(api.initializeCalls, 1);
+      await dictation.start();
+      api.deliver('Первая фраза');
 
-      // Возврат в чат после другого чата: инициализация плагина idempotent-
-      // на, но обработчики ошибок должны снова указывать на эту диктовку.
-      await dictation.prepare(languageCode: 'ru');
-      expect(api.initializeCalls, 2);
-      expect(dictation.ready, isTrue);
+      api.ended();
+      api.fail(message: 'error_no_match');
+      await _restarted();
+
+      expect(failures, isEmpty);
+      expect(api.startedLocaleIds, hasLength(2));
+      expect(dictation.text, 'Первая фраза');
     });
 
-    test('сбой устаревшего start не ломает новую сессию', () async {
-      final api = FakeSpeechApi()
-        ..startGate = Completer<void>()
-        ..startResult = false;
-      final dictation = VoiceDictation(api: api);
-      await dictation.prepare(languageCode: 'ru');
-
-      unawaited(dictation.start()); // первая сессия висит в гейте
-      await Future<void>.delayed(Duration.zero);
-      await dictation.finish(); // палец отпущен — началась новая сессия
-      expect(dictation.ready, isTrue);
-
-      // Гейт открыт: первый start выбрасывает уже устаревшим.
-      api.startGate!.complete();
-      await Future<void>.delayed(Duration.zero);
-
-      expect(dictation.ready, isTrue); // новая сессия не пострадала
-
-      // Новая попытка (уже без сбоя плагина) работает.
-      api.startResult = true;
-      expect(await dictation.start(), isTrue);
-    });
-
-    test('finish раньше завершения start: поздний старт и результаты мимо', () async {
+    test('iOS: обычный конец фразы (финальный результат, затем done) — продолжаем слушать', () async {
       final api = FakeSpeechApi();
-      final dictation = VoiceDictation(api: api);
+      final dictation = _engine(api);
       await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+      api.deliver('Первая');
+      api.deliver('Первая фраза', finalResult: true);
+      api.ended();
+      await _restarted();
 
-      unawaited(dictation.start()); // палец дошёл до «→A»…
-      final text = await dictation.finish(); // …и тут же отпустил
-      expect(text, isEmpty);
+      expect(api.startedLocaleIds, hasLength(2));
+      expect(dictation.text, 'Первая фраза'); // финал заменил частичный
+      api.deliver('Вторая');
+      expect(dictation.text, 'Первая фраза Вторая');
+    });
 
-      await Future<void>.delayed(Duration.zero); // start завершился
+    test('финальный результат — новый запрос сразу, прошлый гасим сами, статус конца вслед не удваивает повтор', () async {
+      final api = FakeSpeechApi();
+      final dictation = _engine(api);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+
+      // Android: плагин держит распознаватель занятым ещё секунду — не ждём.
+      api.deliver('Первая фраза', finalResult: true);
+      await _settle();
+      expect(api.cancelCalls, 1);
+
+      // Статусы конца гашеного запроса приходят до нового «listening» и
+      // уже ничего не значат.
+      api.wentSilent();
+      api.ended();
+      await _restarted();
+
+      expect(api.startedLocaleIds, hasLength(2));
+      expect(dictation.listening, isTrue);
+      expect(dictation.text, 'Первая фраза');
+
+      api.deliver('Вторая');
+      expect(dictation.text, 'Первая фраза Вторая');
+      expect(await dictation.finish(), 'Первая фраза Вторая');
+    });
+
+    test('пустой «финальный» результат подряд — тоже ограничен лимитом пустых повторов', () async {
+      final api = FakeSpeechApi();
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add, maxEmptyRestarts: 3);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+
+      for (var i = 0; i < 4; i++) {
+        api.deliver('  ', finalResult: true);
+        await _restarted();
+      }
+
+      expect(failures, [DictationFailure.notStarted]);
       expect(dictation.listening, isFalse);
-      api.deliver('Поздно'); // запоздалый результат прошлой сессии
-      expect(dictation.text, isEmpty);
+      expect(api.startedLocaleIds, hasLength(4)); // старт + три повтора
     });
 
-    test('dispose во время prepare не бросает нотификации после смерти', () async {
-      final api = FakeSpeechApi()..initializeGate = Completer<bool>();
-      final dictation = VoiceDictation(api: api);
-      final preparing = dictation.prepare(languageCode: 'ru');
+    test('повтор ждёт отмену прошлого запроса: медленный cancel не оставляет «занято»', () async {
+      final api = FakeSpeechApi()
+        ..cancelGate = Completer<void>()
+        ..cancelTimeout = const Duration(milliseconds: 40);
+      final dictation = _engine(api);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+
+      api.deliver('Первая фраза', finalResult: true);
+      await Future<void>.delayed(const Duration(milliseconds: 20)); // отмена всё ещё идёт (лимит её — 40 мс)
+      expect(api.cancelCalls, 1);
+      expect(api.startedLocaleIds, hasLength(1)); // новый запрос не стартует поверх отмены
+
+      api.cancelGate!.complete();
+      await _restarted();
+      expect(api.startedLocaleIds, hasLength(2));
+      await dictation.finish();
+    });
+
+    test('cancel завис — finish всё равно возвращает текст и отпускает палец', () async {
+      final api = FakeSpeechApi()
+        ..cancelGate = Completer<void>()
+        ..cancelTimeout = const Duration(milliseconds: 40);
+      final dictation = _engine(api);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+      api.deliver('Успел');
+
+      expect(await dictation.finish(), 'Успел'); // таймаут отмены — 40 мс в тестах
+      expect(dictation.listening, isFalse);
+    });
+
+    test('палец отпущен до таймаута старта — отложенная отмена всё равно гасит поздний старт', () async {
+      final api = FakeSpeechApi()..startGate = Completer<void>();
+      final dictation = _engine(api);
+      await dictation.prepare(languageCode: 'ru');
+      final starting = dictation.start();
+      await _settle();
+      expect(await dictation.finish(), isEmpty); // палец отпущен, пока натив стартовал
+      expect(api.cancelCalls, 1);
+
+      expect(await starting, isFalse); // таймаут старта догнал уже отпущенную сессию
+      await Future<void>.delayed(const Duration(milliseconds: 60)); // сработал отложенный cancel
+
+      expect(api.cancelCalls, 2); // поздний нативный старт не оставит микрофон
+    });
+
+    test('повтор ждал отмену, а палец уже отпустили и нажали снова — в новой сессии один запрос', () async {
+      final api = FakeSpeechApi()
+        ..cancelGate = Completer<void>()
+        ..cancelTimeout = const Duration(milliseconds: 20);
+      final dictation = _engine(api);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+      api.deliver('Первая фраза', finalResult: true); // отмена зависла на шлюзе
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      expect(await dictation.finish(), 'Первая фраза');
+      expect(await dictation.start(), isTrue); // новый жест — новая сессия
+      api.cancelGate!.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+
+      expect(api.startedLocaleIds, hasLength(2)); // отложенный повтор чужой сессии не стартовал
+      expect(dictation.listening, isTrue);
+      await dictation.finish();
+    });
+
+    test('отложенная отмена после зависшего старта освобождает микрофон и после finish', () async {
+      final api = FakeSpeechApi()..startGate = Completer<void>();
+      final dictation = _engine(api);
+      await dictation.prepare(languageCode: 'ru');
+      expect(await dictation.start(), isFalse);
+      expect(await dictation.finish(), isEmpty); // рекордер гасит сессию при сбое
+      final cancelled = api.cancelCalls;
+
+      await Future<void>.delayed(const Duration(milliseconds: 60)); // сработал отложенный cancel
+
+      expect(api.cancelCalls, cancelled + 1); // поздний нативный старт не оставит микрофон
+    });
+
+    test('пока перезапуск ждёт отмену, второе событие конца фразы не планирует ещё один запуск', () async {
+      final api = FakeSpeechApi()
+        ..cancelGate = Completer<void>()
+        ..cancelTimeout = const Duration(milliseconds: 40);
+      final dictation = _engine(api);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+      api.deliver('Фраза', finalResult: true); // перезапуск ждёт подвисшую отмену
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      api.fail(message: 'error_no_match'); // дубль конца фразы (iOS: done + ошибка)
+      api.cancelGate!.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+
+      expect(api.startedLocaleIds, hasLength(2)); // старт + один перезапуск
+      expect(dictation.listening, isTrue);
+      await dictation.finish();
+    });
+
+    test('результат до «listening» нового запроса — чужой хвост, не подменяет текст', () async {
+      final api = FakeSpeechApi()..confirmStart = false;
+      final dictation = _engine(api);
+      await dictation.prepare(languageCode: 'ru');
+      final starting = dictation.start();
+      await _settle();
+      api.deliver('Чужой хвост'); // прошлой сессии: свой запрос ещё не начал слушать
+      api.listening();
+      expect(await starting, isTrue);
+
+      expect(dictation.text, isEmpty);
+      api.deliver('Своё');
+      expect(dictation.text, 'Своё');
+      await dictation.finish();
+    });
+
+    test('старт другой диктовки не обгоняет идущую отмену плагина', () async {
+      final api = FakeSpeechApi()..cancelGate = Completer<void>();
+      final first = _engine(api);
+      await first.prepare(languageCode: 'ru');
+      await first.start();
+      unawaited(first.finish()); // палец отпущен, отмена ещё идёт
+      await _settle();
+      expect(api.cancelCalls, 1);
+
+      final second = _engine(api);
+      await second.prepare(languageCode: 'ru');
+      final starting = second.start();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(api.startedLocaleIds, hasLength(1)); // чужая отмена не должна сорвать старт
+
+      api.cancelGate!.complete();
+      expect(await starting, isTrue);
+      expect(api.startedLocaleIds, hasLength(2));
+      await second.finish();
+    });
+
+    test('finish после финального результата, до повтора — текст на месте, повтора нет', () async {
+      final api = FakeSpeechApi();
+      final dictation = _engine(api);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+      api.deliver('Готово', finalResult: true);
+
+      expect(await dictation.finish(), 'Готово');
+      await _restarted();
+
+      expect(api.startedLocaleIds, hasLength(1));
+    });
+
+    test('конец фразы сразу после старта — повтор с длинной паузой, чтобы не крутить запросы', () async {
+      final api = FakeSpeechApi();
+      final dictation = VoiceDictation(
+        api: api,
+        localesTimeout: const Duration(milliseconds: 40),
+        startTimeout: const Duration(milliseconds: 40),
+        restartDelay: const Duration(milliseconds: 5),
+        restartBackoff: const Duration(milliseconds: 300),
+      );
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+
+      // Слушали меньше секунды, распознаватель тут же отдал «тишина».
+      api.fail(message: 'error_speech_timeout');
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(api.startedLocaleIds, hasLength(1));
+
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      expect(api.startedLocaleIds, hasLength(2));
+      await dictation.finish();
+    });
+
+    test('finish во время паузы перед повторным запросом — повторного запроса нет', () async {
+      final api = FakeSpeechApi();
+      final dictation = _engine(api);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+      api.deliver('Текст');
+
+      api.ended();
+      expect(await dictation.finish(), 'Текст');
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+
+      expect(api.startedLocaleIds, hasLength(1));
+    });
+
+    test('iOS: сбой после статуса конца (сеть) — отложенный повтор отменён, слушание прекращено, текст остаётся', () async {
+      final api = FakeSpeechApi();
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+      api.deliver('Успел');
+
+      api.ended();
+      api.fail(message: 'error_speech_recognizer_connection_invalidated');
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+
+      expect(failures, [DictationFailure.notStarted]);
+      expect(dictation.listening, isFalse);
+      expect(dictation.ready, isTrue);
+      expect(await dictation.finish(), 'Успел');
+      expect(api.startedLocaleIds, hasLength(1)); // повторов нет
+    });
+
+    test('Android: устойчивая ошибка (сеть) — не перезапускаем, объясняем один раз', () async {
+      final api = FakeSpeechApi();
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+
+      api.fail(message: 'error_network');
+      api.wentSilent(); // плагин гасит сам и шлёт статус вслед
+      api.fail(message: 'error_network'); // дубль
+      await _restarted();
+
+      expect(failures, [DictationFailure.notStarted]);
+      expect(dictation.listening, isFalse);
+      expect(api.startedLocaleIds, hasLength(1));
+    });
+
+    test('тишина подряд: после лимита пустых повторов слушание прекращается с notStarted', () async {
+      final api = FakeSpeechApi();
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add, maxEmptyRestarts: 3);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+
+      // Распознаватель четыре раза подряд не услышал ни слова.
+      for (var i = 0; i < 4; i++) {
+        api.fail(message: 'error_speech_timeout');
+        await _restarted();
+      }
+
+      expect(failures, [DictationFailure.notStarted]);
+      expect(dictation.listening, isFalse);
+      expect(api.startedLocaleIds, hasLength(4)); // старт + три повтора
+    });
+
+    test('фатальная ошибка посреди фразы (iOS 102: модель не скачана) — unsupported, зона скрыта', () async {
+      final api = FakeSpeechApi();
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+      api.deliver('Успел');
+
+      api.fail(message: 'error_assets_not_installed');
+      await _settle();
+
+      expect(failures, [DictationFailure.unsupported]);
+      expect(dictation.ready, isFalse);
+      expect(dictation.listening, isFalse);
+      expect(await dictation.finish(), 'Успел'); // сказанное не теряется
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      expect(api.startedLocaleIds, hasLength(1)); // и повторов нет
+    });
+
+    test('фатальная ошибка без сессии (хвост прошлой) прячет зону, но никого не прерывает', () async {
+      final api = FakeSpeechApi();
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+      await dictation.finish(); // палец отпущен, распознавание погашено
+
+      api.fail(message: 'error_assets_not_installed'); // iOS доложил уже после отмены
+      await _settle();
+
+      expect(failures, isEmpty);
+      expect(dictation.ready, isFalse); // устройство не умеет — зону не показываем
+    });
+
+    test('dispose владельца отвязывает обработчиков общего плагина', () async {
+      final api = FakeSpeechApi();
+      final dictation = _engine(api);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+      expect(api.onStatus, isNotNull);
 
       dictation.dispose();
-      api.initializeGate!.complete(true);
-      await preparing; // notifyListeners после dispose — assertion
+      await _settle();
 
+      expect(api.onError, isNull); // плагин не держит уничтоженную диктовку
+      expect(api.onStatus, isNull);
+      expect(api.onResult, isNull);
+    });
+
+    test('dispose при слушании гасит распознавание и больше не нотифицирует', () async {
+      final api = FakeSpeechApi();
+      final dictation = _engine(api);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+
+      dictation.dispose();
+      await _settle();
+
+      expect(api.cancelCalls, 1);
       expect(dictation.ready, isFalse);
-      await dictation.finish(); // тоже не бросает
+      api.deliver('Поздно'); // поздние колбэки мимо
+      api.fail();
     });
   });
 }

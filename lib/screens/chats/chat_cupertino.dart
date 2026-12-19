@@ -111,6 +111,8 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
     onDenied: _micDenied,
     dictation: _dictation,
     onDictation: _dictated,
+    onDictationFailed: _dictationFailed,
+    onRecordFailed: _recordFailed,
     dictationLanguage: LocaleSettings.currentLocale.languageCode,
   );
   final _focus = FocusNode();
@@ -126,6 +128,21 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _focus.canRequestFocus) _focus.requestFocus();
     });
+  }
+
+  /// Голосовое не записалось — говорим, иначе нажатие микрофона просто
+  /// «ничего не сделало».
+  void _recordFailed() {
+    if (!mounted) return;
+    showChatToast(context, context.t.screenChat.voiceRecordFailed);
+  }
+
+  /// Диктовка сорвалась — объясняем почему (вместо молчаливого «ничего не
+  /// произошло»).
+  void _dictationFailed(DictationFailure failure) {
+    if (!mounted) return;
+    final t = context.t.screenChat;
+    showChatToast(context, failure == DictationFailure.unsupported ? t.voiceDictateUnsupported : t.voiceDictateFailed);
   }
 
   /// Ключи строк ленты — для прокрутки к найденному (поиск по чату).

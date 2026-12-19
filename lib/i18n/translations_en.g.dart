@@ -2006,6 +2006,15 @@ class Translations$screenChat$en {
 	/// en: 'Dictate as text instead of a voice message'
 	String get voiceDictateTarget => 'Dictate as text instead of a voice message';
 
+	/// en: 'Dictation is unavailable: this device has no on-device speech recognition for the app language.'
+	String get voiceDictateUnsupported => 'Dictation is unavailable: this device has no on-device speech recognition for the app language.';
+
+	/// en: 'Speech recognition failed'
+	String get voiceDictateFailed => 'Speech recognition failed';
+
+	/// en: 'Could not record a voice message'
+	String get voiceRecordFailed => 'Could not record a voice message';
+
 	/// en: 'Playback speed'
 	String get voiceSpeed => 'Playback speed';
 
@@ -6622,6 +6631,9 @@ extension on Translations {
 			'screenChat.voiceHoldHint' => 'Hold to record',
 			'screenChat.voiceDictateSpeak' => 'Speaking…',
 			'screenChat.voiceDictateTarget' => 'Dictate as text instead of a voice message',
+			'screenChat.voiceDictateUnsupported' => 'Dictation is unavailable: this device has no on-device speech recognition for the app language.',
+			'screenChat.voiceDictateFailed' => 'Speech recognition failed',
+			'screenChat.voiceRecordFailed' => 'Could not record a voice message',
 			'screenChat.voiceSpeed' => 'Playback speed',
 			'screenChat.micDeniedTitle' => 'No microphone access',
 			'screenChat.micDeniedMessage' => 'Allow microphone access in Settings to record voice messages.',
@@ -7057,11 +7069,11 @@ extension on Translations {
 			'screenTickets.card.support' => 'Iperon Support',
 			'screenTickets.card.you' => 'You',
 			'screenTickets.card.statusChanged' => ({required Object status}) => 'Status changed to “${status}”',
+			_ => null,
+		} ?? switch (path) {
 			'screenTickets.card.inputPlaceholder' => 'Message to support',
 			'screenTickets.card.send' => 'Send',
 			'screenTickets.card.finishedNote' => 'The ticket is closed. Support won\'t reply to it anymore — open a new one if needed.',
-			_ => null,
-		} ?? switch (path) {
 			'screenTickets.card.closeTicket' => 'Close ticket',
 			'screenTickets.card.closeTitle' => 'Close the ticket?',
 			'screenTickets.card.closeMessage' => 'Support won\'t reply to this ticket anymore. This can\'t be undone.',
@@ -7571,11 +7583,11 @@ extension on Translations {
 			'chatAction.linkInvalid' => 'This link is invalid or has expired.',
 			'chatAction.linksLimit' => 'The invite link limit has been reached.',
 			'chatAction.usernameTaken' => 'This link is already taken.',
+			_ => null,
+		} ?? switch (path) {
 			'chatAction.usernameInvalid' => 'The link must be 5–24 characters: Latin letters, digits and «_».',
 			'chatAction.newcomerRestricted' => 'You joined this group recently: for now you can only send text without links or media.',
 			'chatAction.slowModeWait' => 'Slow mode is on in this group — the message will be sent when the wait is over.',
-			_ => null,
-		} ?? switch (path) {
 			'chatAction.pollClosed' => 'This poll has already ended.',
 			'chatAction.pollForward' => 'Polls can\'t be forwarded.',
 			'chatAction.mediaInvalid' => 'Couldn\'t change the attachments: this combination or type of attachments isn\'t allowed in this message.',

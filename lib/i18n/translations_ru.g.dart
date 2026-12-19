@@ -857,6 +857,9 @@ class _Translations$screenChat$ru extends Translations$screenChat$en {
 	@override String get voiceHoldHint => 'Удерживайте, чтобы записать';
 	@override String get voiceDictateSpeak => 'Говорите…';
 	@override String get voiceDictateTarget => 'Продиктовать текстом вместо голосового';
+	@override String get voiceDictateUnsupported => 'Диктовка недоступна: на устройстве нет офлайн-распознавания для языка приложения.';
+	@override String get voiceDictateFailed => 'Не удалось распознать речь';
+	@override String get voiceRecordFailed => 'Не удалось записать голосовое сообщение';
 	@override String get voiceSpeed => 'Скорость воспроизведения';
 	@override String get micDeniedTitle => 'Нет доступа к микрофону';
 	@override String get micDeniedMessage => 'Разрешите доступ к микрофону в настройках, чтобы записывать голосовые сообщения.';
@@ -3187,6 +3190,9 @@ extension on TranslationsRu {
 			'screenChat.voiceHoldHint' => 'Удерживайте, чтобы записать',
 			'screenChat.voiceDictateSpeak' => 'Говорите…',
 			'screenChat.voiceDictateTarget' => 'Продиктовать текстом вместо голосового',
+			'screenChat.voiceDictateUnsupported' => 'Диктовка недоступна: на устройстве нет офлайн-распознавания для языка приложения.',
+			'screenChat.voiceDictateFailed' => 'Не удалось распознать речь',
+			'screenChat.voiceRecordFailed' => 'Не удалось записать голосовое сообщение',
 			'screenChat.voiceSpeed' => 'Скорость воспроизведения',
 			'screenChat.micDeniedTitle' => 'Нет доступа к микрофону',
 			'screenChat.micDeniedMessage' => 'Разрешите доступ к микрофону в настройках, чтобы записывать голосовые сообщения.',
@@ -3622,11 +3628,11 @@ extension on TranslationsRu {
 			'screenTickets.card.support' => 'Поддержка Iperon',
 			'screenTickets.card.you' => 'Вы',
 			'screenTickets.card.statusChanged' => ({required Object status}) => 'Статус изменён на «${status}»',
+			_ => null,
+		} ?? switch (path) {
 			'screenTickets.card.inputPlaceholder' => 'Сообщение поддержке',
 			'screenTickets.card.send' => 'Отправить',
 			'screenTickets.card.finishedNote' => 'Обращение закрыто. Поддержка больше не ответит по нему — при необходимости заведите новое.',
-			_ => null,
-		} ?? switch (path) {
 			'screenTickets.card.closeTicket' => 'Закрыть обращение',
 			'screenTickets.card.closeTitle' => 'Закрыть обращение?',
 			'screenTickets.card.closeMessage' => 'Поддержка больше не ответит по этому обращению. Отменить закрытие нельзя.',
@@ -4136,11 +4142,11 @@ extension on TranslationsRu {
 			'chatAction.linkInvalid' => 'Ссылка недействительна или устарела.',
 			'chatAction.linksLimit' => 'Достигнут предел ссылок-приглашений.',
 			'chatAction.usernameTaken' => 'Эта ссылка уже занята.',
+			_ => null,
+		} ?? switch (path) {
 			'chatAction.usernameInvalid' => 'Ссылка — от 5 до 24 символов: латиница, цифры и «_».',
 			'chatAction.newcomerRestricted' => 'Вы недавно вступили в группу: пока можно отправлять только текст без ссылок и медиа.',
 			'chatAction.slowModeWait' => 'В группе включён медленный режим — сообщение отправится, когда закончится ожидание.',
-			_ => null,
-		} ?? switch (path) {
 			'chatAction.pollClosed' => 'Опрос уже завершён.',
 			'chatAction.pollForward' => 'Опрос нельзя переслать.',
 			'chatAction.mediaInvalid' => 'Не удалось изменить вложения: такое сочетание или вид вложений в этом сообщении недопустим.',

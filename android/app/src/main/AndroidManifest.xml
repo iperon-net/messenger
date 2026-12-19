@@ -170,5 +170,11 @@
             <action android:name="android.intent.action.DIAL"/>
             <data android:scheme="tel"/>
         </intent>
+        <!-- Диктовка (план 28, speech_to_text): на Android 11+ без этого запроса
+             система не показывает сервисы распознавания речи — плагин отвечает
+             recognizerNotAvailable, и зона «→A» не появляется. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
+        </intent>
     </queries>
 </manifest>

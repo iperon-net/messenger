@@ -53,6 +53,7 @@ void main() {
     await getIt.reset();
     getIt.registerSingleton<Logger>(Logger());
     await AppLocale.ru.build();
+    VoiceRecorder.dictationSwitchDelay = Duration.zero;
     await LocaleSettings.setLocale(AppLocale.ru);
   });
 

@@ -49,6 +49,15 @@ class VoiceRecorder extends ChangeNotifier {
   /// Надиктованный текст: вставить в поле ввода у курсора.
   final void Function(String text)? onDictation;
 
+  /// Диктовка сорвалась — пользователю нужно объяснить почему (текст уже
+  /// набран: слушание прекратилось, отпускание вставит сказанное; не набран:
+  /// всё отменено).
+  final void Function(DictationFailure failure)? onDictationFailed;
+
+  /// Голосовое не записалось: натив не стартовал или запись не остановилась,
+  /// сообщения не будет — молчать об этом нельзя.
+  final void Function()? onRecordFailed;
+
   /// Язык приложения для распознавания (BCP-47 без региона, `ru`/`en`).
   final String dictationLanguage;
 
@@ -58,9 +67,12 @@ class VoiceRecorder extends ChangeNotifier {
     this.canStart,
     this.dictation,
     this.onDictation,
+    this.onDictationFailed,
+    this.onRecordFailed,
     this.dictationLanguage = 'en',
   }) {
     dictation?.addListener(notifyListeners);
+    dictation?.onFailure = _dictationFailed;
   }
 
   static const cancelDistance = 110.0;
@@ -88,7 +100,15 @@ class VoiceRecorder extends ChangeNotifier {
   /// Короче — не отправляем, подсказываем «Удерживайте».
   static const minDuration = Duration(milliseconds: 700);
 
-  final _recorder = AudioRecorder();
+  /// Пауза между остановкой записи голосового и стартом распознавания:
+  /// плагину речи нужно отдышаться после чужого звука (его README).
+  /// Не const: тесты укорачивают.
+  @visibleForTesting
+  static Duration dictationSwitchDelay = const Duration(milliseconds: 150);
+
+  /// Плагин записи. Не final: рекордер, который не поддался ни cancel, ни
+  /// stop, освобождается сразу и заменяется новым.
+  AudioRecorder _recorder = AudioRecorder();
   final _clock = Stopwatch();
   final _levels = <double>[];
   Timer? _tick;
@@ -96,6 +116,19 @@ class VoiceRecorder extends ChangeNotifier {
   StreamSubscription<Amplitude>? _amplitude;
   bool _starting = false;
   bool _releasedWhileStarting = false;
+
+  /// Плагин записи держит микрофон. В диктовке — нет: микрофон у одного
+  /// потребителя, плагины записи и распознавания не работают одновременно.
+  bool _voiceRunning = false;
+
+  /// Идущая остановка нативной записи. Новая запись ждёт её: запасной `stop`
+  /// старого стирания иначе мог бы остановить уже новую запись.
+  Future<void>? _discarding;
+
+  /// Нативный вызов плагина записи не должен висеть вечно: не вернулся —
+  /// считается сбоем (см. `_haltNative`). Не const: тесты укорачивают.
+  @visibleForTesting
+  static Duration nativeTimeout = const Duration(seconds: 3);
 
   VoiceRecordState state = VoiceRecordState.idle;
   Duration get elapsed => _clock.elapsed;
@@ -109,14 +142,28 @@ class VoiceRecorder extends ChangeNotifier {
   /// Короткий тап — подсказка «Удерживайте, чтобы записать».
   bool holdHint = false;
 
-  /// Палец дошёл до «→A», идёт диктовка; режим липкий до отпускания.
+  /// Палец дошёл до «→A», идёт диктовка; режим липкий до отпускания. Запись
+  /// голосового к этому моменту стёрта: отпускание где угодно — текст (пустой
+  /// текст — отмена), вернуться к голосовому в этом жесте нельзя.
   bool _dictating = false;
   bool get dictating => _dictating;
+
+  /// Номер входа в зону «→A»: переключение на распознаватель идёт с
+  /// ожиданиями, поздние шаги прошлого жеста — мимо.
+  int _dictationAttempt = 0;
 
   /// Отложенные колбэки (завершение `start` диктовки) после dispose мимо.
   bool _disposed = false;
 
   bool get active => state != VoiceRecordState.idle;
+
+  /// Тестам: эмуляция успешного `press()` — нативный плагин записи не трогаем.
+  @visibleForTesting
+  void debugMarkVoiceRunning() => _voiceRunning = true;
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
 
   /// Есть доступ к микрофону; нет — спрашиваем (запись не начинаем: палец всё
   /// равно отпустят ради системного диалога) или [onDenied]. На macOS нет
@@ -150,6 +197,8 @@ class VoiceRecorder extends ChangeNotifier {
     if (active || _starting) return;
     if (canStart?.call() == false) return;
     if (!await _microphoneAllowed()) return;
+    // Чат закрыли, пока спрашивали разрешение.
+    if (_disposed) return;
     _starting = true;
     _releasedWhileStarting = false;
     await VoicePlayer.instance.stop();
@@ -158,32 +207,53 @@ class VoiceRecorder extends ChangeNotifier {
     // распознавание речи, дальше зона «→A» уже видна (не ждём — запись не
     // должна ждать системный диалог).
     unawaited(dictation?.prepare(languageCode: dictationLanguage) ?? Future.value());
+    await _discarding;
+    if (_disposed) return;
     try {
       // Десктоп: микрофон из «Настройки → Общие» (если подключён).
       final device = AppPlatform.isDesktop
           ? await MediaDevices.recordingMicrophone(_recorder, await getIt.get<DeviceRepositories>().settingsDevice.getAll())
           : null;
-      await _recorder.start(
-        RecordConfig(
-          // AAC-LC моно 32 кбит/с: ~240 КБ в минуту, играется везде.
-          encoder: AudioEncoder.aacLc,
-          bitRate: 32000,
-          sampleRate: 44100,
-          numChannels: 1,
-          noiseSuppress: true,
-          device: device,
-          iosConfig: const IosRecordConfig(
-            categoryOptions: [IosAudioCategoryOption.defaultToSpeaker, IosAudioCategoryOption.allowBluetooth],
-          ),
-        ),
-        path: await _newPath(),
-      );
+      await _recorder
+          .start(
+            RecordConfig(
+              // AAC-LC моно 32 кбит/с: ~240 КБ в минуту, играется везде.
+              encoder: AudioEncoder.aacLc,
+              bitRate: 32000,
+              sampleRate: 44100,
+              numChannels: 1,
+              noiseSuppress: true,
+              device: device,
+              iosConfig: const IosRecordConfig(
+                categoryOptions: [IosAudioCategoryOption.defaultToSpeaker, IosAudioCategoryOption.allowBluetooth],
+              ),
+            ),
+            path: await _newPath(),
+          )
+          .timeout(nativeTimeout);
+    } on TimeoutException {
+      // Натив не вернулся: семафор рекордера занят, и поздний запуск мог бы
+      // остаться без хозяина — рекордер заменяем.
+      _starting = false;
+      _logNativeTimeout('start');
+      await _replaceRecorder(hung: true);
+      onRecordFailed?.call();
+      return;
     } catch (e, s) {
       getIt.get<Logger>().handle(e, s, 'VoiceRecorder.start');
       _starting = false;
+      onRecordFailed?.call();
+      return;
+    }
+    if (_disposed) {
+      // Чат закрыли, пока натив запускался: запись могла начаться уже после
+      // dispose — микрофон освобождаем, таймеры и подписки не создаём.
+      _starting = false;
+      unawaited(_discardNative('late start'));
       return;
     }
     _starting = false;
+    _voiceRunning = true;
     _levels.clear();
     level = 0;
     drag = Offset.zero;
@@ -192,13 +262,13 @@ class VoiceRecorder extends ChangeNotifier {
     _clock
       ..reset()
       ..start();
-    _tick = Timer.periodic(const Duration(milliseconds: 100), (_) => notifyListeners());
+    _tick = Timer.periodic(const Duration(milliseconds: 100), (_) => _notify());
     _amplitude = _recorder.onAmplitudeChanged(const Duration(milliseconds: 50)).listen((a) {
       // dBFS: −45 и тише — тишина, 0 — максимум.
       level = ((a.current + 45) / 45).clamp(0.0, 1.0);
       _levels.add(level);
     });
-    notifyListeners();
+    _notify();
     // Отпустили, пока запись запускалась, — это короткий тап.
     if (_releasedWhileStarting) await release();
   }
@@ -210,7 +280,7 @@ class VoiceRecorder extends ChangeNotifier {
     drag = Offset(math.min(0, drag.dx + delta.dx), math.min(0, drag.dy + delta.dy));
     // В диктовке жест уже сделан: палец болтается, пока говорим.
     if (_dictating) {
-      notifyListeners();
+      _notify();
       return;
     }
     final canDictate = dictation?.ready ?? false;
@@ -223,27 +293,118 @@ class VoiceRecorder extends ChangeNotifier {
       HapticFeedback.mediumImpact();
       state = VoiceRecordState.locked;
       drag = Offset.zero;
-      notifyListeners();
+      _notify();
       return;
     }
     if (canDictate && dictationZone(drag)) {
       HapticFeedback.mediumImpact();
       _dictating = true;
-      unawaited(
-        dictation!.start().then((ok) {
-          // Рекордер пережил завершение (dispose при диктовке) — мимо.
-          if (_disposed || ok) return;
-          // Распознавание сорвалось — зона до конца запуска скрыта,
-          // палец продолжает обычную запись голосового.
-          _dictating = false;
-          notifyListeners();
-        }),
-      );
+      unawaited(_beginDictation(++_dictationAttempt));
     }
-    notifyListeners();
+    _notify();
   }
 
-  /// Палец отпущен: диктовка — текст (голосовое отбрасывается); запись —
+  /// Палец дошёл до «→A». Микрофон у одного потребителя: запись голосового
+  /// прекращается и стирается, дальше слушает только распознаватель — плагины
+  /// не умеют писать и распознавать одновременно (на iOS это два AVAudioEngine
+  /// на одном входе). Таймер панели тикает дальше, как в Telegram.
+  Future<void> _beginDictation(int attempt) async {
+    if (!await _discardVoice()) {
+      // Голосовое не стёрлось — микрофон может быть занят записью;
+      // распознаватель не стартуем.
+      if (_disposed || !_dictating || attempt != _dictationAttempt) return;
+      _reset();
+      onDictationFailed?.call(DictationFailure.notStarted);
+      return;
+    }
+    await Future<void>.delayed(dictationSwitchDelay);
+    if (_disposed || !_dictating || attempt != _dictationAttempt) return;
+    // Сбой объяснит движок через onFailure; без объяснения он отказывает
+    // молча (готовность пропала за время переключения) — говорим сами.
+    final started = await dictation?.start() ?? false;
+    if (started || _disposed || !_dictating || attempt != _dictationAttempt) return;
+    _dictating = false;
+    _reset();
+    onDictationFailed?.call(DictationFailure.notStarted);
+  }
+
+  /// Остановить и стереть запись голосового; таймер не трогаем. `false` —
+  /// стереть не вышло: запись, возможно, ещё пишется, микрофон не отдавать.
+  Future<bool> _discardVoice() {
+    if (!_voiceRunning) return Future<bool>.value(true);
+    _voiceRunning = false;
+    _amplitude?.cancel();
+    _amplitude = null;
+    _levels.clear();
+    level = 0;
+    return _discarding = _discardVoiceNow().whenComplete(() => _discarding = null);
+  }
+
+  Future<bool> _discardVoiceNow() async => (await _haltNative(delete: true)).direct;
+
+  /// Остановить нативную запись, перепробовав оба способа: [delete] — стереть
+  /// (`cancel`), иначе сохранить и вернуть путь (`stop`). Не вышло — другим
+  /// способом: запись не спасти, но микрофон свободен; не вышло и это —
+  /// рекордер завис, освобождаем его и заводим новый. `direct` — сработал
+  /// первый способ.
+  Future<({bool direct, String? path})> _haltNative({required bool delete}) async {
+    try {
+      if (delete) {
+        await _recorder.cancel().timeout(nativeTimeout);
+        return (direct: true, path: null);
+      }
+      return (direct: true, path: await _recorder.stop().timeout(nativeTimeout));
+    } on TimeoutException {
+      // Вызов завис: семафор плагина занят, второй до платформы не дойдёт —
+      // сразу новый рекордер, не заставляя палец ждать ещё два таймаута.
+      _logNativeTimeout(delete ? 'cancel' : 'stop');
+      await _replaceRecorder(hung: true);
+      return (direct: false, path: null);
+    } catch (e, s) {
+      getIt.get<Logger>().handle(e, s, delete ? 'VoiceRecorder.cancel' : 'VoiceRecorder.stop');
+    }
+    try {
+      if (delete) {
+        final path = await _recorder.stop().timeout(nativeTimeout);
+        if (path != null) _deleteQuietly(path);
+      } else {
+        await _recorder.cancel().timeout(nativeTimeout);
+      }
+    } catch (e, s) {
+      getIt.get<Logger>().handle(e, s, 'VoiceRecorder.fallback');
+      await _replaceRecorder();
+    }
+    return (direct: false, path: null);
+  }
+
+  /// Рекордер не поддался ни cancel, ни stop и держит микрофон — дольше,
+  /// чем открыта панель. После зависшего вызова ([hung]) его семафор занят, и
+  /// каждая следующая запись ждала бы вечно: заводим новый экземпляр (чат
+  /// уже закрыт — новый некому освободить), зависший освобождаем в фоне —
+  /// не вышло, только лог: достучаться до него больше нельзя.
+  Future<void> _replaceRecorder({bool hung = false}) async {
+    final stuck = _recorder;
+    if (!_disposed) _recorder = AudioRecorder();
+    final disposing = stuck.dispose().timeout(nativeTimeout).catchError((Object e, StackTrace s) {
+      getIt.get<Logger>().handle(e, s, 'VoiceRecorder.replaceRecorder');
+    });
+    if (!hung) await disposing;
+  }
+
+  void _logNativeTimeout(String call) {
+    getIt.get<Logger>().warning('VoiceRecorder.$call did not return within $nativeTimeout');
+  }
+
+  /// Освободить микрофон нативного рекордера (запись началась без хозяина).
+  Future<void> _discardNative(String what) async {
+    try {
+      await _recorder.cancel().timeout(nativeTimeout);
+    } catch (e, s) {
+      getIt.get<Logger>().handle(e, s, 'VoiceRecorder.$what');
+    }
+  }
+
+  /// Палец отпущен: диктовка — текст (голосовое уже стёрто); запись —
   /// отправить; «замок» — продолжаем писать.
   Future<void> release() async {
     if (_starting) {
@@ -254,15 +415,41 @@ class VoiceRecorder extends ChangeNotifier {
       await _finishDictation();
       return;
     }
-    if (state == VoiceRecordState.recording) await send();
+    if (state == VoiceRecordState.recording) {
+      // Голосовое стёрто, а диктовка не началась (отпущен в момент
+      // переключения) — отправлять нечего.
+      if (_voiceRunning) {
+        await send();
+      } else {
+        _reset();
+      }
+    }
   }
 
-  /// Палец отпущен в диктовке: голосовое отбрасывается всегда; текст пуст —
-  /// это просто отмена (решение плана 28), непустой — в [onDictation].
+  /// Палец отпущен в диктовке: текст пуст — это просто отмена (решение плана
+  /// 28), непустой — в [onDictation].
   Future<void> _finishDictation() async {
     final text = await _stopDictation();
-    if (active) await cancel();
+    await _discardVoice(); // отпущен раньше, чем запись успели стереть
+    _reset();
     if (text.isNotEmpty) onDictation?.call(text);
+  }
+
+  /// Диктовка сорвалась (движок уже погасил распознавание). Голосовое стёрто
+  /// в начале диктовки — продолжать нечем. Что-то успело распознаться —
+  /// текст остаётся в пилюле до отпускания, но слушание прекратилось:
+  /// молчать нельзя, пользователь говорил бы впустую. Ничего не успело —
+  /// отменяем.
+  void _dictationFailed(DictationFailure failure) {
+    if (_disposed || !_dictating) return;
+    onDictationFailed?.call(failure);
+    if (dictation?.text.trim().isNotEmpty ?? false) {
+      _notify();
+      return;
+    }
+    _dictating = false;
+    unawaited(dictation?.finish() ?? Future<void>.value());
+    _reset();
   }
 
   /// Погасить диктовку, вернув накопленный текст ('' — диктовки не было).
@@ -279,11 +466,15 @@ class VoiceRecorder extends ChangeNotifier {
   }
 
   Future<void> send() async {
-    if (!active) return;
+    if (!active || !_voiceRunning) return;
     final duration = _clock.elapsed;
     final waveform = _waveform();
     final path = await _stop();
-    if (path == null) return;
+    if (path == null) {
+      // Запись не остановилась — голосовое не спасти.
+      onRecordFailed?.call();
+      return;
+    }
     if (duration < minDuration) {
       _deleteQuietly(path);
       _showHint();
@@ -296,22 +487,21 @@ class VoiceRecorder extends ChangeNotifier {
   Future<void> cancel() async {
     if (!active) return;
     await _stopDictation();
+    final voice = _voiceRunning;
+    _voiceRunning = false;
     _reset();
-    try {
-      await _recorder.cancel();
-    } catch (e, s) {
-      getIt.get<Logger>().handle(e, s, 'VoiceRecorder.cancel');
-    }
+    if (!voice) return;
+    final halting = _haltNative(delete: true);
+    _discarding = halting.whenComplete(() => _discarding = null);
+    await halting;
   }
 
   Future<String?> _stop() async {
+    _voiceRunning = false;
     _reset();
-    try {
-      return await _recorder.stop();
-    } catch (e, s) {
-      getIt.get<Logger>().handle(e, s, 'VoiceRecorder.stop');
-      return null;
-    }
+    final halting = _haltNative(delete: false);
+    _discarding = halting.whenComplete(() => _discarding = null);
+    return (await halting).path;
   }
 
   void _reset() {
@@ -323,16 +513,16 @@ class VoiceRecorder extends ChangeNotifier {
     drag = Offset.zero;
     level = 0;
     _dictating = false;
-    notifyListeners();
+    _notify();
   }
 
   void _showHint() {
     holdHint = true;
-    notifyListeners();
+    _notify();
     _hintTimer?.cancel();
     _hintTimer = Timer(const Duration(milliseconds: 1600), () {
       holdHint = false;
-      notifyListeners();
+      _notify();
     });
   }
 
@@ -366,22 +556,29 @@ class VoiceRecorder extends ChangeNotifier {
   void dispose() {
     _hintTimer?.cancel();
     dictation?.removeListener(notifyListeners);
-    // Гасим диктовку (микрофон распознавания не должен остаться активным
-    // после закрытия чата) и синхронно состояние — пока нотификации живы:
-    // cancel() с диктовкой мог бы отложить _reset() за пределы dispose().
-    unawaited(_stopDictation());
+    dictation?.onFailure = null;
+    final voice = _voiceRunning;
+    // Синхронно, пока нотификации живы: сброс не откладывается за dispose().
+    _dictating = false;
     _reset();
     _disposed = true;
-    if (active) {
-      // Нативную запись дополнительно гасим cancel'ом плагина — безвредно
-      // и после его dispose; ошибки не проглатываем.
+    // Гасим диктовку (микрофон распознавания не должен остаться активным
+    // после закрытия чата) и нативную запись; ошибки не проглатываем.
+    unawaited(dictation?.finish() ?? Future<void>.value());
+    if (voice) {
       unawaited(
         _recorder.cancel().catchError((Object e, StackTrace s) {
           getIt.get<Logger>().handle(e, s, 'VoiceRecorder.dispose.cancel');
         }),
       );
     }
-    _recorder.dispose();
+    // Ошибки плагина здесь никому не показать — чат закрыт; логируем, а не
+    // роняем зону.
+    unawaited(
+      _recorder.dispose().catchError((Object e, StackTrace s) {
+        getIt.get<Logger>().handle(e, s, 'VoiceRecorder.dispose.recorder');
+      }),
+    );
     super.dispose();
   }
 }
