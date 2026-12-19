@@ -10,6 +10,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 class FakeSpeechApi implements SpeechApi {
   bool initializeResult = true;
   Object? initializeError;
+  int initializeCalls = 0;
 
   /// Если задан — initialize ждёт его завершения (гонки с dispose).
   Completer<bool>? initializeGate;
@@ -17,6 +18,9 @@ class FakeSpeechApi implements SpeechApi {
   Object? localesError;
   bool startResult = true; // false — сбой старта (ListenFailedException из плагина)
   Object? startError;
+
+  /// Если задан — start ждёт его завершения (устаревший start с сбоем).
+  Completer<void>? startGate;
 
   final List<String> startedLocaleIds = [];
   bool cancelled = false;
@@ -27,6 +31,7 @@ class FakeSpeechApi implements SpeechApi {
   Future<bool> initialize({void Function(SpeechRecognitionError error)? onError, void Function(String status)? onStatus}) async {
     if (initializeError != null) throw initializeError!;
     this.onError = onError;
+    initializeCalls++;
     if (initializeGate != null) await initializeGate!.future;
     return initializeResult;
   }
@@ -39,6 +44,7 @@ class FakeSpeechApi implements SpeechApi {
 
   @override
   Future<void> start({required String localeId, required void Function(SpeechRecognitionResult result) onResult}) async {
+    if (startGate != null) await startGate!.future;
     if (startError != null) throw startError!;
     if (!startResult) throw Exception('listen failed');
     startedLocaleIds.add(localeId);

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
@@ -118,34 +120,33 @@ class VoiceDictation extends ChangeNotifier {
   /// Накопленный надиктованный текст (частичные результаты поверх друг друга).
   String get text => _text;
 
-  /// Готовит движок к показу зоны «→A»: один раз за запуск инициализирует
-  /// распознавание и выбирает локаль по языку приложения. Не бросает и не
-  /// спрашивает ничего второй раз — недоступность просто скрывает зону.
-  /// Первый вызов на iOS может показать системный запрос на распознавание
-  /// речи; зовётся при нажатии микрофона, а не при открытии чата.
+  /// Готовит движок к показу зоны «→A»: инициализирует распознавание и
+  /// выбирает локаль по языку приложения. Не бросает — недоступность просто
+  /// скрывает зону. Первый вызов на iOS может показать системный запрос на
+  /// распознавание речи; зовётся при нажатии микрофона, а не при открытии
+  /// чата. Повторные вызовы переподключают обработчики общего плагина на
+  /// эту диктовку (плагин — синглтон, активна последняя).
   Future<void> prepare({required String languageCode}) async {
     if (_broken || _disposed) return;
-    if (!_prepared) {
+    try {
+      _prepared = await _api.initialize(
+        onError: (error) {
+          // Временные ошибки (тишина, «не расслышал») не убивают фичу.
+          if (error.permanent) _break();
+        },
+      );
+    } catch (e, s) {
+      getIt.get<Logger>().handle(e, s, 'voice dictation initialize failed');
+      _broken = true;
+      _notify();
+      return;
+    }
+    if (_prepared && _locales.isEmpty) {
       try {
-        _prepared = await _api.initialize(
-          onError: (error) {
-            // Временные ошибки (тишина, «не расслышал») не убивают фичу.
-            if (error.permanent) _break();
-          },
-        );
+        _locales = (await _api.locales()).map((locale) => locale.localeId).toList();
       } catch (e, s) {
-        getIt.get<Logger>().handle(e, s, 'voice dictation initialize failed');
+        getIt.get<Logger>().handle(e, s, 'voice dictation locales failed');
         _broken = true;
-        _notify();
-        return;
-      }
-      if (_prepared) {
-        try {
-          _locales = (await _api.locales()).map((locale) => locale.localeId).toList();
-        } catch (e, s) {
-          getIt.get<Logger>().handle(e, s, 'voice dictation locales failed');
-          _broken = true;
-        }
       }
     }
     _localeId = _prepared ? dictationLocaleId(languageCode, _locales) : null;
@@ -170,7 +171,8 @@ class VoiceDictation extends ChangeNotifier {
       );
     } catch (e, s) {
       getIt.get<Logger>().handle(e, s, 'voice dictation start failed');
-      _break();
+      // Сбой устаревшей сессии (finish успел раньше) новую не трогает.
+      if (session == _session && !_disposed) _break();
       return false;
     }
     if (session != _session || _disposed) return false;
@@ -201,6 +203,13 @@ class VoiceDictation extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    // Dispose при живом слушании (закрыли чат, не отпустив палец в зоне):
+    // гасим распознавание — микрофон не должен остаться активным.
+    unawaited(
+      _api.cancel().catchError((Object e, StackTrace s) {
+        getIt.get<Logger>().handle(e, s, 'voice dictation dispose cancel');
+      }),
+    );
     super.dispose();
   }
 

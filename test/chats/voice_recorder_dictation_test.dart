@@ -156,6 +156,17 @@ void main() {
 
       recorder.dispose(); // notifyListeners после dispose — assertion
       await _settle();
+      // Распознавание погашено: микрофон не остаётся активным.
+      expect(api.cancelled, isTrue);
+    });
+
+    test('поздний сбой start после dispose — без нотификаций мёртвому', () async {
+      final api = FakeSpeechApi()..startResult = false;
+      final recorder = await _recorder(api);
+
+      recorder.move(const Offset(-70, -95)); // start ещё в полёте
+      recorder.dispose(); // dispose раньше его завершения
+      await _settle(); // .then после dispose — assertion, если без гварда
     });
   });
 }

@@ -113,6 +113,9 @@ class VoiceRecorder extends ChangeNotifier {
   bool _dictating = false;
   bool get dictating => _dictating;
 
+  /// Отложенные колбэки (завершение `start` диктовки) после dispose мимо.
+  bool _disposed = false;
+
   bool get active => state != VoiceRecordState.idle;
 
   /// Есть доступ к микрофону; нет — спрашиваем (запись не начинаем: палец всё
@@ -228,12 +231,12 @@ class VoiceRecorder extends ChangeNotifier {
       _dictating = true;
       unawaited(
         dictation!.start().then((ok) {
-          if (!ok) {
-            // Распознавание сорвалось — зона до конца запуска скрыта,
-            // палец продолжает обычную запись голосового.
-            _dictating = false;
-            notifyListeners();
-          }
+          // Рекордер пережил завершение (dispose при диктовке) — мимо.
+          if (_disposed || ok) return;
+          // Распознавание сорвалось — зона до конца запуска скрыта,
+          // палец продолжает обычную запись голосового.
+          _dictating = false;
+          notifyListeners();
         }),
       );
     }
@@ -363,11 +366,21 @@ class VoiceRecorder extends ChangeNotifier {
   void dispose() {
     _hintTimer?.cancel();
     dictation?.removeListener(notifyListeners);
-    // Синхронно, пока нотификации живы: cancel() с диктовкой мог бы
-    // отложить _reset() за пределы dispose(). Нативную запись дополнительно
-    // гасим cancel'ом плагина — безвредно и после его dispose.
+    // Гасим диктовку (микрофон распознавания не должен остаться активным
+    // после закрытия чата) и синхронно состояние — пока нотификации живы:
+    // cancel() с диктовкой мог бы отложить _reset() за пределы dispose().
+    unawaited(_stopDictation());
     _reset();
-    _recorder.cancel().ignore();
+    _disposed = true;
+    if (active) {
+      // Нативную запись дополнительно гасим cancel'ом плагина — безвредно
+      // и после его dispose; ошибки не проглатываем.
+      unawaited(
+        _recorder.cancel().catchError((Object e, StackTrace s) {
+          getIt.get<Logger>().handle(e, s, 'VoiceRecorder.dispose.cancel');
+        }),
+      );
+    }
     _recorder.dispose();
     super.dispose();
   }

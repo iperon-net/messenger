@@ -168,6 +168,42 @@ void main() {
       expect(dictation.ready, isTrue);
     });
 
+    test('повторный prepare переподключает обработчики общего плагина', () async {
+      final api = FakeSpeechApi();
+      final dictation = VoiceDictation(api: api);
+      await dictation.prepare(languageCode: 'ru');
+      expect(api.initializeCalls, 1);
+
+      // Возврат в чат после другого чата: инициализация плагина idempotent-
+      // на, но обработчики ошибок должны снова указывать на эту диктовку.
+      await dictation.prepare(languageCode: 'ru');
+      expect(api.initializeCalls, 2);
+      expect(dictation.ready, isTrue);
+    });
+
+    test('сбой устаревшего start не ломает новую сессию', () async {
+      final api = FakeSpeechApi()
+        ..startGate = Completer<void>()
+        ..startResult = false;
+      final dictation = VoiceDictation(api: api);
+      await dictation.prepare(languageCode: 'ru');
+
+      unawaited(dictation.start()); // первая сессия висит в гейте
+      await Future<void>.delayed(Duration.zero);
+      await dictation.finish(); // палец отпущен — началась новая сессия
+      expect(dictation.ready, isTrue);
+
+      // Гейт открыт: первый start выбрасывает уже устаревшим.
+      api.startGate!.complete();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(dictation.ready, isTrue); // новая сессия не пострадала
+
+      // Новая попытка (уже без сбоя плагина) работает.
+      api.startResult = true;
+      expect(await dictation.start(), isTrue);
+    });
+
     test('finish раньше завершения start: поздний старт и результаты мимо', () async {
       final api = FakeSpeechApi();
       final dictation = VoiceDictation(api: api);
