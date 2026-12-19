@@ -448,6 +448,38 @@ void main() {
     expect(calls.snapshot.screenSharePending, isFalse);
   });
 
+  test('остановка на iOS сначала заканчивает трансляцию расширения — и в ожидании, и в показе', () async {
+    var finishes = 0;
+    calls.finishIosBroadcast = () async => finishes++;
+
+    calls.snapshot = const CallSnapshot(status: CallStatus.active, callId: callID, remoteUserID: [2], screenSharePending: true);
+    expect(await calls.toggleScreenShare(), CallScreenShareResult.stopped);
+    expect(calls.snapshot.screenSharePending, isFalse);
+    expect(finishes, 1);
+
+    // Показ шёл: публикации в юнит-тесте нет, но расширение всё равно просят закончить —
+    // иначе трансляция пережила бы снятие.
+    calls.snapshot = const CallSnapshot(status: CallStatus.active, callId: callID, remoteUserID: [2], localScreenShare: true);
+    expect(await calls.toggleScreenShare(), CallScreenShareResult.stopped);
+    expect(finishes, 2);
+  });
+
+  test('разбор звонка дожидается конца трансляции расширения (iOS) и затем завершается', () async {
+    final finished = Completer<void>();
+    calls.finishIosBroadcast = () => finished.future;
+    calls.snapshot = const CallSnapshot(status: CallStatus.active, callId: callID, remoteUserID: [2], localScreenShare: true);
+
+    final hangup = calls.hangup();
+    await settle();
+    // Трансляция ещё идёт — звонок не завершаем: иначе сокет закроется первым.
+    expect(calls.snapshot.status, CallStatus.active);
+
+    finished.complete();
+    await hangup;
+    expect(calls.snapshot.status, CallStatus.ended);
+    expect(calls.snapshot.localScreenShare, isFalse);
+  });
+
   test('разбор звонка снимает и демонстрацию, и её ожидание', () async {
     calls.snapshot = const CallSnapshot(
       status: CallStatus.active,

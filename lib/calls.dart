@@ -19,6 +19,10 @@ import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart' show Flu
 import 'package:flutter_webrtc/flutter_webrtc.dart' show DesktopCapturerSource, Helper, SourceType, WebRTC, desktopCapturer;
 import 'package:grpc/grpc.dart' show StatusCode;
 import 'package:livekit_client/livekit_client.dart';
+// BroadcastManager в публичный API livekit_client 2.14.0 не вынесен, а иначе
+// попросить расширение трансляции закончить показ нельзя.
+// ignore: implementation_imports
+import 'package:livekit_client/src/managers/broadcast_manager.dart';
 
 import 'api.dart';
 import 'call_audio_diagnostics.dart';
@@ -641,6 +645,14 @@ class Calls {
   /// Поле ради тестов — как у [requestScreenCapturePermission].
   @visibleForTesting
   late Future<List<DesktopCapturerSource>> Function() screenShareSources = _desktopScreenSources;
+
+  // iOS: показ ведёт расширение трансляции (Broadcast Upload Extension). Снятие
+  // публикации его не останавливает — расширение просят об этом отдельно
+  // ([_finishIosBroadcast]). Поле, а не вызов, ради тестов: трансляции в тесте
+  // нет. Вне iOS — no-op.
+  static const _iosBroadcastStopTimeout = Duration(milliseconds: 500);
+  @visibleForTesting
+  late Future<void> Function() finishIosBroadcast = _finishIosBroadcast;
 
   // Позиция фронтальной/тыловой камеры для switchCamera.
   CameraPosition _cameraPosition = CameraPosition.front;
@@ -1664,9 +1676,15 @@ class Calls {
     _emit(_snapshot.copyWith(screenSharePending: true));
     try {
       if (Platform.isIOS) {
-        await room.localParticipant?.setScreenShareEnabled(true, screenShareCaptureOptions: screenShareOptions(ios: true, desktop: false));
-        // Если трансляция уже шла — дорожка опубликована сразу; иначе ждём событие комнаты.
-        return _snapshot.localScreenShare ? CallScreenShareResult.started : CallScreenShareResult.pending;
+        // Трансляция уже шла — дорожка публикуется сразу. Иначе SDK показал
+        // системный пикер и вернул null: дорожку он опубликует, когда
+        // пользователь выберет в нём Iperon.
+        final publication = await room.localParticipant?.setScreenShareEnabled(
+          true,
+          screenShareCaptureOptions: screenShareOptions(ios: true, desktop: false),
+        );
+        _syncLocalScreenShare();
+        return publication?.track != null ? CallScreenShareResult.started : CallScreenShareResult.pending;
       }
 
       String? sourceId;
@@ -1749,9 +1767,17 @@ class Calls {
     }
   }
 
+  /// Прекращает демонстрацию экрана (план 27) — вместе с ожиданием запуска, если
+  /// открыт системный интерфейс. Состояние ([CallSnapshot.localScreenShare])
+  /// снимается по факту: публикацию убирает SDK. Ошибок не бросает.
   Future<CallScreenShareResult> stopScreenShare() async {
     // Ожидание — сразу: снятие публикации может ждать сигналинга.
     if (_snapshot.screenSharePending) _emit(_snapshot.copyWith(screenSharePending: false));
+    // iOS: трансляцию заканчивает расширение, и до снятия публикации: сокет,
+    // закрытый приложением первым, расширение считает сбоем и показывает ошибку.
+    // По событию окончания SDK снимет публикацию сам; не успело расширение —
+    // снимаем ниже сами.
+    await finishIosBroadcast();
     final room = _room;
     if (room == null || localScreenTrack == null) {
       await stopScreenShareService();
@@ -1801,6 +1827,32 @@ class Calls {
       await _screenShareChannel.invokeMethod<void>('stop');
     } catch (error, stackTrace) {
       logger.handle(error, stackTrace);
+    }
+  }
+
+  // iOS: просит расширение трансляции закончить показ (BroadcastManager.requestStop
+  // из SDK — Darwin-уведомление iOS_BroadcastRequestStop; расширение отвечает
+  // iOS_BroadcastStopped) и ждёт окончания не дольше [_iosBroadcastStopTimeout]:
+  // по событию окончания SDK сам снимает публикацию. Просит и когда, по SDK,
+  // трансляция не идёт: она могла начаться только что, в системном пикере, и
+  // состояние SDK не успело обновиться. Ошибок не бросает: расширение не
+  // ответило — показ прекратит пользователь системным интерфейсом.
+  Future<void> _finishIosBroadcast() async {
+    if (!Platform.isIOS) return;
+    final broadcast = BroadcastManager();
+    final ended = Completer<void>();
+    void onChanged() {
+      if (!broadcast.isBroadcasting && !ended.isCompleted) ended.complete();
+    }
+
+    broadcast.addListener(onChanged);
+    try {
+      await broadcast.requestStop();
+      if (broadcast.isBroadcasting) await ended.future.timeout(_iosBroadcastStopTimeout, onTimeout: () {});
+    } catch (error, stackTrace) {
+      logger.handle(error, stackTrace);
+    } finally {
+      broadcast.removeListener(onChanged);
     }
   }
 
@@ -3881,6 +3933,9 @@ class Calls {
       _cancelIncomingTimeout();
       _cancelConnectTimeout();
       _cancelScreenSharePending();
+      // iOS: трансляцию расширения заканчиваем до разбора комнаты — иначе сокет
+      // закроется первым, и расширение покажет ошибку (см. [stopScreenShare]).
+      await finishIosBroadcast();
       _stopHoldMonitor();
       _stopHoldTone();
       _resetGroup();
