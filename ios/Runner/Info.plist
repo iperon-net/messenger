@@ -170,6 +170,13 @@
 	</array>
 	<key>FlutterDeepLinkingEnabled</key>
 	<true/>
+	<!-- Демонстрация экрана в звонке (docs/plans/27-screen-share.md). Их читают
+	     livekit_client и flutter_webrtc: расширение трансляции ReplayKit и App Group,
+	     через общий контейнер которого расширение передаёт кадры (сокет rtc_SSFD). -->
+	<key>RTCAppGroupIdentifier</key>
+	<string>group.net.iperon.messenger</string>
+	<key>RTCScreenSharingExtension</key>
+	<string>net.iperon.messenger.BroadcastUpload</string>
 	<!-- Экспортное декларирование: только стандартные опубликованные алгоритмы
 	     (TLS, AES/ECDH, ML-KEM/ML-DSA, Argon2id, OPAQUE) — освобождённое
 	     шифрование; ASC больше не ждёт ответа на каждую сборку

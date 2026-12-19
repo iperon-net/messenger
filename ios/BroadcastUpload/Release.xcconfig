@@ -1,0 +1,5 @@
+// Базовый конфиг target'а BroadcastUpload (Release). Не Flutter/Release.xcconfig:
+// тот предназначен приложению (свои ключи подписи CI дописывает именно в него).
+// Generated.xcconfig — ради FLUTTER_BUILD_NAME/NUMBER (версия расширения обязана
+// совпадать с версией приложения).
+#include "../Flutter/Generated.xcconfig"
