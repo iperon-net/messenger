@@ -513,6 +513,91 @@ void main() {
     expect(Calls.holdExclude(callID.toUpperCase(), [callID, '']), [callID]);
   });
 
+  // --- Сигнал удержания (план 26): комнаты в юнит-тесте нет — снимок
+  // публикуем напрямую и смотрим, когда заводится и снимается таймер. ---
+
+  test('сигнал удержания нужен только в разговоре 1-на-1, пока собеседник на другой линии', () {
+    CallSnapshot snapshot({
+      CallStatus status = CallStatus.active,
+      bool onHold = true,
+      bool reconnecting = false,
+      bool remoteReconnecting = false,
+      List<CallParticipant> participants = const [],
+    }) => CallSnapshot(
+      status: status,
+      callId: callID,
+      remoteOnHold: onHold,
+      reconnecting: reconnecting,
+      remoteReconnecting: remoteReconnecting,
+      participants: participants,
+    );
+
+    expect(Calls.holdToneNeeded(snapshot()), isTrue);
+    expect(Calls.holdToneNeeded(snapshot(onHold: false)), isFalse);
+    expect(Calls.holdToneNeeded(snapshot(status: CallStatus.connecting)), isFalse);
+    // Групповой звонок: удержание не синхронизируется.
+    expect(Calls.holdToneNeeded(snapshot(participants: [CallParticipant(userID: other)])), isFalse);
+    // Переподключение любой из сторон: состояние удержания неактуально.
+    expect(Calls.holdToneNeeded(snapshot(reconnecting: true)), isFalse);
+    expect(Calls.holdToneNeeded(snapshot(remoteReconnecting: true)), isFalse);
+  });
+
+  test('состояние удержания уходит при смене, пока не дошло, и повторяется на удержании', () {
+    bool needs({bool onHold = false, bool changed = false, bool? announced, int tick = 1}) =>
+        Calls.holdNeedsPublish(onHold: onHold, changed: changed, announced: announced, tick: tick);
+
+    // В начале звонка ничего не шлём: «не на удержании» — состояние по умолчанию.
+    expect(needs(), isFalse);
+    // Смена — всегда, в обе стороны.
+    expect(needs(onHold: true, changed: true), isTrue);
+    expect(needs(announced: true, changed: true), isTrue);
+    // Не ушло (обрыв, отказ publish) — повторяем каждым тиком, пока не совпадёт.
+    expect(needs(onHold: true, announced: false), isTrue);
+    expect(needs(announced: true), isTrue);
+    expect(needs(onHold: true, announced: true), isFalse);
+    expect(needs(), isFalse);
+    // На удержании — раз в 5 тиков: сообщение могло потеряться на обрыве у собеседника.
+    expect(needs(onHold: true, announced: true, tick: 5), isTrue);
+    expect(needs(onHold: true, announced: true, tick: 6), isFalse);
+    expect(needs(onHold: true, announced: true, tick: 10), isTrue);
+  });
+
+  testWidgets('сигнал удержания звучит с паузой, пока собеседник на другой линии, и снимается', (tester) async {
+    // Время двигает tester.pump, а не настенные часы: под нагрузкой в CI тест не
+    // флапает. Сам объект создаём и разбираем в настоящей зоне (runAsync): разбор
+    // ждёт ответы нативных каналов, которых fake-зона не прокручивает. Таймер
+    // сигнала заводится снимком внутри теста и управляется fake-временем;
+    // проигрывание подменено — просто считаем сигналы.
+    late Calls tone;
+    var plays = 0;
+    await tester.runAsync(() async => tone = Calls()..holdToneDesktop = () async => plays++);
+    const active = CallSnapshot(status: CallStatus.active, callId: callID, remoteUserID: [2]);
+    const onHold = CallSnapshot(status: CallStatus.active, callId: callID, remoteUserID: [2], remoteOnHold: true);
+
+    // Разговор без удержания — тишина.
+    tone.snapshot = active;
+    await tester.pump(const Duration(seconds: 30));
+    expect(plays, 0);
+
+    // Собеседник ушёл на чужой звонок: первый сигнал — через секунду, дальше — с периодом.
+    tone.snapshot = onHold;
+    await tester.pump(const Duration(milliseconds: 999));
+    expect(plays, 0);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(plays, 1);
+    await tester.pump(const Duration(seconds: 5));
+    expect(plays, 2);
+    await tester.pump(const Duration(seconds: 5));
+    expect(plays, 3);
+
+    // Вернулся к разговору — сигнал снят.
+    tone.snapshot = active;
+    await tester.pump(const Duration(seconds: 60));
+    expect(plays, 3);
+
+    await tester.runAsync(tone.dispose);
+  });
+
   test('повторное приглашение того же звонка: второй отказ не съедается дедупом', () async {
     // Групповой звонок: отказались — нас позвали снова под тем же callId.
     await receive(MessageType.CALL_RING, ring());

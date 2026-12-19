@@ -393,6 +393,29 @@ class Calls {
     ),
   );
 
+  // Сигнал удержания (план 26): короткий тон assets/audio/hold.wav (425 Гц,
+  // 0,35 с) для СОБЕСЕДНИКА — раз в [_holdToneEvery], пока наш абонент на
+  // другой линии ([CallSnapshot.remoteOnHold]): иначе активный звонок без
+  // звука выглядит пустым (IPR-Y0YCXQ). Первый сигнал — через [_holdToneFirst],
+  // а не сразу: короткое удержание (чужой звонок, на который не ответили) не
+  // успевает пикнуть. На мобильных играет нативно в аудиосессию звонка
+  // (iOS — AVAudioPlayer, Android — MediaPlayer в потоке голосового звонка;
+  // канал [_callAudioChannel], `playHoldTone`): audioplayers применяет свой
+  // контекст к ОБЩЕЙ сессии — на Android это глобальные режим аудио и громкая
+  // связь, посреди разговора их трогать нельзя. На десктопе сессии нет — там
+  // audioplayers с контекстом гудков. См. [_syncHoldTone].
+  static const _holdToneFirst = Duration(seconds: 1);
+  static const _holdToneEvery = Duration(seconds: 5);
+  AudioPlayer? _holdTone;
+  Timer? _holdToneTimer;
+
+  /// Один сигнал на десктопе. Поле, а не метод, ради теста таймера в
+  /// fake-времени (test/calls/calls_test.dart): он подменяет проигрывание и
+  /// считает вызовы — настоящему плееру нужны ответы нативных каналов, которых
+  /// fake-зона теста не прокручивает.
+  @visibleForTesting
+  late Future<void> Function() holdToneDesktop = _playHoldToneDesktop;
+
   // Таймер отмены исходящего недозвона. Заводится на старте исходящего; если
   // абонент не подключился за [Settings.callRingTimeoutSeconds], сам вызывает
   // [hangup] → уходит `CALL_HANGUP`, и сервер снимает у абонента баннер входящего
@@ -665,11 +688,23 @@ class Calls {
   // разрешений иначе не отследить. См. [_startHoldMonitor]/[_checkHold].
   static const _holdTopic = 'call.hold';
   static const _holdPollInterval = Duration(seconds: 1);
+
+  // На удержании состояние повторяется собеседнику раз в столько тиков опроса:
+  // единственное сообщение теряется на обрыве (у нас или у собеседника — тот
+  // сбрасывает «на другой линии», вернувшись, см. [RoomReconnectingEvent]), а
+  // застрявший баннер и сигнал удержания у него звучали бы до конца звонка.
+  static const _holdRepeatEvery = 5;
   Timer? _holdTimer;
   bool _holdCheckInFlight = false;
+  int _holdTicks = 0;
 
-  // Мы сами на удержании (последнее отправленное собеседнику состояние).
+  // Мы сами на удержании (состояние телефона по последнему опросу).
   bool _localOnHold = false;
+
+  // Что из нашего удержания уже отправлено собеседнику, пока связь была (null —
+  // ничего). Не ушло — повторяем каждым тиком ([_checkHold]).
+  bool? _holdAnnounced;
+  bool _holdSendFailed = false;
 
   // Переподключение. Пропажа собеседника из комнаты (`ParticipantDisconnected`)
   // больше не означает конец разговора: так же выглядит и обрыв сети у него (в
@@ -748,6 +783,11 @@ class Calls {
   /// Текущий снимок без подписки (стартовое значение для UI).
   CallSnapshot get snapshot => _snapshot;
 
+  /// Публикует снимок минуя комнату — для тестов: мониторы состояния в
+  /// [_emit] (PiP, датчик приближения, сигнал удержания) срабатывают как в бою.
+  @visibleForTesting
+  set snapshot(CallSnapshot value) => _emit(value);
+
   /// Изменения снимка звонка (широковещательный поток).
   Stream<CallSnapshot> get snapshots => _snapshotController.stream;
 
@@ -823,6 +863,7 @@ class Calls {
     _snapshot = snapshot;
     _syncIosPip();
     _syncProximity();
+    _syncHoldTone();
     if (!_snapshotController.isClosed) _snapshotController.add(snapshot);
   }
 
@@ -2785,7 +2826,7 @@ class Calls {
         _syncParticipants();
         // Мы уже на удержании, а собеседник вошёл (пере-вошёл) только сейчас —
         // прошлое сообщение он не видел, повторяем.
-        if (_localOnHold) unawaited(_publishHold(true));
+        _resendHold();
         // Атрибуты из JWT приходят вместе с ParticipantInfo — раньше его дорожек.
         if (_e2eeKeyProvider != null) unawaited(_applyPeerE2ee(event.participant));
       })
@@ -2929,14 +2970,17 @@ class Calls {
       })
       ..on<RoomReconnectingEvent>((event) {
         _dbg('reconnecting');
-        if (_hasActiveCall) _emit(_snapshot.copyWith(reconnecting: true));
+        // Пока нас не было, собеседник мог снять удержание — его сообщение до
+        // нас не дошло. Считаем удержание снятым: если он всё ещё на другой
+        // линии, состояние придёт повторно ([_holdRepeatEvery]).
+        if (_hasActiveCall) _emit(_snapshot.copyWith(reconnecting: true, remoteOnHold: false));
       })
       ..on<RoomReconnectedEvent>((event) {
         _dbg('reconnected');
         if (!_hasActiveCall) return;
         _emit(_snapshot.copyWith(reconnecting: false));
         // Пока нас не было, собеседник мог пропустить смену удержания.
-        if (_localOnHold) unawaited(_publishHold(true));
+        _resendHold();
       })
       ..on<RoomDisconnectedEvent>((event) {
         _diag2('RoomDisconnected reason=${event.reason} _roomConnected=$_roomConnected status=${_snapshot.status}');
@@ -3108,6 +3152,68 @@ class Calls {
     }
   }
 
+  // Сигнал удержания (план 26): сверяем нужность с текущим таймером. Зовётся с
+  // каждым снимком — сигнал снимается и при пропаже собеседника, и при
+  // переподключении, и при разборе звонка.
+  void _syncHoldTone() {
+    final needed = holdToneNeeded(_snapshot);
+    if (needed == (_holdToneTimer != null)) return;
+    if (needed) {
+      _startHoldTone();
+    } else {
+      _stopHoldTone();
+    }
+  }
+
+  /// Нужен ли сигнал удержания для снимка [snapshot]: только в разговоре 1-на-1.
+  /// В групповом удержание не синхронизируется; при переподключении любой из
+  /// сторон состояние удержания неактуально — собеседник пришлёт его заново.
+  @visibleForTesting
+  static bool holdToneNeeded(CallSnapshot snapshot) =>
+      snapshot.status == CallStatus.active &&
+      !snapshot.group &&
+      snapshot.remoteOnHold &&
+      !snapshot.reconnecting &&
+      !snapshot.remoteReconnecting;
+
+  void _startHoldTone() {
+    _holdToneTimer = Timer(_holdToneFirst, () {
+      _holdToneTimer = Timer.periodic(_holdToneEvery, (_) => unawaited(_playHoldTone()));
+      unawaited(_playHoldTone());
+    });
+    logger.info('call: hold tone started');
+  }
+
+  void _stopHoldTone() {
+    if (_holdToneTimer == null) return;
+    _holdToneTimer?.cancel();
+    _holdToneTimer = null;
+    logger.info('call: hold tone stopped');
+  }
+
+  // Один сигнал (0,35 с). Мобильные — натив в текущую сессию звонка; ошибки
+  // глушим, как у гудков: сигнал косметика, звонок из-за него падать не должен.
+  Future<void> _playHoldTone() async {
+    try {
+      if (AppPlatform.isDesktop) {
+        await holdToneDesktop();
+      } else if (await _callAudioChannel.invokeMethod<bool>('playHoldTone') != true) {
+        logger.warning('call: hold tone not played');
+      }
+    } catch (error, stackTrace) {
+      logger.handle(error, stackTrace);
+    }
+  }
+
+  // Десктоп: audioplayers с контекстом гудков (сессии звонка здесь нет).
+  Future<void> _playHoldToneDesktop() async {
+    final player = _holdTone ??= AudioPlayer();
+    await player.setAudioContext(_ringbackAudioContext);
+    await player.setReleaseMode(ReleaseMode.stop);
+    await player.setVolume(0.4);
+    await player.play(AssetSource('audio/hold.wav'));
+  }
+
   // Заводит таймер отмены исходящего недозвона (см. [_ringTimer]). По истечении —
   // если абонент так и не подключился (звонок ещё в статусе outgoing именно с
   // этим callId) — вешаем трубку сами. `hangup` шлёт `CALL_HANGUP` (сервер снимет
@@ -3266,6 +3372,7 @@ class Calls {
       _cancelIncomingTimeout();
       _cancelConnectTimeout();
       _stopHoldMonitor();
+      _stopHoldTone();
       _resetGroup();
       _cancelPeerGone();
 
@@ -3509,6 +3616,15 @@ class Calls {
     if (_holdTimer != null) unawaited(_checkHold());
   }
 
+  /// После обрыва (нашего или собеседника) отправленное удержание больше не
+  /// считается доставшим: собеседник мог пропустить и «на другой линии», и его
+  /// снятие (вернувшись, он сбрасывает плашку сам). Шлём заново сразу, а не
+  /// вышло (связь ещё не вернулась) — повторит ближайший тик: [_holdAnnounced]
+  /// не сходится с [_localOnHold].
+  void _resendHold() {
+    if (_localOnHold || _holdAnnounced == true) unawaited(_publishHold(_localOnHold));
+  }
+
   void _startHoldMonitor() {
     _stopHoldMonitor();
     _holdTimer = Timer.periodic(_holdPollInterval, (_) => unawaited(_checkHold()));
@@ -3518,7 +3634,10 @@ class Calls {
     _holdTimer?.cancel();
     _holdTimer = null;
     _holdCheckInFlight = false;
+    _holdTicks = 0;
     _localOnHold = false;
+    _holdAnnounced = null;
+    _holdSendFailed = false;
   }
 
   // Один тик опроса удержания: сверяем занятость телефона другим звонком с
@@ -3541,15 +3660,21 @@ class Calls {
           }) ??
           false;
       // Звонок мог смениться/завершиться, пока ждали ответа канала.
-      if (_holdTimer == null || callId != _snapshot.callId || onHold == _localOnHold) return;
-      _localOnHold = onHold;
-      logger.info('call: local on hold=$onHold');
-      await _publishHold(onHold);
+      if (_holdTimer == null || callId != _snapshot.callId) return;
+      _holdTicks++;
+      final changed = onHold != _localOnHold;
+      if (changed) {
+        _localOnHold = onHold;
+        logger.info('call: local on hold=$onHold');
+      }
+      if (holdNeedsPublish(onHold: onHold, changed: changed, announced: _holdAnnounced, tick: _holdTicks)) {
+        await _publishHold(onHold);
+      }
       // Другой звонок закончился — возвращаем себе звук. iOS без CallKit: после
       // прерывания сессия могла остаться неактивной, поднимаем её заново (отказ
       // уже активной глушим, см. [_reactivateIosAudioSession]) и переиздаём
       // динамик.
-      if (!onHold) {
+      if (changed && !onHold) {
         if (_iosManualAudioSession) await _reactivateIosAudioSession();
         // CallKit-звонок мог остаться на удержании после чужого звонка (iOS не
         // всегда снимает его сам) — просим снять. Уже снятый — no-op у плагина.
@@ -3563,6 +3688,14 @@ class Calls {
       _holdCheckInFlight = false;
     }
   }
+
+  /// Отправлять ли состояние удержания в этом тике: при смене; пока прошлое
+  /// отправление не ушло ([announced] — что уже дошло, null — ничего); а на
+  /// удержании — ещё и раз в [_holdRepeatEvery] тиков (состояние могло
+  /// потеряться на обрыве).
+  @visibleForTesting
+  static bool holdNeedsPublish({required bool onHold, required bool changed, required bool? announced, required int tick}) =>
+      changed || onHold != (announced ?? false) || onHold && tick % _holdRepeatEvery == 0;
 
   /// UUID своих CallKit-звонков, которые монитор удержания ([_checkHold]) не
   /// должен считать чужими: текущий и входящие, которые баннер показывает или
@@ -3589,13 +3722,32 @@ class Calls {
     }
   }
 
-  Future<void> _publishHold(bool onHold) async {
+  /// Шлёт состояние удержания собеседнику и запоминает отправленное
+  /// ([_holdAnnounced]); false — не ушло, повторит следующий тик
+  /// ([holdNeedsPublish]). Без связи не шлём: SDK дожидается переподключения —
+  /// монитор удержания за ним не стоит, надёжнее повторить самому, когда связь
+  /// вернётся. Первая ошибка уходит в журнал ошибок, повторы (за обрыв их будет
+  /// десяток) — в debug.
+  Future<bool> _publishHold(bool onHold) async {
     final room = _room;
-    if (room == null) return;
+    final participant = room?.localParticipant;
+    if (room == null || participant == null || room.connectionState != ConnectionState.connected) return false;
     try {
-      await room.localParticipant?.publishData(utf8.encode(onHold ? '1' : '0'), reliable: true, topic: _holdTopic);
+      await participant.publishData(utf8.encode(onHold ? '1' : '0'), reliable: true, topic: _holdTopic).timeout(const Duration(seconds: 2));
+      _holdAnnounced = onHold;
+      _holdSendFailed = false;
+      return true;
+    } on TimeoutException {
+      logger.debug('call: hold state send timed out');
+      return false;
     } catch (error, stackTrace) {
-      logger.handle(error, stackTrace);
+      if (_holdSendFailed) {
+        logger.debug('call: hold state send failed again');
+      } else {
+        _holdSendFailed = true;
+        logger.handle(error, stackTrace);
+      }
+      return false;
     }
   }
 
@@ -3772,6 +3924,8 @@ class Calls {
     _ringback = null;
     await _busyTone?.dispose();
     _busyTone = null;
+    await _holdTone?.dispose();
+    _holdTone = null;
     await _snapshotController.close();
     await _focusController.close();
     await _incomingRingController.close();

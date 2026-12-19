@@ -105,6 +105,10 @@ class MainActivity : FlutterFragmentActivity() {
     // lib/chats/media_files.dart).
     private var mediaFiles: MediaFiles? = null
 
+    // Сигнал удержания для собеседника, пока наш абонент на другой линии
+    // (HoldTonePlayer, lib/calls.dart `_playHoldTone`).
+    private var holdTonePlayer: HoldTonePlayer? = null
+
     /// Имя кэшированного движка, к которому цепляется `FlutterFragment`. Сам движок
     /// кладётся в кэш в [onCreate] ДО `super.onCreate` (см. [AppEngine.ensure]) — иначе
     /// восстановленный из saved-state фрагмент на cold-start не найдёт его и упадёт
@@ -143,6 +147,8 @@ class MainActivity : FlutterFragmentActivity() {
         } catch (_: IllegalArgumentException) {
             // Уже снят / не был зарегистрирован — игнорируем.
         }
+        holdTonePlayer?.dispose()
+        holdTonePlayer = null
         super.onDestroy()
     }
 
@@ -185,6 +191,9 @@ class MainActivity : FlutterFragmentActivity() {
         // Контекст — эта Activity: открытый файл — поверх неё, «назад» вернёт в чат.
         mediaFiles?.dispose()
         mediaFiles = MediaFiles(this, flutterEngine.dartExecutor.binaryMessenger)
+        // Сигнал удержания собеседнику (план 26).
+        holdTonePlayer?.dispose()
+        holdTonePlayer = HoldTonePlayer(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         callWindowChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .also { it.setMethodCallHandler { call, result ->
                 when (call.method) {

@@ -149,6 +149,12 @@ import flutter_callkit_incoming
         // См. lib/call_audio_diagnostics.dart.
         case "sessionState":
           result(AudioSessionSnapshot.current())
+        // Сигнал удержания (план 26): короткий тон для собеседника, пока наш
+        // абонент на другой линии (lib/calls.dart _playHoldTone). Играет в
+        // текущую аудиосессию звонка — категорию, маршрут и активацию не трогает.
+        // Возвращает true, когда звук пошёл.
+        case "playHoldTone":
+          result(HoldTonePlayer.shared.play())
         default:
           result(FlutterMethodNotImplemented)
         }
@@ -557,6 +563,35 @@ enum AudioSessionSnapshot {
     let rest = options.subtracting(known).rawValue
     if rest != 0 { names.append("other:\(rest)") }
     return names
+  }
+}
+
+/// Проигрыватель сигнала удержания (`assets/audio/hold.wav`): `AVAudioPlayer` в
+/// текущей аудиосессии звонка, поэтому категорию, маршрут и активацию не трогает.
+/// Плеер держим — локальный остановился бы, едва выйдя из области видимости.
+/// audioplayers здесь не годится: применяет свой контекст к общей сессии.
+/// См. lib/calls.dart `_playHoldTone` (план 26).
+final class HoldTonePlayer {
+  static let shared = HoldTonePlayer()
+  private var player: AVAudioPlayer?
+
+  /// Проигрывает один сигнал с начала. `false` — ассет не загрузился.
+  func play(volume: Float = 0.4) -> Bool {
+    if player == nil {
+      // Ассеты Flutter лежат не в корне бандла, а внутри App.framework — путь
+      // к ним даёт только lookupKey(forAsset:).
+      let key = FlutterDartProject.lookupKey(forAsset: "assets/audio/hold.wav")
+      guard
+        let path = Bundle.main.path(forResource: key, ofType: nil),
+        let loaded = try? AVAudioPlayer(contentsOf: URL(fileURLWithPath: path))
+      else { return false }
+      loaded.prepareToPlay()
+      player = loaded
+    }
+    guard let player else { return false }
+    player.volume = volume
+    player.currentTime = 0
+    return player.play()
   }
 }
 
