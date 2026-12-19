@@ -1573,6 +1573,15 @@ dateTime:
   "encrypted": "End-to-end encrypted"
   "notEncrypted": "Not end-to-end encrypted"
   "verifyEmoji": "Compare these emoji with the other person"
+  "sharingPickTitle": "What would you like to share?"
+  "sharingPickScreens": "Screens"
+  "sharingPickWindows": "Windows"
+  "sharingPickShare": "Share “{name}”"
+  "sharingPermissionTitle": "Screen recording isn’t allowed"
+  "sharingPermissionHint": "Allow screen recording in System Settings → Privacy & Security → Screen Recording. macOS will then ask you to reopen Iperon."
+  "sharingPermissionSettings": "Open settings"
+  "sharingRestartHint": "Screen recording permission granted. Restart Iperon to share your screen in a call."
+  "sharingFailed": "Couldn’t start screen sharing"
 
 "passkey":
   "title": "Passkeys"

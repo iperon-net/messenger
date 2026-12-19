@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' show DesktopCapturerSource, SourceType, ThumbnailSize;
 import 'package:grpc/grpc.dart' show StatusCode;
 import 'package:messenger/api.dart';
 import 'package:messenger/auth.dart';
@@ -359,6 +360,47 @@ void main() {
     expect(allowed(hasRoom: false), isFalse);
     expect(allowed(reconnecting: true), isFalse);
   });
+
+  test(
+    'источники демонстрации на десктопе: пустой список без разрешения, после отказа — не дали, после разрешения — источник или перезапуск',
+    () async {
+      var permissionRequests = 0;
+      var granted = false;
+      var sources = <DesktopCapturerSource>[];
+      calls
+        ..requestScreenCapturePermission = () async {
+          permissionRequests++;
+          return granted;
+        }
+        ..screenShareSources = () async => sources;
+
+      // Разрешение уже есть — список не пуст, системный запрос не нужен.
+      sources = [FakeScreenSource('screen:0')];
+      final ready = await calls.desktopScreenSources();
+      expect(ready.failure, isNull);
+      expect(ready.sources.single.id, 'screen:0');
+      expect(permissionRequests, 0);
+
+      // Списка нет — запрашиваем разрешение; отказали.
+      sources = const [];
+      granted = false;
+      expect((await calls.desktopScreenSources()).failure, CallScreenShareResult.permissionDenied);
+      expect(permissionRequests, 1);
+
+      // Разрешили — источники появились.
+      granted = true;
+      var listings = 0;
+      calls.screenShareSources = () async =>
+          ++listings == 1 ? const [] : [FakeScreenSource('screen:1'), FakeScreenSource('window:2', type: SourceType.Window)];
+      final permitted = await calls.desktopScreenSources();
+      expect(permitted.failure, isNull);
+      expect(permitted.sources.map((source) => source.id), ['screen:1', 'window:2']);
+
+      // Разрешили, но macOS применяет разрешение только после перезапуска приложения.
+      calls.screenShareSources = () async => const [];
+      expect((await calls.desktopScreenSources()).failure, CallScreenShareResult.restartRequired);
+    },
+  );
 
   test('запуск демонстрации без комнаты или с выключенным флагом недоступен и снимок не меняет', () async {
     final settings = getIt.get<Settings>() as FakeSettings;
@@ -1029,6 +1071,32 @@ final class FakeSettings implements Settings {
 final class FakeCrypto implements Crypto {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Экран или окно для демонстрации — как их отдаёт `desktopCapturer.getSources`.
+final class FakeScreenSource implements DesktopCapturerSource {
+  FakeScreenSource(this.id, {this.type = SourceType.Screen});
+
+  @override
+  final String id;
+
+  @override
+  final SourceType type;
+
+  @override
+  String get name => id;
+
+  @override
+  Uint8List? get thumbnail => null;
+
+  @override
+  ThumbnailSize get thumbnailSize => ThumbnailSize(0, 0);
+
+  @override
+  StreamController<String> get onNameChanged => throw UnimplementedError();
+
+  @override
+  StreamController<Uint8List> get onThumbnailChanged => throw UnimplementedError();
 }
 
 final class FakeRepositories implements Repositories {

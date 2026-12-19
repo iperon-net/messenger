@@ -4625,6 +4625,33 @@ class Translations$screenCall$en {
 
 	/// en: 'Compare these emoji with the other person'
 	String get verifyEmoji => 'Compare these emoji with the other person';
+
+	/// en: 'What would you like to share?'
+	String get sharingPickTitle => 'What would you like to share?';
+
+	/// en: 'Screens'
+	String get sharingPickScreens => 'Screens';
+
+	/// en: 'Windows'
+	String get sharingPickWindows => 'Windows';
+
+	/// en: 'Share “{name}”'
+	String sharingPickShare({required Object name}) => 'Share “${name}”';
+
+	/// en: 'Screen recording isn’t allowed'
+	String get sharingPermissionTitle => 'Screen recording isn’t allowed';
+
+	/// en: 'Allow screen recording in System Settings → Privacy & Security → Screen Recording. macOS will then ask you to reopen Iperon.'
+	String get sharingPermissionHint => 'Allow screen recording in System Settings → Privacy & Security → Screen Recording. macOS will then ask you to reopen Iperon.';
+
+	/// en: 'Open settings'
+	String get sharingPermissionSettings => 'Open settings';
+
+	/// en: 'Screen recording permission granted. Restart Iperon to share your screen in a call.'
+	String get sharingRestartHint => 'Screen recording permission granted. Restart Iperon to share your screen in a call.';
+
+	/// en: 'Couldn’t start screen sharing'
+	String get sharingFailed => 'Couldn’t start screen sharing';
 }
 
 // Path: passkey
@@ -7429,6 +7456,15 @@ extension on Translations {
 			'screenCall.encrypted' => 'End-to-end encrypted',
 			'screenCall.notEncrypted' => 'Not end-to-end encrypted',
 			'screenCall.verifyEmoji' => 'Compare these emoji with the other person',
+			'screenCall.sharingPickTitle' => 'What would you like to share?',
+			'screenCall.sharingPickScreens' => 'Screens',
+			'screenCall.sharingPickWindows' => 'Windows',
+			'screenCall.sharingPickShare' => ({required Object name}) => 'Share “${name}”',
+			'screenCall.sharingPermissionTitle' => 'Screen recording isn’t allowed',
+			'screenCall.sharingPermissionHint' => 'Allow screen recording in System Settings → Privacy & Security → Screen Recording. macOS will then ask you to reopen Iperon.',
+			'screenCall.sharingPermissionSettings' => 'Open settings',
+			'screenCall.sharingRestartHint' => 'Screen recording permission granted. Restart Iperon to share your screen in a call.',
+			'screenCall.sharingFailed' => 'Couldn’t start screen sharing',
 			'passkey.title' => 'Passkeys',
 			'passkey.description' => 'Passkeys are stored securely in your password manager.',
 			'passkey.add' => 'Add a passkey',
@@ -7511,6 +7547,8 @@ extension on Translations {
 			'chatAction.commentsClosed' => 'Comments on this post are closed — you can only read them.',
 			'chatAction.commentsSubscribersOnly' => 'Only channel subscribers can comment.',
 			'chatAction.commentsTooNew' => ({required Object time}) => 'You subscribed to the channel recently — you can comment from ${time}.',
+			_ => null,
+		} ?? switch (path) {
 			'chatTtl.title' => 'Auto-delete',
 			'chatTtl.titleLong' => 'Auto-delete messages',
 			'chatTtl.off' => 'Off',
@@ -7520,8 +7558,6 @@ extension on Translations {
 			'chatTtl.done' => 'Done',
 			'chatTtl.days' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} day', other: '${n} days', ), 
 			'chatTtl.weeks' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} week', other: '${n} weeks', ), 
-			_ => null,
-		} ?? switch (path) {
 			'chatTtl.months' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} month', other: '${n} months', ), 
 			'chatTtl.years' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} year', other: '${n} years', ), 
 			'chatTtl.chatFooter' => 'New messages in this chat will be deleted for you and the other person after the selected time.',

@@ -1612,6 +1612,15 @@ dateTime:
   "encrypted": "Сквозное шифрование"
   "notEncrypted": "Без сквозного шифрования"
   "verifyEmoji": "Сверьте эмодзи с собеседником"
+  "sharingPickTitle": "Что показать?"
+  "sharingPickScreens": "Экраны"
+  "sharingPickWindows": "Окна"
+  "sharingPickShare": "Показать «{name}»"
+  "sharingPermissionTitle": "Нет разрешения на запись экрана"
+  "sharingPermissionHint": "Разрешите запись экрана в Системных настройках → Конфиденциальность и защита → Запись экрана. После разрешения macOS попросит перезапустить Iperon."
+  "sharingPermissionSettings": "Открыть настройки"
+  "sharingRestartHint": "Разрешение на запись экрана получено. Перезапустите Iperon, чтобы показывать экран в звонке."
+  "sharingFailed": "Не удалось начать демонстрацию экрана"
 
 "passkey":
   "title": "Ключи доступа"

@@ -1920,6 +1920,15 @@ class _Translations$screenCall$ru extends Translations$screenCall$en {
 	@override String get encrypted => 'Сквозное шифрование';
 	@override String get notEncrypted => 'Без сквозного шифрования';
 	@override String get verifyEmoji => 'Сверьте эмодзи с собеседником';
+	@override String get sharingPickTitle => 'Что показать?';
+	@override String get sharingPickScreens => 'Экраны';
+	@override String get sharingPickWindows => 'Окна';
+	@override String sharingPickShare({required Object name}) => 'Показать «${name}»';
+	@override String get sharingPermissionTitle => 'Нет разрешения на запись экрана';
+	@override String get sharingPermissionHint => 'Разрешите запись экрана в Системных настройках → Конфиденциальность и защита → Запись экрана. После разрешения macOS попросит перезапустить Iperon.';
+	@override String get sharingPermissionSettings => 'Открыть настройки';
+	@override String get sharingRestartHint => 'Разрешение на запись экрана получено. Перезапустите Iperon, чтобы показывать экран в звонке.';
+	@override String get sharingFailed => 'Не удалось начать демонстрацию экрана';
 }
 
 // Path: passkey
@@ -4030,6 +4039,15 @@ extension on TranslationsRu {
 			'screenCall.encrypted' => 'Сквозное шифрование',
 			'screenCall.notEncrypted' => 'Без сквозного шифрования',
 			'screenCall.verifyEmoji' => 'Сверьте эмодзи с собеседником',
+			'screenCall.sharingPickTitle' => 'Что показать?',
+			'screenCall.sharingPickScreens' => 'Экраны',
+			'screenCall.sharingPickWindows' => 'Окна',
+			'screenCall.sharingPickShare' => ({required Object name}) => 'Показать «${name}»',
+			'screenCall.sharingPermissionTitle' => 'Нет разрешения на запись экрана',
+			'screenCall.sharingPermissionHint' => 'Разрешите запись экрана в Системных настройках → Конфиденциальность и защита → Запись экрана. После разрешения macOS попросит перезапустить Iperon.',
+			'screenCall.sharingPermissionSettings' => 'Открыть настройки',
+			'screenCall.sharingRestartHint' => 'Разрешение на запись экрана получено. Перезапустите Iperon, чтобы показывать экран в звонке.',
+			'screenCall.sharingFailed' => 'Не удалось начать демонстрацию экрана',
 			'passkey.title' => 'Ключи доступа',
 			'passkey.description' => 'Ключи доступа надёжно хранятся в вашем менеджере паролей.',
 			'passkey.add' => 'Добавить ключ',
@@ -4112,6 +4130,8 @@ extension on TranslationsRu {
 			'chatAction.commentsClosed' => 'Комментарии к этому посту закрыты — их можно только читать.',
 			'chatAction.commentsSubscribersOnly' => 'Комментировать могут только подписчики канала.',
 			'chatAction.commentsTooNew' => ({required Object time}) => 'Вы недавно подписались на канал — комментировать можно с ${time}.',
+			_ => null,
+		} ?? switch (path) {
 			'chatTtl.title' => 'Автоудаление',
 			'chatTtl.titleLong' => 'Автоудаление сообщений',
 			'chatTtl.off' => 'Выкл',
@@ -4121,8 +4141,6 @@ extension on TranslationsRu {
 			'chatTtl.done' => 'Готово',
 			'chatTtl.days' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} день', few: '${n} дня', many: '${n} дней', other: '${n} дня', ), 
 			'chatTtl.weeks' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} неделя', few: '${n} недели', many: '${n} недель', other: '${n} недели', ), 
-			_ => null,
-		} ?? switch (path) {
 			'chatTtl.months' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} месяц', few: '${n} месяца', many: '${n} месяцев', other: '${n} месяца', ), 
 			'chatTtl.years' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} год', few: '${n} года', many: '${n} лет', other: '${n} года', ), 
 			'chatTtl.chatFooter' => 'Новые сообщения в этом чате будут удаляться у вас и у собеседника через выбранное время после отправки.',

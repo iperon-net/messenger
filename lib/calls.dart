@@ -16,7 +16,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart' show FlutterCallkitIncoming;
-import 'package:flutter_webrtc/flutter_webrtc.dart' show Helper, WebRTC;
+import 'package:flutter_webrtc/flutter_webrtc.dart' show DesktopCapturerSource, Helper, SourceType, WebRTC, desktopCapturer;
 import 'package:grpc/grpc.dart' show StatusCode;
 import 'package:livekit_client/livekit_client.dart';
 
@@ -117,10 +117,17 @@ enum CallInviteResult { sent, already, full, notAllowed, noConnection, failed }
 ///   появится позже, по событию комнаты;
 /// - [unavailable] — сейчас нельзя: нет комнаты, переподключение, флаг выключен
 ///   или звонок закончился, пока был открыт системный запрос;
-/// - [permissionDenied] — пользователь не разрешил запись экрана;
+/// - [permissionDenied] — пользователь не разрешил запись экрана (macOS) или
+///   трансляцию (Android);
+/// - [restartRequired] — разрешение на запись экрана только что выдано, но macOS
+///   применит его лишь после перезапуска приложения (см. [Calls.desktopScreenSources]);
 /// - [cancelled] — пользователь закрыл выбор источника, ничего не выбрав;
 /// - [failed] — опубликовать дорожку не удалось.
-enum CallScreenShareResult { started, stopped, pending, unavailable, permissionDenied, cancelled, failed }
+enum CallScreenShareResult { started, stopped, pending, unavailable, permissionDenied, restartRequired, cancelled, failed }
+
+/// Выбор источника демонстрации на десктопе (план 27): получает экраны и окна,
+/// возвращает id выбранного или `null` — пользователь закрыл выбор.
+typedef ScreenSourcePick = Future<String?> Function(List<DesktopCapturerSource> sources);
 
 /// Участник группового звонка (кроме нас). [joined] — уже в комнате LiveKit;
 /// `false` — приглашён и у него ещё звонит. Остальные поля — по его дорожкам в
@@ -629,6 +636,11 @@ class Calls {
   /// нужен нативный канал.
   @visibleForTesting
   late Future<bool> Function() requestScreenCapturePermission = _requestScreenCapturePermission;
+
+  /// Экраны и окна для демонстрации на десктопе (`desktopCapturer.getSources`).
+  /// Поле ради тестов — как у [requestScreenCapturePermission].
+  @visibleForTesting
+  late Future<List<DesktopCapturerSource>> Function() screenShareSources = _desktopScreenSources;
 
   // Позиция фронтальной/тыловой камеры для switchCamera.
   CameraPosition _cameraPosition = CameraPosition.front;
@@ -1596,16 +1608,17 @@ class Calls {
   /// Переключает демонстрацию экрана: запускает ([startScreenShare]) или
   /// прекращает ([stopScreenShare]) — в том числе ожидание запуска (открыт
   /// системный интерфейс).
-  Future<CallScreenShareResult> toggleScreenShare({Future<String?> Function()? pickSource}) =>
+  Future<CallScreenShareResult> toggleScreenShare({ScreenSourcePick? pickSource}) =>
       _snapshot.localScreenShare || _snapshot.screenSharePending ? stopScreenShare() : startScreenShare(pickSource: pickSource);
 
   /// Запускает демонстрацию экрана (план 27). Дорожку публикует SDK, состояние
   /// ([CallSnapshot.localScreenShare]) ставится только фактом публикации.
   ///
-  /// - macOS: разрешение «Запись экрана» (системный запрос, если его ещё не
-  ///   давали), затем выбор источника — [pickSource] возвращает id экрана или
-  ///   окна, `null` — отмена;
-  /// - Android: согласие на трансляцию, затем публикация;
+  /// - macOS: экраны и окна для выбора — [desktopScreenSources] (заодно
+  ///   разрешение «Запись экрана»); [pickSource] получает список источников и
+  ///   возвращает id выбранного, `null` — отмена. Без [pickSource] — первый экран;
+  /// - Android: согласие на трансляцию (одноразовое — перед каждым запуском),
+  ///   затем публикация;
   /// - iOS: SDK показывает системный пикер трансляции и отвечает сразу
   ///   ([CallScreenShareResult.pending]) — дорожка публикуется, когда
   ///   пользователь выберет в пикере Iperon.
@@ -1613,7 +1626,7 @@ class Calls {
   /// На время системных запросов стоит [CallSnapshot.screenSharePending]. Ошибки
   /// не бросает: отказ разрешения — [CallScreenShareResult.permissionDenied],
   /// сбой публикации — [CallScreenShareResult.failed].
-  Future<CallScreenShareResult> startScreenShare({Future<String?> Function()? pickSource}) async {
+  Future<CallScreenShareResult> startScreenShare({ScreenSourcePick? pickSource}) async {
     // Повторный запуск (второй тап, пока открыт системный интерфейс) не нужен.
     if (_snapshot.localScreenShare) return CallScreenShareResult.started;
     if (_snapshot.screenSharePending) return CallScreenShareResult.pending;
@@ -1642,22 +1655,29 @@ class Calls {
         return _snapshot.localScreenShare ? CallScreenShareResult.started : CallScreenShareResult.pending;
       }
 
-      // macOS / Android: разрешение на запись экрана (системный запрос). Без него
-      // захват невозможен — на macOS нечего будет показать и в выборе источника.
-      final permitted = await requestScreenCapturePermission();
-      if (!_isOurRoom(callId, room)) return CallScreenShareResult.unavailable;
-      if (!permitted) {
-        endPending();
-        return CallScreenShareResult.permissionDenied;
-      }
-
       String? sourceId;
-      if (AppPlatform.isDesktop && pickSource != null) {
-        sourceId = await pickSource();
+      if (AppPlatform.isDesktop) {
+        final desktop = await desktopScreenSources();
+        if (!_isOurRoom(callId, room)) return CallScreenShareResult.unavailable;
+        final failure = desktop.failure;
+        if (failure != null) {
+          endPending();
+          return failure;
+        }
+        final pick = pickSource;
+        sourceId = pick == null ? _firstScreen(desktop.sources) : await pick(desktop.sources);
         if (!_isOurRoom(callId, room)) return CallScreenShareResult.unavailable;
         if (sourceId == null) {
           endPending();
           return CallScreenShareResult.cancelled;
+        }
+      } else {
+        // Android: согласие на трансляцию — системный запрос.
+        final permitted = await requestScreenCapturePermission();
+        if (!_isOurRoom(callId, room)) return CallScreenShareResult.unavailable;
+        if (!permitted) {
+          endPending();
+          return CallScreenShareResult.permissionDenied;
         }
       }
 
@@ -1677,8 +1697,37 @@ class Calls {
     }
   }
 
-  /// Прекращает демонстрацию экрана — вместе с ожиданием запуска ([CallSnapshot.
-  /// screenSharePending]). Если показывать нечего, только снимает ожидание.
+  /// Экраны и окна для демонстрации на десктопе (план 27) — заодно проверка
+  /// разрешения «Запись экрана»: без него (и пока выданное не вступило в силу —
+  /// macOS применяет его после перезапуска приложения) список пуст. Не дали
+  /// разрешение — [CallScreenShareResult.permissionDenied]; дали, но список
+  /// всё ещё пуст — [CallScreenShareResult.restartRequired].
+  @visibleForTesting
+  Future<({CallScreenShareResult? failure, List<DesktopCapturerSource> sources})> desktopScreenSources() async {
+    var sources = await screenShareSources();
+    if (sources.isNotEmpty) return (failure: null, sources: sources);
+    final permitted = await requestScreenCapturePermission();
+    if (!permitted) return (failure: CallScreenShareResult.permissionDenied, sources: const <DesktopCapturerSource>[]);
+    sources = await screenShareSources();
+    if (sources.isEmpty) return (failure: CallScreenShareResult.restartRequired, sources: const <DesktopCapturerSource>[]);
+    return (failure: null, sources: sources);
+  }
+
+  // Первый экран — источник по умолчанию, когда выбор источника не показываем.
+  static String? _firstScreen(List<DesktopCapturerSource> sources) =>
+      (sources.where((source) => source.type == SourceType.Screen).firstOrNull ?? sources.firstOrNull)?.id;
+
+  // Ошибка перечисления (натив недоступен) — как пустой список: дальше запросим
+  // разрешение и попробуем снова.
+  Future<List<DesktopCapturerSource>> _desktopScreenSources() async {
+    try {
+      return await desktopCapturer.getSources(types: [SourceType.Screen, SourceType.Window]);
+    } catch (error, stackTrace) {
+      logger.handle(error, stackTrace);
+      return const [];
+    }
+  }
+
   Future<CallScreenShareResult> stopScreenShare() async {
     // Ожидание — сразу: снятие публикации может ждать сигналинга.
     if (_snapshot.screenSharePending) _emit(_snapshot.copyWith(screenSharePending: false));
