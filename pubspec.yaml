@@ -35,18 +35,18 @@ dependencies:
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
-  material_ui: ^1.0.0
+  material_ui: ^1.14.0
   cupertino_ui: ^1.0.0
   cupertino_icons: ^2.0.0
   fixnum: ^1.1.1
-  firebase_core: ^5.0.0
-  firebase_messaging: ^17.0.0
+  firebase_core: ^5.3.0
+  firebase_messaging: ^17.2.0
   # FID установки для FCM (register() / onRegistered, см. lib/push.dart).
   firebase_app_installations: ^0.5.0
   talker: ^5.1.19
   flutter_bloc: ^9.1.1
   get_it: ^9.2.1
-  firebase_crashlytics: ^6.0.0
+  firebase_crashlytics: ^6.2.0
   dart_mappable: ^4.8.0
   bloc: ^9.2.1
   flutter_dotenv: ^6.0.1
@@ -65,7 +65,7 @@ dependencies:
   slang_flutter: ^4.18.0
   talker_flutter: ^5.1.19
   talker_bloc_logger: ^5.1.19
-  flutter_svg: ^2.3.0
+  flutter_svg: ^2.6.0
   flutter_multi_formatter: ^2.13.11
   dlibphonenumber: ^1.1.67
   grpc: ^5.1.0
@@ -74,10 +74,10 @@ dependencies:
   pin_code_fields: ^10.0.0
   cryptography: ^2.9.0
   cryptography_flutter: ^2.3.4
-  native_workmanager: ^1.4.3
+  native_workmanager: ^1.11.1
   flutter_callkit_incoming: ^3.1.6
   talker_grpc_logger: ^5.1.19
-  pqcrypto: ^0.4.0
+  pqcrypto: ^0.5.0
   package_info_plus: ^10.2.1
   device_marketing_names: ^2.0.2
   device_info_plus: ^13.2.0
@@ -131,16 +131,16 @@ dependencies:
   # рендерера с живым потоком кадров (см. [[webrtc-renderer-recreation-crash]]).
   # 2.13.2 (2026-10-26) пинит flutter_webrtc 1.6.3: WebRTC-SDK 150.7871.04 без
   # корня AAA Certificate Services (скомпрометированные CA eMudhra) в TURN/TLS.
-  flutter_webrtc: 1.6.3
+  flutter_webrtc: 1.7.0
   livekit_client: ^2.13.2
-  hugeicons: ^4.4.0
+  hugeicons: ^4.5.0
   passkeys: ^2.23.1
   flutter_image_compress: ^2.5.1
   thumbhash: ^0.1.0+1
   record: ^7.1.1
   file_picker: ^13.1.0
   video_player: ^2.14.1
-  emoji_picker_flutter: ^4.5.4
+  emoji_picker_flutter: ^5.0.0
   animated_emoji: ^3.3.0
   lottie: ^3.6.1
   screen_protector: ^1.5.3
