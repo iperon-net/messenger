@@ -36,6 +36,7 @@ import '../user_avatar.dart';
 import 'audio_routes_sheet.dart';
 import 'call_alerts.dart';
 import 'call_more_menu.dart';
+import 'call_stage.dart';
 import 'device_picker_desktop.dart';
 import 'route_picker_button.dart';
 import 'screen_share_notices.dart';
@@ -403,7 +404,7 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
   /// всегда видны. Отступы повторяют геометрию [_Overlay]: сверху — шапка в
   /// две строки имени, снизу — блок кнопок и его нижний отступ.
   Widget _stage(CallState state, Widget video) {
-    const top = 32.0 + 8 + 2 * 26 + 8 + 22 + 24;
+    final top = stageTopOffset(notice: _headerNotice(state));
     final bottom = 32 + _Overlay.mediaControlsHeight + 24;
     return Positioned.fill(
       child: SafeArea(
@@ -427,6 +428,10 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
   }
 
   static const double _stageMaxWidth = 960;
+
+  /// В шапке активного звонка есть строка пояснения ([CallNotice]) — она
+  /// занижает «сцену» и мини-окна, чтобы не налезать на неё.
+  static bool _headerNotice(CallState state) => state.callStatus == CallStatus.active && CallNotice.of(state) != null;
 
   /// Ассет рингтона файлом для нативного плеера (пишем разово за сессию).
   static String? _ringtoneFile;
@@ -534,11 +539,35 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
         final remoteOn = isVideoCall && remoteTrack != null && !state.remoteVideoOff;
         final localOn = isVideoCall && localTrack != null;
 
+        // Демонстрация экрана (план 27): пока кто-то показывает, она занимает
+        // главный экран целиком, без обрезки, а камера собеседника уходит плиткой
+        // к левому краю (см. [callStageLayout]). Своя демонстрация не рендерится —
+        // на iOS трансляция захватывает и само приложение; вместо неё пояснение
+        // ([CallNotice.localScreenShare]). Рендерер сцены живёт, пока та же
+        // дорожка: ключ — сама дорожка (на другую показывающего заводим новый,
+        // живой рендерер к другой дорожке не перекидываем).
+        final screenTrack = state.screenShare ? cubit.remoteScreenTrack : null;
+        final Widget? screenVideo = isVideoCall && screenTrack != null
+            ? KeyedSubtree(
+                key: ObjectKey(screenTrack),
+                child: VideoTrackRenderer(screenTrack, fit: VideoViewFit.contain, mirrorMode: VideoViewMirrorMode.auto),
+              )
+            : null;
+        final layout = callStageLayout(
+          screen: screenVideo != null,
+          isVideoCall: isVideoCall,
+          swappedRequested: _swapped,
+          localOn: localOn,
+          remoteOn: remoteOn,
+          pip: _inPip,
+        );
+
         // Task2 — свап камер: при [_swapped] наша камера идёт на весь экран, а
         // собеседник — в мини-окно. Активен только когда наша камера реально есть
         // (иначе главный экран был бы пустым) и вне PiP (в мини-окне ОС всегда
-        // показываем собеседника). Тап по мини-окну переключает [_swapped].
-        final swapped = _swapped && localOn && !_inPip;
+        // показываем собеседника). Тап по мини-окну переключает [_swapped]. Пока
+        // главный экран занят демонстрацией — не действует (см. [callStageLayout]).
+        final swapped = layout.swapped;
 
         // Два рендерера, КАЖДЫЙ жёстко привязан к своей дорожке (см. поля-ключи).
         // Рендерим только пока камера реально включена (иначе аватар). Свап меняет
@@ -549,9 +578,10 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
         final Widget? remoteVideo = remoteOn
             ? KeyedSubtree(
                 key: _remoteViewKey,
+                // Десктоп — целиком в «сцене»; плиткой у края (при демонстрации) — с обрезкой, как мини-окно.
                 child: VideoTrackRenderer(
                   remoteTrack,
-                  fit: desktop ? VideoViewFit.contain : VideoViewFit.cover,
+                  fit: desktop && !layout.stage ? VideoViewFit.contain : VideoViewFit.cover,
                   mirrorMode: VideoViewMirrorMode.auto,
                 ),
               )
@@ -563,9 +593,9 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
               )
             : null;
 
-        // Что на главном экране и что в мини-окне (с учётом свапа).
+        // Что на главном экране и что в мини-окне (с учётом свапа и сцены).
         final mainVideo = swapped ? localVideo : remoteVideo;
-        final mainOn = swapped ? localOn : remoteOn;
+        final mainOn = layout.mainOn;
         final pipVideo = swapped ? remoteVideo : localVideo;
         // Мини-окно видно: при свапе — всегда (видео собеседника или его аватар),
         // без свапа — только пока наша камера включена (как было).
@@ -598,7 +628,11 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
               return Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (mainOn && mainVideo != null) desktop ? _stage(state, mainVideo) : mainVideo,
+                  // Главный экран — демонстрация; без неё — видео с учётом свапа.
+                  if (layout.stage && screenVideo != null)
+                    desktop ? _stage(state, screenVideo) : ColoredBox(color: const Color(0xFF000000), child: screenVideo)
+                  else if (mainOn && mainVideo != null)
+                    desktop ? _stage(state, mainVideo) : mainVideo,
                   // Слой перехвата тапа по экрану (Task1) — под панелью и мини-окном
                   // (они выше в Stack и получают тап первыми), поверх видео. Тап по
                   // «пустому» видео прячет/показывает панель (см. [_toggleOverlay]).
@@ -681,15 +715,29 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
                       // что и системное PiP-окно, пока оно открыто (см.
                       // [_systemPipActive]). Без свапа здесь наша камера — дубля нет.
                       hidden: swapped && _systemPipActive,
-                      onTapTile: () => setState(() => _swapped = !_swapped),
+                      // При демонстрации на главном экране тап ничего не меняет.
+                      onTapTile: layout.stage ? () {} : () => setState(() => _swapped = !_swapped),
                       pos: _selfViewPos,
                       maxWidth: constraints.maxWidth,
                       maxHeight: constraints.maxHeight,
                       // Двухстрочная шапка (имя+фамилия) выше — опускаем дефолтную
                       // позицию мини-окна на строку, чтобы оно не налезало на имя
                       // (критично на маленьких экранах).
-                      extraTopOffset: state.nameLines.length > 1 ? 30 : 0,
+                      extraTopOffset: (state.nameLines.length > 1 ? 30 : 0) + (_headerNotice(state) ? 24 : 0),
                       child: pipVideo ?? _Avatar(state: state, palette: palette, fill: true),
+                    ),
+                  // Камера собеседника — плиткой у левого края, пока главный экран
+                  // занимает демонстрация. Не перетаскивается и не меняет камеры
+                  // местами. Выше панели: она его не перекрывает.
+                  if (layout.peerTile && remoteVideo != null)
+                    _PeerTile(
+                      top: stageTileTop(
+                        desktop: desktop,
+                        safeTop: MediaQuery.paddingOf(context).top,
+                        twoNameLines: state.nameLines.length > 1,
+                        notice: _headerNotice(state),
+                      ),
+                      child: remoteVideo,
                     ),
                 ],
               );
@@ -831,6 +879,27 @@ class _SelfViewState extends State<_SelfView> {
           child: Offstage(offstage: widget.hidden, child: child),
         );
       },
+    );
+  }
+}
+
+/// Плитка камеры собеседника у левого края, пока главный экран занимает
+/// демонстрация экрана (план 27). Размер — как у мини-окна своей камеры
+/// ([_SelfView]); не перетаскивается.
+class _PeerTile extends StatelessWidget {
+  final Widget child;
+  final double top;
+
+  const _PeerTile({required this.child, required this.top});
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      left: _SelfView._margin + MediaQuery.paddingOf(context).left,
+      top: top,
+      width: _SelfView._width,
+      height: _SelfView._height,
+      child: ClipRRect(borderRadius: BorderRadius.circular(12), child: child),
     );
   }
 }
@@ -1927,6 +1996,8 @@ class _GroupCallViewState extends State<_GroupCallView> {
     final joined = state.participants.where((participant) => participant.joined).length;
 
     final local = state.video && !state.cameraOff ? cubit.localVideoTrack : null;
+    // Демонстрация экрана (план 27): сцена над лентой плиток, показывающие — с меткой на плитке.
+    final screenTrack = state.screenShare ? cubit.remoteScreenTrack : null;
     final tiles = <Widget>[
       _GroupTile(
         name: t.you,
@@ -1940,6 +2011,7 @@ class _GroupCallViewState extends State<_GroupCallView> {
                 child: VideoTrackRenderer(local, fit: VideoViewFit.cover, mirrorMode: VideoViewMirrorMode.auto),
               ),
         micMuted: state.micMuted,
+        sharing: state.localScreenShare,
         palette: palette,
       ),
       for (final participant in state.participants) _participantTile(cubit, participant, palette, t.inviteRinging),
@@ -1987,38 +2059,53 @@ class _GroupCallViewState extends State<_GroupCallView> {
               ),
             ),
             Expanded(
-              child: Center(
-                child: ConstrainedBox(
-                  // Десктоп — сетка не шире «сцены» (на большом мониторе плитки
-                  // не разрастаются).
-                  constraints: const BoxConstraints(maxWidth: 1100),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final grid = _grid(constraints.biggest, tiles.length);
-                        // Неполный последний ряд — по центру.
-                        return Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            for (var start = 0; start < tiles.length; start += grid.columns) ...[
-                              if (start > 0) const SizedBox(height: _gap),
-                              Row(
+              child: Column(
+                children: [
+                  if (screenTrack != null)
+                    GroupStage(
+                      // Ключ — дорожка: на другого показывающего заводим новый рендерер.
+                      video: KeyedSubtree(
+                        key: ObjectKey(screenTrack),
+                        child: VideoTrackRenderer(screenTrack, fit: VideoViewFit.contain, mirrorMode: VideoViewMirrorMode.auto),
+                      ),
+                      caption: CallNotice.peerScreenShare.text(context, peerName: screenSharerName(state)),
+                    ),
+                  Expanded(
+                    child: Center(
+                      child: ConstrainedBox(
+                        // Десктоп — сетка не шире «сцены» (на большом мониторе плитки
+                        // не разрастаются).
+                        constraints: const BoxConstraints(maxWidth: 1100),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final grid = _grid(constraints.biggest, tiles.length);
+                              // Неполный последний ряд — по центру.
+                              return Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  for (var i = start; i < tiles.length && i < start + grid.columns; i++) ...[
-                                    if (i > start) const SizedBox(width: _gap),
-                                    SizedBox.fromSize(size: grid.tile, child: tiles[i]),
+                                  for (var start = 0; start < tiles.length; start += grid.columns) ...[
+                                    if (start > 0) const SizedBox(height: _gap),
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        for (var i = start; i < tiles.length && i < start + grid.columns; i++) ...[
+                                          if (i > start) const SizedBox(width: _gap),
+                                          SizedBox.fromSize(size: grid.tile, child: tiles[i]),
+                                        ],
+                                      ],
+                                    ),
                                   ],
                                 ],
-                              ),
-                            ],
-                          ],
-                        );
-                      },
+                              );
+                            },
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                ],
               ),
             ),
             _InviteNotice(state: state),
@@ -2085,6 +2172,7 @@ class _GroupCallViewState extends State<_GroupCallView> {
               child: VideoTrackRenderer(track, fit: VideoViewFit.cover, mirrorMode: VideoViewMirrorMode.auto),
             ),
       micMuted: participant.joined && participant.micMuted,
+      sharing: participant.screenSharing,
       speaking: participant.speaking,
       dimmed: !participant.joined,
       palette: palette,
@@ -2108,6 +2196,9 @@ class _GroupTile extends StatelessWidget {
   final bool micMuted;
   final bool speaking;
   final bool dimmed;
+
+  /// Показывает экран: метка на плитке — сам экран идёт на сцену (план 27).
+  final bool sharing;
   final _CallPalette palette;
 
   const _GroupTile({
@@ -2121,6 +2212,7 @@ class _GroupTile extends StatelessWidget {
     this.subtitle,
     this.speaking = false,
     this.dimmed = false,
+    this.sharing = false,
   });
 
   @override
@@ -2174,6 +2266,11 @@ class _GroupTile extends StatelessWidget {
                 bottom: 8,
                 child: Row(
                   children: [
+                    // Показывает экран (сам экран — на сцене).
+                    if (sharing) ...[
+                      HugeIcon(icon: HugeIcons.strokeRoundedScreenShare, color: const Color(0xFFFFFFFF), size: 14),
+                      const SizedBox(width: 4),
+                    ],
                     if (micMuted) ...[
                       HugeIcon(icon: HugeIcons.strokeRoundedMicOff01, color: const Color(0xFFFFFFFF), size: 16),
                       const SizedBox(width: 4),
@@ -2184,7 +2281,10 @@ class _GroupTile extends StatelessWidget {
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                           child: Text(
-                            subtitle == null ? name : '$name · $subtitle',
+                            // Показывающий экран помечен и в подписи: сама сцена не даёт понять, чья это плитка.
+                            subtitle == null
+                                ? (sharing ? '$name · ${context.t.screenCall.sharingScreenTitle}' : name)
+                                : '$name · $subtitle',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(color: Color(0xFFFFFFFF), fontSize: 13),
