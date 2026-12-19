@@ -62,6 +62,7 @@ class ClientConfig_Response extends $pb.GeneratedMessage {
     $core.int? chatEditWindowHours,
     $core.bool? ticketsDisabled,
     $core.bool? screenShareEnabled,
+    $core.bool? voiceDictationEnabled,
   }) {
     final result = create();
     if (secretChatsEnabled != null) result.secretChatsEnabled = secretChatsEnabled;
@@ -76,6 +77,7 @@ class ClientConfig_Response extends $pb.GeneratedMessage {
     if (chatEditWindowHours != null) result.chatEditWindowHours = chatEditWindowHours;
     if (ticketsDisabled != null) result.ticketsDisabled = ticketsDisabled;
     if (screenShareEnabled != null) result.screenShareEnabled = screenShareEnabled;
+    if (voiceDictationEnabled != null) result.voiceDictationEnabled = voiceDictationEnabled;
     return result;
   }
 
@@ -100,6 +102,7 @@ class ClientConfig_Response extends $pb.GeneratedMessage {
     ..aI(10, _omitFieldNames ? '' : 'chatEditWindowHours', protoName: 'chatEditWindowHours')
     ..aOB(11, _omitFieldNames ? '' : 'ticketsDisabled', protoName: 'ticketsDisabled')
     ..aOB(12, _omitFieldNames ? '' : 'screenShareEnabled', protoName: 'screenShareEnabled')
+    ..aOB(13, _omitFieldNames ? '' : 'voiceDictationEnabled', protoName: 'voiceDictationEnabled')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -243,6 +246,19 @@ class ClientConfig_Response extends $pb.GeneratedMessage {
   $core.bool hasScreenShareEnabled() => $_has(11);
   @$pb.TagNumber(12)
   void clearScreenShareEnabled() => $_clearField(12);
+
+  /// chats.voiceDictationEnabled — диктовка при записи голосового («→A» над
+  /// панелью записи: речь распознаётся на устройстве и превращается в текст
+  /// в поле ввода). По умолчанию выключена: 0 и старые серверы без поля —
+  /// диктовки нет.
+  @$pb.TagNumber(13)
+  $core.bool get voiceDictationEnabled => $_getBF(12);
+  @$pb.TagNumber(13)
+  set voiceDictationEnabled($core.bool value) => $_setBool(12, value);
+  @$pb.TagNumber(13)
+  $core.bool hasVoiceDictationEnabled() => $_has(12);
+  @$pb.TagNumber(13)
+  void clearVoiceDictationEnabled() => $_clearField(13);
 }
 
 /// Настройки приложения с сервера (админка → «Настройки», этап 5б плана

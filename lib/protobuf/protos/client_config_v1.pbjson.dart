@@ -42,12 +42,13 @@ const ClientConfig_Response$json = {
     {'1': 'chatEditWindowHours', '3': 10, '4': 1, '5': 5, '10': 'chatEditWindowHours'},
     {'1': 'ticketsDisabled', '3': 11, '4': 1, '5': 8, '10': 'ticketsDisabled'},
     {'1': 'screenShareEnabled', '3': 12, '4': 1, '5': 8, '10': 'screenShareEnabled'},
+    {'1': 'voiceDictationEnabled', '3': 13, '4': 1, '5': 8, '10': 'voiceDictationEnabled'},
   ],
 };
 
 /// Descriptor for `ClientConfig`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List clientConfigDescriptor =
-    $convert.base64Decode('CgxDbGllbnRDb25maWcaCQoHUmVxdWVzdBrkBAoIUmVzcG9uc2USLgoSc2VjcmV0Q2hhdHNFbm'
+    $convert.base64Decode('CgxDbGllbnRDb25maWcaCQoHUmVxdWVzdBqaBQoIUmVzcG9uc2USLgoSc2VjcmV0Q2hhdHNFbm'
         'FibGVkGAEgASgIUhJzZWNyZXRDaGF0c0VuYWJsZWQSNgoWc2VjcmV0Q2hhdHNQcmVtaXVtT25s'
         'eRgCIAEoCFIWc2VjcmV0Q2hhdHNQcmVtaXVtT25seRIsChFncm91cENhbGxzRW5hYmxlZBgDIA'
         'EoCFIRZ3JvdXBDYWxsc0VuYWJsZWQSNgoWY2FsbENvbm5lY3RNYXhBdHRlbXB0cxgEIAEoBVIW'
@@ -58,4 +59,5 @@ final $typed_data.Uint8List clientConfigDescriptor =
         'Ug55YW5kZXhDbGllbnRJZBImCg5taW5pbWFsVmVyc2lvbhgJIAEoCVIObWluaW1hbFZlcnNpb2'
         '4SMAoTY2hhdEVkaXRXaW5kb3dIb3VycxgKIAEoBVITY2hhdEVkaXRXaW5kb3dIb3VycxIoCg90'
         'aWNrZXRzRGlzYWJsZWQYCyABKAhSD3RpY2tldHNEaXNhYmxlZBIuChJzY3JlZW5TaGFyZUVuYW'
-        'JsZWQYDCABKAhSEnNjcmVlblNoYXJlRW5hYmxlZA==');
+        'JsZWQYDCABKAhSEnNjcmVlblNoYXJlRW5hYmxlZBI0ChV2b2ljZURpY3RhdGlvbkVuYWJsZWQY'
+        'DSABKAhSFXZvaWNlRGljdGF0aW9uRW5hYmxlZA==');

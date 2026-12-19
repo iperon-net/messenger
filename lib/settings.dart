@@ -174,6 +174,11 @@ class Settings extends ChangeNotifier {
   /// экраном» в меню звонка нет.
   bool get screenShareEnabled => _flag('SCREEN_SHARE_ENABLED', (config) => config.screenShareEnabled);
 
+  /// Диктовка при записи голосового (план 28): «→A» над панелью записи,
+  /// речь распознаётся на устройстве и превращается в текст в поле ввода.
+  /// Выключена — зоны «→A» нет, запись голосового как раньше.
+  bool get voiceDictationEnabled => _flag('VOICE_DICTATION_ENABLED', (config) => config.voiceDictationEnabled);
+
   /// Создавать секретные чаты может только Premium (принять — любой).
   bool get secretChatsPremiumOnly => _flag('SECRET_CHATS_PREMIUM_ONLY', (config) => config.secretChatsPremiumOnly);
 
