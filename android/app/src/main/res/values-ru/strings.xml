@@ -4,6 +4,11 @@
     <string name="notification_channel_groups">Группы</string>
     <string name="notification_channel_other">Прочее</string>
     <string name="notification_channel_other_description">Новые контакты, тестовые уведомления</string>
+    <string name="notification_channel_screen_share">Демонстрация экрана</string>
+
+    <string name="screen_share_title">Демонстрация экрана</string>
+    <string name="screen_share_text">Iperon передаёт экран в звонке</string>
+    <string name="screen_share_stop">Прекратить</string>
 
     <string name="push_test_title">Iperon</string>
     <string name="push_test_body">Тестовое уведомление: доставка пушей работает.</string>

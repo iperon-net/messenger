@@ -20,6 +20,9 @@ object NotificationChannels {
     const val GROUPS = "groups_v1"
     const val OTHER = "other_v1"
 
+    /// Демонстрация экрана в звонке (ScreenShareService.kt): без звука — идёт разговор.
+    const val SCREEN_SHARE = "screen_share"
+
     fun ensure(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         manager.createNotificationChannels(
@@ -41,6 +44,11 @@ object NotificationChannels {
                 ).apply {
                     description = context.getString(R.string.notification_channel_other_description)
                 },
+                NotificationChannel(
+                    SCREEN_SHARE,
+                    context.getString(R.string.notification_channel_screen_share),
+                    NotificationManager.IMPORTANCE_LOW,
+                ),
             ),
         )
     }

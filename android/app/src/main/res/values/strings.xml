@@ -6,6 +6,12 @@
     <string name="notification_channel_groups">Groups</string>
     <string name="notification_channel_other">Other</string>
     <string name="notification_channel_other_description">New contacts, test notifications</string>
+    <string name="notification_channel_screen_share">Screen sharing</string>
+
+    <!-- Демонстрация экрана в звонке (ScreenShareService.kt). -->
+    <string name="screen_share_title">Screen sharing</string>
+    <string name="screen_share_text">Iperon is sharing your screen in a call</string>
+    <string name="screen_share_stop">Stop</string>
 
     <!-- Тестовый push (экран «Разработчик», PUSH_TEST). -->
     <string name="push_test_title">Iperon</string>

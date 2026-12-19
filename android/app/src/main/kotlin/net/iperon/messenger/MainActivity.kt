@@ -194,6 +194,11 @@ class MainActivity : FlutterFragmentActivity() {
         // Сигнал удержания собеседнику (план 26).
         holdTonePlayer?.dispose()
         holdTonePlayer = HoldTonePlayer(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        // Демонстрация экрана в звонке: foreground-сервис и кнопка «Прекратить» в
+        // уведомлении (ScreenShareService.kt, lib/calls.dart). Движок один на
+        // процесс — событие «прекратили» должно дойти и без Activity, поэтому
+        // канал живёт, пока живёт движок, а не Activity.
+        ScreenShareService.attach(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         callWindowChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .also { it.setMethodCallHandler { call, result ->
                 when (call.method) {

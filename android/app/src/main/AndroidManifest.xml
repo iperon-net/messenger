@@ -23,6 +23,12 @@
     <!-- Датчик приближения на звонке (PROXIMITY_SCREEN_OFF_WAKE_LOCK), CallProximity.kt. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Демонстрация экрана в звонке (план 27): захват через MediaProjection требует
+         запущенный foreground-сервис типа mediaProjection (Android 10+), на Android 14+ —
+         отдельное разрешение и согласие пользователя до старта сервиса.
+         См. ScreenShareService.kt. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- flutter_contacts: приватный поиск контактов (чтение телефонной книги;
          номера не покидают устройство в открытом виде — сверка через OPRF). -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
@@ -123,6 +129,12 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+        <!-- Демонстрация экрана в звонке: держит захват, уведомление с кнопкой
+             «Прекратить» (ScreenShareService.kt). -->
+        <service
+            android:name=".ScreenShareService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
         <!-- Кнопки уведомления чата «Ответить» / «Прочитано» (только свои
              PendingIntent'ы — не экспортируется). См. NotificationActionReceiver.kt. -->
         <receiver
