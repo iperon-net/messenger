@@ -500,6 +500,19 @@ void main() {
     expect(calls.snapshot.callId, callID);
   });
 
+  // --- Ложное удержание на второй входящий (план 26): сам `_checkHold` идёт
+  // только на iOS/Android и только с подключённой комнатой — здесь проверяем
+  // список исключения, который он передаёт нативу. ---
+
+  test('монитор удержания не считает чужими текущий и завершаемые входящие звонки', () {
+    const settled = 'A694879F-612D-4071-A51D-D9EE433B121B';
+
+    expect(Calls.holdExclude(callID, const []), [callID]);
+    expect(Calls.holdExclude(callID, [settled]), [callID, settled.toLowerCase()]);
+    // Тот же звонок в другом регистре — одна запись; пустые id не попадают в список.
+    expect(Calls.holdExclude(callID.toUpperCase(), [callID, '']), [callID]);
+  });
+
   test('повторное приглашение того же звонка: второй отказ не съедается дедупом', () async {
     // Групповой звонок: отказались — нас позвали снова под тем же callId.
     await receive(MessageType.CALL_RING, ring());

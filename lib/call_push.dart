@@ -568,6 +568,11 @@ class CallPush {
     if (callId.isEmpty || !calls.hasActiveCall || callId == calls.snapshot.callId) return;
     final account = (params.extra?[_kAccount] ?? '').toString();
     logger.info('call: busy — rejecting incoming $callId (account ${account.isEmpty ? 'active' : account})');
+    // Сначала помечаем своим завершённым входящим, потом снимаем баннер: пока
+    // CallKit-баннер жив, монитор удержания (Calls._checkHold) не должен
+    // принимать его за чужой звонок — иначе собеседнику мигнёт «на другой
+    // линии». Поздний «принял» по нему звонок тоже не поднимет.
+    calls.settleIncoming(callId);
     await FlutterCallkitIncoming.endCall(callId);
     final fromUserIDHex = (params.extra?[_kFromUserID] ?? '').toString();
     final fromUserID = fromUserIDHex.isEmpty ? <int>[] : utils.hexToBytes(fromUserIDHex);

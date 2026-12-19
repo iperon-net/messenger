@@ -3459,14 +3459,6 @@ class Calls {
   // Утилиты
   // ---------------------------------------------------------------------------
 
-  /// Занят ли телефон ДРУГИМ системным звонком — сотовым (GSM/VoLTE) или чужим
-  /// VoIP-приложением. Занятость СВОИМ in-app-звонком сюда не входит (её знает
-  /// [_hasActiveCall]). Платформенно:
-  ///  - iOS: `CXCallObserver` (CallKit); собственный CallKit-звонок исключаем по
-  ///    [excludeCallId] (его UUID == callId).
-  ///  - Android: `AudioManager.getMode()` без разрешений (см. MainActivity);
-  ///    [excludeCallId] там не нужен — свой звонок в окно проверки не попадает.
-  /// На прочих платформах и при отсутствии канала — false, чтобы не ломать звонки.
   // Собеседник пропал из комнаты без «пока». Если звонок ещё не был в разговоре
   // (дозвон/соединение) — прежнее поведение: сразу конец. Иначе показываем
   // «Собеседник переподключается…» и ждём его [_peerGraceTimeout]; вернулся
@@ -3538,8 +3530,9 @@ class Calls {
       final callId = _snapshot.callId;
       final onHold =
           await _systemCallChannel.invokeMethod<bool>('isOnOtherCall', {
-            // Свой CallKit-звонок (UUID = callId) — не «другой».
-            'exclude': [callId],
+            // Свои CallKit-звонки — не «другой»: не только текущий, но и
+            // завершаемые входящие (см. [holdExclude]).
+            'exclude': holdExclude(callId, _settledIncoming.keys),
             // iOS: звонящий (ещё не отвеченный) сотовый уже прерывает нашу
             // аудиосессию, если звонок идёт мимо CallKit; при CallKit-звонке
             // звук прерывается только при ответе (а он у нас = завершение
@@ -3553,10 +3546,11 @@ class Calls {
       logger.info('call: local on hold=$onHold');
       await _publishHold(onHold);
       // Другой звонок закончился — возвращаем себе звук. iOS без CallKit: после
-      // прерывания сессия могла остаться неактивной, поднимаем её заново
-      // (повторная активация активной сессии — no-op) и переиздаём динамик.
+      // прерывания сессия могла остаться неактивной, поднимаем её заново (отказ
+      // уже активной глушим, см. [_reactivateIosAudioSession]) и переиздаём
+      // динамик.
       if (!onHold) {
-        if (_iosManualAudioSession) await _setIosAudioSessionActive(true);
+        if (_iosManualAudioSession) await _reactivateIosAudioSession();
         // CallKit-звонок мог остаться на удержании после чужого звонка (iOS не
         // всегда снимает его сам) — просим снять. Уже снятый — no-op у плагина.
         // Звук поднимется по didActivate → ToggleAudioSession.
@@ -3570,6 +3564,31 @@ class Calls {
     }
   }
 
+  /// UUID своих CallKit-звонков, которые монитор удержания ([_checkHold]) не
+  /// должен считать чужими: текущий и входящие, которые баннер показывает или
+  /// только что снял ([_settledIncoming]). Второй входящий Iperon во время
+  /// разговора отклоняется как «занято», но его CallKit-баннер живёт ещё доли
+  /// секунды — без исключения тик опроса принимал его за чужой звонок, и
+  /// собеседнику мигало «на другой линии» (IPR-Y0YCXQ). Натив сравнивает UUID в
+  /// нижнем регистре — приводим и наши.
+  @visibleForTesting
+  static List<String> holdExclude(String callId, Iterable<String> settledIncoming) {
+    final exclude = {callId.toLowerCase(), for (final id in settledIncoming) id.toLowerCase()};
+    return exclude.where((id) => id.isNotEmpty).toList();
+  }
+
+  /// Возвращает себе аудиосессию после чужого звонка (путь без CallKit). Отказ
+  /// активации — не сбой: сессию могли и не забирать (короткое удержание), либо
+  /// приложение в этот момент свёрнуто. Пишем warning, а не exception: такой
+  /// отчёт в Crashlytics ничего не рассказывает.
+  Future<void> _reactivateIosAudioSession() async {
+    try {
+      await _setIosAudioSessionActive(true);
+    } on PlatformException catch (error) {
+      logger.warning('call: audio session re-activation after hold failed (${error.code})');
+    }
+  }
+
   Future<void> _publishHold(bool onHold) async {
     final room = _room;
     if (room == null) return;
@@ -3580,10 +3599,19 @@ class Calls {
     }
   }
 
+  /// Занят ли телефон ДРУГИМ системным звонком — сотовым (GSM/VoLTE) или чужим
+  /// VoIP-приложением. Занятость СВОИМ in-app-звонком сюда не входит (её знает
+  /// [_hasActiveCall]). Платформенно:
+  ///  - iOS: `CXCallObserver` (CallKit); собственный CallKit-звонок исключаем по
+  ///    [excludeCallId] (его UUID == callId).
+  ///  - Android: `AudioManager.getMode()` без разрешений (см. MainActivity);
+  ///    [excludeCallId] там не нужен — свой звонок в окно проверки не попадает.
+  /// На прочих платформах и при отсутствии канала — false, чтобы не ломать звонки.
   Future<bool> _systemBusyByOtherCall({String? excludeCallId}) async {
     if (!Platform.isIOS && !Platform.isAndroid) return false;
     try {
-      final exclude = excludeCallId != null ? <String>[excludeCallId] : const <String>[];
+      // Натив сравнивает UUID в нижнем регистре.
+      final exclude = excludeCallId != null ? <String>[excludeCallId.toLowerCase()] : const <String>[];
       final busy = await _systemCallChannel.invokeMethod<bool>('hasActiveExternalCall', {'exclude': exclude});
       return busy ?? false;
     } catch (error, stackTrace) {
