@@ -385,6 +385,17 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
     });
   }
 
+  /// Ревью шага 14: перетаскивание мини-окна не должно обрываться растворением —
+  /// на время драга автоскрытие замирает ([_SelfView.onDragStart]/[onDragEnd]).
+  void _pauseOverlayHide() {
+    _overlayHideTimer?.cancel();
+    _overlayVisible.value = true;
+  }
+
+  void _resumeOverlayHide() {
+    if (_overlayHideable) _scheduleOverlayHide();
+  }
+
   /// Тап по «пустому» видео (Task1): прячет/показывает панель управления. Работает
   /// только в режиме автоскрытия (активный видеозвонок) — иначе панель постоянна.
   void _toggleOverlay() {
@@ -690,8 +701,10 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
                   if (!_inPip && mainOn && (state.remoteMicMuted || CallNotice.of(state) != null))
                     Positioned.fill(
                       // Шаг 14: во время демонстрации плашка гаснет вместе с панелью.
+                      // Ревью: только статус демонстрации — переподключение и удержание
+                      // важное, скрывать его нельзя.
                       child: StageFloat(
-                        visible: layout.stage ? _overlayVisible : null,
+                        visible: layout.stage && stagePillFades(CallNotice.of(state)) ? _overlayVisible : null,
                         child: SafeArea(
                           child: Align(
                             alignment: Alignment.bottomCenter,
@@ -735,6 +748,8 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
                       maxHeight: constraints.maxHeight,
                       // Шаг 14: во время демонстрации мини-окно гаснет с панелью.
                       fadeWith: layout.stage ? _overlayVisible : null,
+                      onDragStart: _pauseOverlayHide,
+                      onDragEnd: _resumeOverlayHide,
                       // Двухстрочная шапка (имя+фамилия) выше — опускаем дефолтную
                       // позицию мини-окна на строку, чтобы оно не налезало на имя
                       // (критично на маленьких экранах).
@@ -797,6 +812,11 @@ class _SelfView extends StatefulWidget {
   // `null` — рисуется как раньше (вне сцены).
   final ValueListenable<bool>? fadeWith;
 
+  // Ревью шага 14: границы перетаскивания — на них владелец замирает/возобновляет
+  // автоскрытие, чтобы окно не растворилось под пальцем.
+  final VoidCallback? onDragStart;
+  final VoidCallback? onDragEnd;
+
   const _SelfView({
     required this.child,
     required this.onTapTile,
@@ -806,6 +826,8 @@ class _SelfView extends StatefulWidget {
     this.extraTopOffset = 0,
     this.hidden = false,
     this.fadeWith,
+    this.onDragStart,
+    this.onDragEnd,
   });
 
   // Размер окна. Было 110×160, увеличено на 20%.
@@ -852,6 +874,9 @@ class _SelfViewState extends State<_SelfView> {
         _activePointer = event.pointer;
         _downPos = event.localPosition;
         _moved = false;
+        // Ревью шага 14: на время драга автоскрытие замирает — окно не должно
+        // раствориться под пальцем.
+        widget.onDragStart?.call();
       },
       onPointerMove: (event) {
         if (event.pointer != _activePointer) return;
@@ -865,11 +890,15 @@ class _SelfViewState extends State<_SelfView> {
       onPointerUp: (event) {
         if (event.pointer != _activePointer) return;
         _activePointer = null;
+        widget.onDragEnd?.call();
         // Тап без сдвига — свап камер (Task2). Смена фронт/тыл теперь в ряду кнопок.
         if (!_moved) widget.onTapTile();
       },
       onPointerCancel: (event) {
-        if (event.pointer == _activePointer) _activePointer = null;
+        if (event.pointer == _activePointer) {
+          _activePointer = null;
+          widget.onDragEnd?.call();
+        }
       },
       child: ClipRRect(borderRadius: BorderRadius.circular(12), child: widget.child),
     );
@@ -2401,6 +2430,11 @@ CallParticipantView? _focusOf(CallState state) {
 
 /// Чей экран на сцене (план 27) — имя для подписи: в группе — имя участника, в
 /// 1-на-1 — собеседник. Пусто, пока имя не разрешено.
+/// (шаг 14, ревью) Гаснет ли плашка состояния с панелью во время демонстрации:
+/// статус демонстрации — да, состояние связи (переподключение, удержание) — нет.
+@visibleForTesting
+bool stagePillFades(CallNotice? notice) => notice == null || notice == CallNotice.localScreenShare || notice == CallNotice.peerScreenShare;
+
 String screenSharerName(CallState state) {
   for (final participant in state.participants) {
     if (listEquals(participant.userID, state.screenShareUserID)) return participant.name;

@@ -114,4 +114,16 @@ void main() {
 
     visible.dispose();
   });
+
+  // Ревью шага 14: с панелью гаснет только статус демонстрации — переподключение
+  // и удержание остаются видимыми всегда.
+  test('плашка гаснет с панелью только как статус демонстрации', () {
+    expect(stagePillFades(null), isTrue);
+    expect(stagePillFades(CallNotice.localScreenShare), isTrue);
+    expect(stagePillFades(CallNotice.peerScreenShare), isTrue);
+    expect(stagePillFades(CallNotice.reconnecting), isFalse);
+    expect(stagePillFades(CallNotice.remoteReconnecting), isFalse);
+    expect(stagePillFades(CallNotice.localOnHold), isFalse);
+    expect(stagePillFades(CallNotice.remoteOnHold), isFalse);
+  });
 }
