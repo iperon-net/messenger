@@ -6,9 +6,10 @@
 //
 //  Расширение трансляции экрана в звонке (docs/plans/27-screen-share.md).
 //  Скопировано из примера livekit_client 2.14.0 (example/ios/LiveKit Broadcast
-//  Extension, Apache-2.0). Отличия от образца: App Group, имя логгера и
-//  подписка на `iOS_BroadcastRequestStop` — по запросу приложения трансляция
-//  заканчивается без ошибки, а не держится до разрыва сокета.
+//  Extension, Apache-2.0). Отличия от образца: App Group, имя логгера, подписка
+//  на `iOS_BroadcastRequestStop` — по запросу приложения трансляция
+//  заканчивается без ошибки, а не держится до разрыва сокета, — и таймер
+//  подключения к сокету гаснет с концом трансляции.
 //
 
 import ReplayKit
@@ -27,6 +28,9 @@ class SampleHandler: RPBroadcastSampleHandler {
 
     /// Приложение попросило закончить трансляцию: разрыв сокета после этого — не ошибка.
     private var stopRequested = false
+
+    /// Пробует подключиться к сокету приложения, пока не получится (см. [openConnection]).
+    private var connectTimer: DispatchSourceTimer?
 
     var socketFilePath: String {
         let sharedContainer = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Constants.appGroupIdentifier)
@@ -67,6 +71,8 @@ class SampleHandler: RPBroadcastSampleHandler {
     override func broadcastFinished() {
         // User has requested to finish the broadcast.
         DarwinNotificationCenter.shared.postNotification(.broadcastStopped)
+        connectTimer?.cancel()
+        connectTimer = nil
         clientConnection?.close()
     }
 
@@ -104,8 +110,12 @@ private extension SampleHandler {
     }
 
     func openConnection() {
+        // Приложение открывает сокет не сразу — ждём. Таймер держим в свойстве и
+        // гасим с концом трансляции: иначе попытки шли бы до завершения процесса.
+        connectTimer?.cancel()
         let queue = DispatchQueue(label: "broadcast.connectTimer")
         let timer = DispatchSource.makeTimerSource(queue: queue)
+        connectTimer = timer
         timer.schedule(deadline: .now(), repeating: .milliseconds(100), leeway: .milliseconds(500))
         timer.setEventHandler { [weak self] in
             guard self?.clientConnection?.open() == true else {
@@ -134,6 +144,8 @@ private extension SampleHandler {
         guard !handler.stopRequested else { return }
         handler.stopRequested = true
         DarwinNotificationCenter.shared.postNotification(.broadcastStopped)
+        handler.connectTimer?.cancel()
+        handler.connectTimer = nil
         handler.clientConnection?.close()
         finishBroadcastWithoutError(handler)
     }

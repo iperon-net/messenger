@@ -247,8 +247,11 @@ class CallCubit extends Cubit<CallState> {
   Future<void> toggleSpeaker() => _calls.toggleSpeaker();
   Future<void> switchCamera() => _calls.switchCamera();
 
-  /// Запустить или прекратить демонстрацию экрана (см. [Calls.toggleScreenShare]).
-  Future<CallScreenShareResult> toggleScreenShare({ScreenSourcePick? pickSource}) => _calls.toggleScreenShare(pickSource: pickSource);
+  /// Запустить демонстрацию экрана (см. [Calls.startScreenShare]).
+  Future<CallScreenShareResult> startScreenShare({ScreenSourcePick? pickSource}) => _calls.startScreenShare(pickSource: pickSource);
+
+  /// Прекратить демонстрацию экрана — вместе с ожиданием запуска (см. [Calls.stopScreenShare]).
+  Future<CallScreenShareResult> stopScreenShare() => _calls.stopScreenShare();
 
   /// Десктоп: сменить динамик / камеру на лету (пикеры на экране звонка).
   Future<void> applyAudioOutput(String deviceId) => _calls.applyAudioOutput(deviceId);

@@ -418,7 +418,6 @@ void main() {
     settings.screenShareEnabled = true;
     // Флаг включён, но звонка нет — комнаты LiveKit тоже.
     expect(await calls.startScreenShare(), CallScreenShareResult.unavailable);
-    expect(await calls.toggleScreenShare(), CallScreenShareResult.unavailable);
     expect(permissionRequests, 0);
     expect(calls.snapshot.screenSharePending, isFalse);
     expect(calls.snapshot.localScreenShare, isFalse);
@@ -438,7 +437,7 @@ void main() {
   test('«Отменить» в ожидании запуска снимает ожидание и ничего не публикует', () async {
     calls.snapshot = const CallSnapshot(status: CallStatus.active, callId: callID, remoteUserID: [2], screenSharePending: true);
 
-    expect(await calls.toggleScreenShare(), CallScreenShareResult.stopped);
+    expect(await calls.stopScreenShare(), CallScreenShareResult.stopped);
     expect(calls.snapshot.screenSharePending, isFalse);
     expect(calls.snapshot.localScreenShare, isFalse);
     expect(calls.snapshot.status, CallStatus.active);
@@ -453,15 +452,35 @@ void main() {
     calls.finishIosBroadcast = () async => finishes++;
 
     calls.snapshot = const CallSnapshot(status: CallStatus.active, callId: callID, remoteUserID: [2], screenSharePending: true);
-    expect(await calls.toggleScreenShare(), CallScreenShareResult.stopped);
+    expect(await calls.stopScreenShare(), CallScreenShareResult.stopped);
     expect(calls.snapshot.screenSharePending, isFalse);
     expect(finishes, 1);
 
     // Показ шёл: публикации в юнит-тесте нет, но расширение всё равно просят закончить —
     // иначе трансляция пережила бы снятие.
     calls.snapshot = const CallSnapshot(status: CallStatus.active, callId: callID, remoteUserID: [2], localScreenShare: true);
-    expect(await calls.toggleScreenShare(), CallScreenShareResult.stopped);
+    expect(await calls.stopScreenShare(), CallScreenShareResult.stopped);
     expect(finishes, 2);
+  });
+
+  test('чужая трансляция расширения (iOS): без звонка, при разборе или с выключенным флагом — гасим', () {
+    bool stray({bool activeCall = true, bool enabled = true, bool tearingDown = false}) =>
+        Calls.strayBroadcast(activeCall: activeCall, enabled: enabled, tearingDown: tearingDown);
+
+    // Наш запуск: звонок идёт, флаг включён.
+    expect(stray(), isFalse);
+    expect(stray(activeCall: false), isTrue);
+    expect(stray(enabled: false), isTrue);
+    expect(stray(tearingDown: true), isTrue);
+  });
+
+  test('сбой натива не маскируется пустым списком источников или отказом в разрешении — бросает дальше', () async {
+    calls.screenShareSources = () async => throw StateError('no native capturer');
+    await expectLater(calls.desktopScreenSources(), throwsStateError);
+
+    calls.screenShareSources = () async => const [];
+    calls.requestScreenCapturePermission = () async => throw StateError('no permission channel');
+    await expectLater(calls.desktopScreenSources(), throwsStateError);
   });
 
   test('разбор звонка дожидается конца трансляции расширения (iOS) и затем завершается', () async {

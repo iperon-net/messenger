@@ -1862,14 +1862,19 @@ Future<void> inviteToCall(BuildContext context) async {
   }
 }
 
-/// Запустить или прекратить демонстрацию экрана (план 27). На десктопе перед
-/// публикацией предлагает выбрать экран или окно; результат, который нужно
-/// объяснить (отказ в разрешении, сбой), — плашкой или диалогом.
-Future<void> toggleScreenShare(BuildContext context) async {
+/// Запускает ([CallMoreAction.shareScreen]) или прекращает демонстрацию экрана
+/// (план 27) — явно, а не переключением по состоянию: пока меню открыто, показ
+/// мог уже закончиться (пользователь — системным интерфейсом), и «Прекратить»
+/// по переключению запустил бы новый. На десктопе перед публикацией предлагает
+/// выбрать экран или окно; результат, который нужно объяснить (отказ в
+/// разрешении, сбой), — плашкой или диалогом.
+Future<void> _runScreenShare(BuildContext context, CallMoreAction action) async {
   final cubit = context.read<CallCubit>();
-  final result = await cubit.toggleScreenShare(
-    pickSource: AppPlatform.isDesktop ? (sources) async => context.mounted ? showScreenSourcePicker(context, sources) : null : null,
-  );
+  final result = await (action == CallMoreAction.shareScreen
+      ? cubit.startScreenShare(
+          pickSource: AppPlatform.isDesktop ? (sources) async => context.mounted ? showScreenSourcePicker(context, sources) : null : null,
+        )
+      : cubit.stopScreenShare());
   if (context.mounted) showScreenShareResult(context, result);
 }
 
@@ -1878,7 +1883,7 @@ void _runMoreAction(BuildContext context, CallMoreAction action) {
     case CallMoreAction.shareScreen:
     case CallMoreAction.cancelScreenShare:
     case CallMoreAction.stopScreenShare:
-      unawaited(toggleScreenShare(context));
+      unawaited(_runScreenShare(context, action));
     case CallMoreAction.invite:
       unawaited(inviteToCall(context));
   }
@@ -1928,15 +1933,16 @@ List<Widget> _sharingControls(
   final active = state.callStatus == CallStatus.active;
   final sharing = state.localScreenShare || state.screenSharePending;
   final control = screenShareControl(state, context.t);
+  final action = screenShareAction(state);
   return [
-    if (calls.screenShareEnabled && screenShareOffered(state))
+    if (screenShareOffered(state, screenShareEnabled: calls.screenShareEnabled))
       Tooltip(
         message: control.label,
         child: button(
           label: control.label,
           icon: control.icon,
           color: sharing ? palette.controlActiveBg : palette.controlBg,
-          onTap: () => unawaited(toggleScreenShare(context)),
+          onTap: () => unawaited(_runScreenShare(context, action)),
         ),
       ),
     if (calls.groupCallsEnabled && active)

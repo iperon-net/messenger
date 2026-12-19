@@ -14,11 +14,15 @@ import '../actions_sheet_material.dart';
 /// состояниями: запустить, отменить ожидание, прекратить.
 enum CallMoreAction { shareScreen, cancelScreenShare, stopScreenShare, invite }
 
-/// Предлагается ли демонстрация экрана в этом состоянии звонка: только в
-/// разговоре и вне переподключения (без комнаты публикацию не начать); идущую
-/// демонстрацию и её ожидание можно прекратить всегда.
-bool screenShareOffered(CallState state) =>
-    state.callStatus == CallStatus.active && (state.localScreenShare || state.screenSharePending || !state.reconnecting);
+/// Предлагается ли демонстрация экрана в этом состоянии звонка. Флаг сервера
+/// ([screenShareEnabled], `calls.screenShareEnabled`) держит только запуск:
+/// он возможен в разговоре и вне переподключения (без комнаты публикацию не
+/// начать). Идущую демонстрацию и её ожидание можно прекратить всегда — иначе
+/// при выключении флага показывающий оставался бы без кнопки.
+bool screenShareOffered(CallState state, {required bool screenShareEnabled}) =>
+    state.localScreenShare ||
+    state.screenSharePending ||
+    (screenShareEnabled && state.callStatus == CallStatus.active && !state.reconnecting);
 
 /// Состояние пункта о демонстрации по снимку звонка.
 CallMoreAction screenShareAction(CallState state) => state.localScreenShare
@@ -30,7 +34,7 @@ CallMoreAction screenShareAction(CallState state) => state.localScreenShare
 /// Какие пункты входят в меню «Ещё» по состоянию звонка и флагам сервера
 /// (`calls.screenShareEnabled`, групповые звонки). Пустой список — кнопки «…» нет.
 List<CallMoreAction> callMoreActions(CallState state, {required bool screenShareEnabled, required bool groupCallsEnabled}) => [
-  if (screenShareEnabled && screenShareOffered(state)) screenShareAction(state),
+  if (screenShareOffered(state, screenShareEnabled: screenShareEnabled)) screenShareAction(state),
   if (groupCallsEnabled && state.callStatus == CallStatus.active) CallMoreAction.invite,
 ];
 

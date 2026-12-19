@@ -62,6 +62,11 @@ void main() {
       expect(actions(reconnecting.copyWith(localScreenShare: true)).single, CallMoreAction.stopScreenShare);
       expect(actions(reconnecting.copyWith(screenSharePending: true)).single, CallMoreAction.cancelScreenShare);
     });
+
+    test('флаг выключили во время показа или ожидания — прекратить всё ещё можно', () {
+      expect(actions(active.copyWith(localScreenShare: true), share: false), [CallMoreAction.stopScreenShare]);
+      expect(actions(active.copyWith(screenSharePending: true), share: false), [CallMoreAction.cancelScreenShare]);
+    });
   });
 
   group('пояснение демонстрации', () {

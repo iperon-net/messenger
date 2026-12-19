@@ -983,12 +983,33 @@ class Calls {
     };
     // Android: «Прекратить» в уведомлении сервиса демонстрации экрана.
     if (Platform.isAndroid) _screenShareChannel.setMethodCallHandler(_onScreenShareServiceCall);
+    // iOS: трансляция расширения, начатая вне запуска из этого звонка.
+    if (Platform.isIOS) BroadcastManager().addListener(_onIosBroadcastChanged);
   }
 
   Future<void> _onScreenShareServiceCall(MethodCall call) async {
     // Сервис ждёт нашего `stop` и только затем гаснет: иначе система погасит и трансляцию раньше, чем снимется публикация (см. ScreenShareService.kt).
     if (call.method == 'stopped') await stopScreenShare();
   }
+
+  // iOS: трансляция расширения началась, а запускать её было нельзя — системный
+  // пикер пережил отмену, таймаут, конец звонка или выключение флага. Прекращаем
+  // сразу: иначе индикатор записи висел бы, пока пользователь не остановит
+  // трансляцию сам. Нужна ли она этому звонку, решает [strayBroadcast].
+  void _onIosBroadcastChanged() {
+    if (!BroadcastManager().isBroadcasting) return;
+    if (!strayBroadcast(activeCall: _hasActiveCall, enabled: screenShareEnabled, tearingDown: _tearingDown)) return;
+    logger.info('call: screen share broadcast without a start — stopping');
+    unawaited(BroadcastManager().requestStop());
+  }
+
+  /// iOS: началась трансляция расширения ([BroadcastManager.isBroadcasting]), но
+  /// звонка, которому её показать, нет — звонок не идёт ([activeCall]) или уже
+  /// разбирается ([tearingDown]), либо флаг выключили ([enabled],
+  /// `calls.screenShareEnabled`). Чистая — покрыта тестом.
+  @visibleForTesting
+  static bool strayBroadcast({required bool activeCall, required bool enabled, required bool tearingDown}) =>
+      !(activeCall && enabled && !tearingDown);
 
   void _emit(CallSnapshot snapshot) {
     _snapshot = snapshot;
@@ -1624,12 +1645,6 @@ class Calls {
     _audioDiagEvent(on ? 'speaker-on' : 'speaker-off');
   }
 
-  /// Переключает демонстрацию экрана: запускает ([startScreenShare]) или
-  /// прекращает ([stopScreenShare]) — в том числе ожидание запуска (открыт
-  /// системный интерфейс).
-  Future<CallScreenShareResult> toggleScreenShare({ScreenSourcePick? pickSource}) =>
-      _snapshot.localScreenShare || _snapshot.screenSharePending ? stopScreenShare() : startScreenShare(pickSource: pickSource);
-
   /// Запускает демонстрацию экрана (план 27). Дорожку публикует SDK, состояние
   /// ([CallSnapshot.localScreenShare]) ставится только фактом публикации.
   ///
@@ -1644,7 +1659,7 @@ class Calls {
   ///
   /// На время системных запросов стоит [CallSnapshot.screenSharePending]. Ошибки
   /// не бросает: отказ разрешения — [CallScreenShareResult.permissionDenied],
-  /// сбой публикации — [CallScreenShareResult.failed].
+  /// сбой натива или публикации — [CallScreenShareResult.failed].
   Future<CallScreenShareResult> startScreenShare({ScreenSourcePick? pickSource}) async {
     // Повторный запуск (второй тап, пока открыт системный интерфейс) не нужен.
     if (_snapshot.localScreenShare) return CallScreenShareResult.started;
@@ -1683,6 +1698,7 @@ class Calls {
           true,
           screenShareCaptureOptions: screenShareOptions(ios: true, desktop: false),
         );
+        if (!_isOurRoom(callId, room)) return CallScreenShareResult.unavailable;
         _syncLocalScreenShare();
         return publication?.track != null ? CallScreenShareResult.started : CallScreenShareResult.pending;
       }
@@ -1756,16 +1772,10 @@ class Calls {
   static String? _firstScreen(List<DesktopCapturerSource> sources) =>
       (sources.where((source) => source.type == SourceType.Screen).firstOrNull ?? sources.firstOrNull)?.id;
 
-  // Ошибка перечисления (натив недоступен) — как пустой список: дальше запросим
-  // разрешение и попробуем снова.
-  Future<List<DesktopCapturerSource>> _desktopScreenSources() async {
-    try {
-      return await desktopCapturer.getSources(types: [SourceType.Screen, SourceType.Window]);
-    } catch (error, stackTrace) {
-      logger.handle(error, stackTrace);
-      return const [];
-    }
-  }
+  // Ошибка натива (плагин недоступен) не подменяется пустым списком: иначе на
+  // десктопе она оборачивалась бы советом перезапустить приложение. Бросает —
+  // [startScreenShare] вернёт `failed`.
+  Future<List<DesktopCapturerSource>> _desktopScreenSources() => desktopCapturer.getSources(types: [SourceType.Screen, SourceType.Window]);
 
   /// Прекращает демонстрацию экрана (план 27) — вместе с ожиданием запуска, если
   /// открыт системный интерфейс. Состояние ([CallSnapshot.localScreenShare])
@@ -1799,7 +1809,9 @@ class Calls {
     // По факту: снятие сорвалось и публикация осталась — возвращаем «показываем».
     _syncLocalScreenShare();
     // Android: публикация снята — foreground-сервис демонстрации больше не нужен.
-    await stopScreenShareService();
+    // Пока запускается новый показ или уже идёт — не трогаем: снятие могло ждать
+    // сигналинга дольше, чем пользователь успел начать заново.
+    if (!_snapshot.screenSharePending && !_snapshot.localScreenShare) await stopScreenShareService();
     return CallScreenShareResult.stopped;
   }
 
@@ -1864,16 +1876,9 @@ class Calls {
   static bool screenShareAllowed({required bool supported, required bool enabled, required bool hasRoom, required bool reconnecting}) =>
       supported && enabled && hasRoom && !reconnecting;
 
-  // Ошибка запроса разрешения (натив недоступен) равна отказу: без разрешения
-  // захват всё равно не начнётся.
-  Future<bool> _requestScreenCapturePermission() async {
-    try {
-      return await Helper.requestCapturePermission();
-    } catch (error, stackTrace) {
-      logger.handle(error, stackTrace);
-      return false;
-    }
-  }
+  // Ошибка натива — не отказ пользователя: бросает, [startScreenShare] вернёт
+  // `failed` и покажет его (отказ в разрешении — это `false`).
+  Future<bool> _requestScreenCapturePermission() => Helper.requestCapturePermission();
 
   /// Переиздаёт предпочтение динамика, если у пользователя выбрана громкая связь.
   /// Любая (пере)активация аудиодвижка WebRTC (подписка на аудиодорожку
@@ -4498,6 +4503,7 @@ class Calls {
 
   Future<void> dispose() async {
     if (Platform.isAndroid) _screenShareChannel.setMethodCallHandler(null);
+    if (Platform.isIOS) BroadcastManager().removeListener(_onIosBroadcastChanged);
     for (final sub in _signalSubs) {
       await sub.cancel();
     }

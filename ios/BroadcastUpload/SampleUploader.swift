@@ -5,8 +5,9 @@
 //  Created by Alex-Dan Bumbu on 22/03/2021.
 //  Copyright © 2021 8x8, Inc. All rights reserved.
 //
-//  Скопировано без изменений из примера livekit_client 2.14.0 (Apache-2.0),
-//  кроме имени очереди. О расширении — SampleHandler.swift.
+//  Скопировано из примера livekit_client 2.14.0 (Apache-2.0) с двумя правками:
+//  имя очереди и возврат готовности, когда кадр не подготовился (send). О
+//  расширении — SampleHandler.swift.
 //
 
 import Foundation
@@ -43,7 +44,14 @@ class SampleUploader {
         
         isReady = false
 
-        dataToSend = prepare(sample: buffer)
+        // Кадр не подготовился (битый буфер): готовность возвращаем сразу — иначе
+        // отправка зависла бы до конца трансляции (так было в образце).
+        guard let data = prepare(sample: buffer) else {
+            isReady = true
+            return false
+        }
+
+        dataToSend = data
         byteIndex = 0
 
         serialQueue.async { [weak self] in
