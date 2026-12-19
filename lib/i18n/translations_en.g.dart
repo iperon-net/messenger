@@ -4652,6 +4652,27 @@ class Translations$screenCall$en {
 
 	/// en: 'Couldn’t start screen sharing'
 	String get sharingFailed => 'Couldn’t start screen sharing';
+
+	/// en: 'Screen sharing'
+	String get sharingScreenTitle => 'Screen sharing';
+
+	/// en: 'More'
+	String get more => 'More';
+
+	/// en: 'Share screen'
+	String get shareScreen => 'Share screen';
+
+	/// en: 'Cancel'
+	String get sharingCancel => 'Cancel';
+
+	/// en: 'Stop sharing'
+	String get stopSharing => 'Stop sharing';
+
+	/// en: 'You’re sharing your screen'
+	String get sharingScreen => 'You’re sharing your screen';
+
+	/// en: '{name} is sharing their screen'
+	String peerSharingScreen({required Object name}) => '${name} is sharing their screen';
 }
 
 // Path: passkey
@@ -7465,6 +7486,13 @@ extension on Translations {
 			'screenCall.sharingPermissionSettings' => 'Open settings',
 			'screenCall.sharingRestartHint' => 'Screen recording permission granted. Restart Iperon to share your screen in a call.',
 			'screenCall.sharingFailed' => 'Couldn’t start screen sharing',
+			'screenCall.sharingScreenTitle' => 'Screen sharing',
+			'screenCall.more' => 'More',
+			'screenCall.shareScreen' => 'Share screen',
+			'screenCall.sharingCancel' => 'Cancel',
+			'screenCall.stopSharing' => 'Stop sharing',
+			'screenCall.sharingScreen' => 'You’re sharing your screen',
+			'screenCall.peerSharingScreen' => ({required Object name}) => '${name} is sharing their screen',
 			'passkey.title' => 'Passkeys',
 			'passkey.description' => 'Passkeys are stored securely in your password manager.',
 			'passkey.add' => 'Add a passkey',
@@ -7540,6 +7568,8 @@ extension on Translations {
 			'chatAction.slowModeWait' => 'Slow mode is on in this group — the message will be sent when the wait is over.',
 			'chatAction.pollClosed' => 'This poll has already ended.',
 			'chatAction.pollForward' => 'Polls can\'t be forwarded.',
+			_ => null,
+		} ?? switch (path) {
 			'chatAction.mediaInvalid' => 'Couldn\'t change the attachments: this combination or type of attachments isn\'t allowed in this message.',
 			'chatAction.reactionsLimit' => 'This post already has the maximum number of different reactions. You can only add one that\'s already there.',
 			'chatAction.subscribeRequired' => 'Subscribe to the channel to react and vote in polls.',
@@ -7547,8 +7577,6 @@ extension on Translations {
 			'chatAction.commentsClosed' => 'Comments on this post are closed — you can only read them.',
 			'chatAction.commentsSubscribersOnly' => 'Only channel subscribers can comment.',
 			'chatAction.commentsTooNew' => ({required Object time}) => 'You subscribed to the channel recently — you can comment from ${time}.',
-			_ => null,
-		} ?? switch (path) {
 			'chatTtl.title' => 'Auto-delete',
 			'chatTtl.titleLong' => 'Auto-delete messages',
 			'chatTtl.off' => 'Off',

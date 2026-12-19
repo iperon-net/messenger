@@ -1621,6 +1621,13 @@ dateTime:
   "sharingPermissionSettings": "Открыть настройки"
   "sharingRestartHint": "Разрешение на запись экрана получено. Перезапустите Iperon, чтобы показывать экран в звонке."
   "sharingFailed": "Не удалось начать демонстрацию экрана"
+  "sharingScreenTitle": "Демонстрация экрана"
+  "more": "Ещё"
+  "shareScreen": "Поделиться экраном"
+  "sharingCancel": "Отменить"
+  "stopSharing": "Прекратить демонстрацию"
+  "sharingScreen": "Вы демонстрируете экран"
+  "peerSharingScreen": "{name} демонстрирует экран"
 
 "passkey":
   "title": "Ключи доступа"

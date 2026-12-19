@@ -1582,6 +1582,13 @@ dateTime:
   "sharingPermissionSettings": "Open settings"
   "sharingRestartHint": "Screen recording permission granted. Restart Iperon to share your screen in a call."
   "sharingFailed": "Couldn’t start screen sharing"
+  "sharingScreenTitle": "Screen sharing"
+  "more": "More"
+  "shareScreen": "Share screen"
+  "sharingCancel": "Cancel"
+  "stopSharing": "Stop sharing"
+  "sharingScreen": "You’re sharing your screen"
+  "peerSharingScreen": "{name} is sharing their screen"
 
 "passkey":
   "title": "Passkeys"

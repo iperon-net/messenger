@@ -10,6 +10,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_boring_avatars/flutter_boring_avatars.dart';
 import 'package:go_router/go_router.dart';
 import 'package:livekit_client/livekit_client.dart';
+import 'package:material_ui/material_ui.dart' show Tooltip;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -34,8 +35,11 @@ import '../no_connection_alert.dart';
 import '../user_avatar.dart';
 import 'audio_routes_sheet.dart';
 import 'call_alerts.dart';
+import 'call_more_menu.dart';
 import 'device_picker_desktop.dart';
 import 'route_picker_button.dart';
+import 'screen_share_notices.dart';
+import 'screen_source_picker.dart';
 
 /// Палитра экрана звонка. Две версии — светлая/тёмная (см. [_CallPalette.of]),
 /// плюс «поверх медиа» ([_CallPalette.overMedia]): когда на весь экран идёт видео
@@ -647,7 +651,7 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
                           alignment: Alignment.bottomCenter,
                           child: Padding(
                             padding: EdgeInsets.only(bottom: 32 + _Overlay.mediaControlsHeight + 12),
-                            child: RemoteMicPill(notice: CallNotice.of(state)),
+                            child: RemoteMicPill(notice: CallNotice.of(state), peerName: screenSharerName(state)),
                           ),
                         ),
                       ),
@@ -946,20 +950,7 @@ class _Overlay extends StatelessWidget {
                               // кого-то не слышно.
                               if (CallNotice.of(state) case final notice? when active) ...[
                                 const SizedBox(height: 6),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    HugeIcon(icon: notice.icon, color: palette.status, size: 16),
-                                    const SizedBox(width: 6),
-                                    Flexible(
-                                      child: Text(
-                                        notice.text(context),
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(color: palette.status, fontSize: 15),
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                                _NoticeRow(notice: notice, color: palette.status, peerName: screenSharerName(state)),
                               ],
                               // Сквозное шифрование: замок + подпись, тап раскрывает
                               // SAS. Виджет сам решает, показывать ли себя.
@@ -1146,19 +1137,7 @@ class _Overlay extends StatelessWidget {
           showLabel: _showLabels,
           onTap: cubit.switchCamera,
         ),
-      // Позвать ещё кого-то — звонок станет групповым.
-      if (state.callStatus == CallStatus.active && getIt.get<Calls>().groupCallsEnabled)
-        _CircleButton(
-          label: t.addParticipant,
-          icon: HugeIcons.strokeRoundedUserAdd01,
-          color: palette.controlBg,
-          iconColor: palette.fg,
-          palette: palette,
-          size: size,
-          iconSize: iconSize,
-          showLabel: _showLabels,
-          onTap: () => inviteToCall(context),
-        ),
+      ..._sharingControls(context, state, palette, size: size, iconSize: iconSize),
     ];
     // Десктоп: окно широкое — один компактный ряд по центру, отбой в нём же, и
     // там же «К чатам» (на мобильных — в правом верхнем углу).
@@ -1570,10 +1549,13 @@ class _MicBadge extends StatelessWidget {
 /// другой линии»), см. [CallNotice]. Подпись переносится: пояснение длиннее
 /// «микрофон выключен» и на узком экране с крупным шрифтом в одну строку не
 /// влезает. Класс открыт для widget-теста переноса.
+///
+/// [peerName] — чей экран на сцене: подпись демонстрации ([CallNotice.peerScreenShare]).
 class RemoteMicPill extends StatelessWidget {
   final CallNotice? notice;
+  final String peerName;
 
-  const RemoteMicPill({super.key, this.notice});
+  const RemoteMicPill({super.key, this.notice, this.peerName = ''});
 
   @override
   Widget build(BuildContext context) {
@@ -1589,7 +1571,7 @@ class RemoteMicPill extends StatelessWidget {
           const SizedBox(width: 6),
           Flexible(
             child: Text(
-              notice?.text(context) ?? context.t.screenCall.remoteMicMuted,
+              notice?.text(context, peerName: peerName) ?? context.t.screenCall.remoteMicMuted,
               textAlign: TextAlign.center,
               style: const TextStyle(color: CallView._onAccent, fontSize: 13, fontWeight: FontWeight.w500),
             ),
@@ -1600,15 +1582,18 @@ class RemoteMicPill extends StatelessWidget {
   }
 }
 
-/// Пояснение к активному звонку, когда кого-то не слышно не по его воле.
-/// Приоритет: наше переподключение → его переподключение → мы на другой линии
-/// (нас не слышат) → он на другой линии: раньше то, что пользователь может
+/// Пояснение к активному звонку, когда кого-то не слышно не по его воле, — и
+/// подпись демонстрации экрана (план 27). Приоритет: наше переподключение → его
+/// переподключение → мы на другой линии (нас не слышат) → он на другой линии →
+/// мы показываем экран → он показывает экран: раньше то, что пользователь может
 /// исправить сам. `null` — всё в порядке.
 enum CallNotice {
   reconnecting(HugeIcons.strokeRoundedWifiDisconnected01),
   remoteReconnecting(HugeIcons.strokeRoundedWifiDisconnected01),
   localOnHold(HugeIcons.strokeRoundedPause),
-  remoteOnHold(HugeIcons.strokeRoundedPause);
+  remoteOnHold(HugeIcons.strokeRoundedPause),
+  localScreenShare(HugeIcons.strokeRoundedScreenShare),
+  peerScreenShare(HugeIcons.strokeRoundedScreenShare);
 
   // Иконка HugeIcons (формат пакета hugeicons — список SVG-фигур).
   final List<List<dynamic>> icon;
@@ -1620,17 +1605,51 @@ enum CallNotice {
     if (state.remoteReconnecting) return remoteReconnecting;
     if (state.localOnHold) return localOnHold;
     if (state.remoteOnHold) return remoteOnHold;
+    if (state.localScreenShare) return localScreenShare;
+    if (state.screenShare) return peerScreenShare;
     return null;
   }
 
-  String text(BuildContext context) {
+  /// [peerName] — чей экран на сцене (см. [screenSharerName]); пока имя не
+  /// разрешено — нейтральная подпись.
+  String text(BuildContext context, {String peerName = ''}) {
     final t = context.t.screenCall;
     return switch (this) {
       reconnecting => t.reconnecting,
       remoteReconnecting => t.remoteReconnecting,
       localOnHold => t.localOnHold,
       remoteOnHold => t.remoteOnHold,
+      localScreenShare => t.sharingScreen,
+      peerScreenShare => peerName.isEmpty ? t.sharingScreenTitle : t.peerSharingScreen(name: peerName),
     };
+  }
+}
+
+/// Строка пояснения под именем и таймером: иконка и текст ([CallNotice]) — в
+/// шапке звонка 1-на-1 ([_Overlay]) и группового ([_GroupCallView]).
+class _NoticeRow extends StatelessWidget {
+  final CallNotice notice;
+  final Color color;
+  final String peerName;
+
+  const _NoticeRow({required this.notice, required this.color, required this.peerName});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        HugeIcon(icon: notice.icon, color: color, size: 16),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            notice.text(context, peerName: peerName),
+            textAlign: TextAlign.center,
+            style: TextStyle(color: color, fontSize: 15),
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -1774,6 +1793,93 @@ Future<void> inviteToCall(BuildContext context) async {
   }
 }
 
+/// Запустить или прекратить демонстрацию экрана (план 27). На десктопе перед
+/// публикацией предлагает выбрать экран или окно; результат, который нужно
+/// объяснить (отказ в разрешении, сбой), — плашкой или диалогом.
+Future<void> toggleScreenShare(BuildContext context) async {
+  final cubit = context.read<CallCubit>();
+  final result = await cubit.toggleScreenShare(
+    pickSource: AppPlatform.isDesktop ? (sources) async => context.mounted ? showScreenSourcePicker(context, sources) : null : null,
+  );
+  if (context.mounted) showScreenShareResult(context, result);
+}
+
+void _runMoreAction(BuildContext context, CallMoreAction action) {
+  switch (action) {
+    case CallMoreAction.shareScreen:
+    case CallMoreAction.cancelScreenShare:
+    case CallMoreAction.stopScreenShare:
+      unawaited(toggleScreenShare(context));
+    case CallMoreAction.invite:
+      unawaited(inviteToCall(context));
+  }
+}
+
+/// Демонстрация экрана и «Позвать ещё» — кнопки ряда управления (план 27).
+/// Десктоп: места хватает, обе кнопки прямые, демонстрация — переключатель.
+/// Телефон: ряд не шире пяти кнопок, обе уходят в меню «Ещё» (call_more_menu.dart);
+/// кнопки «…» нет, пока в меню нечего показывать.
+List<Widget> _sharingControls(
+  BuildContext context,
+  CallState state,
+  _CallPalette palette, {
+  required double size,
+  required double iconSize,
+}) {
+  final calls = getIt.get<Calls>();
+  final actions = callMoreActions(state, screenShareEnabled: calls.screenShareEnabled, groupCallsEnabled: calls.groupCallsEnabled);
+  if (actions.isEmpty) return const [];
+
+  Widget button({required String label, required List<List<dynamic>> icon, required Color color, required VoidCallback onTap}) =>
+      _CircleButton(
+        label: label,
+        icon: icon,
+        color: color,
+        iconColor: palette.fg,
+        palette: palette,
+        size: size,
+        iconSize: iconSize,
+        showLabel: false,
+        onTap: onTap,
+      );
+  if (!AppPlatform.isDesktop) {
+    return [
+      CallMoreMenu(
+        actions: actions,
+        active: state.localScreenShare,
+        backgroundColor: palette.controlBg,
+        activeColor: palette.controlActiveBg,
+        iconColor: palette.fg,
+        size: size,
+        iconSize: iconSize,
+        onAction: (action) => _runMoreAction(context, action),
+      ),
+    ];
+  }
+  final active = state.callStatus == CallStatus.active;
+  final sharing = state.localScreenShare || state.screenSharePending;
+  final control = screenShareControl(state, context.t);
+  return [
+    if (calls.screenShareEnabled && screenShareOffered(state))
+      Tooltip(
+        message: control.label,
+        child: button(
+          label: control.label,
+          icon: control.icon,
+          color: sharing ? palette.controlActiveBg : palette.controlBg,
+          onTap: () => unawaited(toggleScreenShare(context)),
+        ),
+      ),
+    if (calls.groupCallsEnabled && active)
+      button(
+        label: context.t.screenCall.addParticipant,
+        icon: HugeIcons.strokeRoundedUserAdd01,
+        color: palette.controlBg,
+        onTap: () => unawaited(inviteToCall(context)),
+      ),
+  ];
+}
+
 /// Групповой звонок: сетка участников (мы — первая плитка), сверху число
 /// участников и время, снизу — микрофон, камера, «Добавить», отбой. Рендерер
 /// видео каждого участника привязан к своему [GlobalKey] — при перестройке
@@ -1867,6 +1973,10 @@ class _GroupCallViewState extends State<_GroupCallView> {
                             state.callStatus == CallStatus.outgoing ? t.calling : t.connecting,
                             style: TextStyle(color: palette.status, fontSize: 15),
                           ),
+                        if (CallNotice.of(state) case final notice? when state.callStatus == CallStatus.active) ...[
+                          const SizedBox(height: 6),
+                          _NoticeRow(notice: notice, color: palette.status, peerName: screenSharerName(state)),
+                        ],
                         _E2eeBadge(state: state, palette: palette),
                       ],
                     ),
@@ -1937,18 +2047,7 @@ class _GroupCallViewState extends State<_GroupCallView> {
                   showLabel: false,
                   onTap: state.video ? cubit.toggleCamera : cubit.enableVideo,
                 ),
-                if (getIt.get<Calls>().groupCallsEnabled)
-                  _CircleButton(
-                    label: t.addParticipant,
-                    icon: HugeIcons.strokeRoundedUserAdd01,
-                    color: palette.controlBg,
-                    iconColor: palette.fg,
-                    palette: palette,
-                    size: _Overlay._rowButtonSize,
-                    iconSize: _Overlay._rowIconSize,
-                    showLabel: false,
-                    onTap: () => inviteToCall(context),
-                  ),
+                ..._sharingControls(context, state, palette, size: _Overlay._rowButtonSize, iconSize: _Overlay._rowIconSize),
                 if (AppPlatform.isDesktop) _AccountButton(palette: palette, size: _Overlay._rowButtonSize),
                 _CircleButton(
                   label: t.hangup,
@@ -2139,6 +2238,15 @@ CallParticipantView? _focusOf(CallState state) {
     if (listEquals(participant.userID, state.focusUserID)) return participant;
   }
   return null;
+}
+
+/// Чей экран на сцене (план 27) — имя для подписи: в группе — имя участника, в
+/// 1-на-1 — собеседник. Пусто, пока имя не разрешено.
+String screenSharerName(CallState state) {
+  for (final participant in state.participants) {
+    if (listEquals(participant.userID, state.screenShareUserID)) return participant.name;
+  }
+  return state.displayName;
 }
 
 /// Короткая плашка «Надя: звонок отклонён / занято / нет ответа» — приглашение

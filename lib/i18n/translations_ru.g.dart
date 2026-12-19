@@ -1929,6 +1929,13 @@ class _Translations$screenCall$ru extends Translations$screenCall$en {
 	@override String get sharingPermissionSettings => 'Открыть настройки';
 	@override String get sharingRestartHint => 'Разрешение на запись экрана получено. Перезапустите Iperon, чтобы показывать экран в звонке.';
 	@override String get sharingFailed => 'Не удалось начать демонстрацию экрана';
+	@override String get sharingScreenTitle => 'Демонстрация экрана';
+	@override String get more => 'Ещё';
+	@override String get shareScreen => 'Поделиться экраном';
+	@override String get sharingCancel => 'Отменить';
+	@override String get stopSharing => 'Прекратить демонстрацию';
+	@override String get sharingScreen => 'Вы демонстрируете экран';
+	@override String peerSharingScreen({required Object name}) => '${name} демонстрирует экран';
 }
 
 // Path: passkey
@@ -4048,6 +4055,13 @@ extension on TranslationsRu {
 			'screenCall.sharingPermissionSettings' => 'Открыть настройки',
 			'screenCall.sharingRestartHint' => 'Разрешение на запись экрана получено. Перезапустите Iperon, чтобы показывать экран в звонке.',
 			'screenCall.sharingFailed' => 'Не удалось начать демонстрацию экрана',
+			'screenCall.sharingScreenTitle' => 'Демонстрация экрана',
+			'screenCall.more' => 'Ещё',
+			'screenCall.shareScreen' => 'Поделиться экраном',
+			'screenCall.sharingCancel' => 'Отменить',
+			'screenCall.stopSharing' => 'Прекратить демонстрацию',
+			'screenCall.sharingScreen' => 'Вы демонстрируете экран',
+			'screenCall.peerSharingScreen' => ({required Object name}) => '${name} демонстрирует экран',
 			'passkey.title' => 'Ключи доступа',
 			'passkey.description' => 'Ключи доступа надёжно хранятся в вашем менеджере паролей.',
 			'passkey.add' => 'Добавить ключ',
@@ -4123,6 +4137,8 @@ extension on TranslationsRu {
 			'chatAction.slowModeWait' => 'В группе включён медленный режим — сообщение отправится, когда закончится ожидание.',
 			'chatAction.pollClosed' => 'Опрос уже завершён.',
 			'chatAction.pollForward' => 'Опрос нельзя переслать.',
+			_ => null,
+		} ?? switch (path) {
 			'chatAction.mediaInvalid' => 'Не удалось изменить вложения: такое сочетание или вид вложений в этом сообщении недопустим.',
 			'chatAction.reactionsLimit' => 'Под этим постом уже набран максимум разных реакций. Можно поставить только ту, что уже есть.',
 			'chatAction.subscribeRequired' => 'Подпишитесь на канал, чтобы ставить реакции и голосовать в опросах.',
@@ -4130,8 +4146,6 @@ extension on TranslationsRu {
 			'chatAction.commentsClosed' => 'Комментарии к этому посту закрыты — их можно только читать.',
 			'chatAction.commentsSubscribersOnly' => 'Комментировать могут только подписчики канала.',
 			'chatAction.commentsTooNew' => ({required Object time}) => 'Вы недавно подписались на канал — комментировать можно с ${time}.',
-			_ => null,
-		} ?? switch (path) {
 			'chatTtl.title' => 'Автоудаление',
 			'chatTtl.titleLong' => 'Автоудаление сообщений',
 			'chatTtl.off' => 'Выкл',

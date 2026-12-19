@@ -48,6 +48,9 @@ class CallCubit extends Cubit<CallState> {
   /// Демонстрация экрана на сцене (чей — [CallState.screenShareUserID]).
   VideoTrack? get remoteScreenTrack => _calls.remoteScreenTrack;
 
+  /// Серверный флаг `calls.screenShareEnabled` — показывать ли демонстрацию экрана.
+  bool get screenShareEnabled => _calls.screenShareEnabled;
+
   /// Видео участника группового звонка (плитка сетки).
   VideoTrack? remoteVideoTrackOf(List<int> userID) => _calls.remoteVideoTrackOf(userID);
 
@@ -243,6 +246,9 @@ class CallCubit extends Cubit<CallState> {
   Future<void> resumeVideoAfterBackground() => _calls.resumeVideoAfterBackground();
   Future<void> toggleSpeaker() => _calls.toggleSpeaker();
   Future<void> switchCamera() => _calls.switchCamera();
+
+  /// Запустить или прекратить демонстрацию экрана (см. [Calls.toggleScreenShare]).
+  Future<CallScreenShareResult> toggleScreenShare({ScreenSourcePick? pickSource}) => _calls.toggleScreenShare(pickSource: pickSource);
 
   /// Десктоп: сменить динамик / камеру на лету (пикеры на экране звонка).
   Future<void> applyAudioOutput(String deviceId) => _calls.applyAudioOutput(deviceId);
