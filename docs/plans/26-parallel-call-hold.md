@@ -154,6 +154,15 @@
   экране входа синтетический снимок `active` + `remoteOnHold` → в логе `call: hold tone started`,
   плеер audioplayers `playing` → `completed`, ошибок нет; снятие удержания → `call: hold tone
   stopped`. Подтверждает десктопное проигрывание `hold.wav`; экранная часть здесь не проверялась.
+- [🤖] Выкладка клиента с разрешения пользователя, 2026-12-19: тег `v0.0.709` (1aba25b, сборка
+  70901), run 50425626045 зелёный: формат и analyze, Flutter-тесты, TestFlight (пакет загружен в
+  App Store Connect, dSYM в Crashlytics, changelog выставлен), macOS (`download.iperon.net/macos/
+  appcast.xml` — 0.0.709, DMG отдаётся, sha256 совпадает с релизным, подпись Developer ID,
+  Gatekeeper — «Notarized Developer ID»), Android (релиз `Iperon 0.0.709`, три APK,
+  `download.iperon.net/android/latest.json` — 0.0.709/70901). В артефактах проверено: в APK
+  `hold.wav` лежит без сжатия (так нужно для `openFd`) и есть обработчик `playHoldTone`; в
+  macOS-сборке есть `hold.wav` и десктопная ветка проигрывания. Состав пакета iOS отсюда не виден.
+  В сборке — шаги 2–4 этого плана; прогон `Testing code` 50425563203 по `main` тоже зелёный.
 - [ ] e2e (iPhone пользователя + macOS-клиент отладочной сборки как собеседник): не проверялось.
   Отладочный клиент на macOS потерял сессию на staging («session not found», экран QR-входа) —
   перед прогоном нужен вход по QR с телефона. Сценарии: iPhone берёт чужой
