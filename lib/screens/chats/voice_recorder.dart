@@ -18,6 +18,7 @@ import '../../di.dart';
 import '../../i18n/translations.g.dart';
 import '../../logger.dart';
 import '../../media_devices.dart';
+import '../../themes.dart';
 import '../../platform.dart';
 import '../../repositories.dart';
 import '../../models.dart' as models;
@@ -362,7 +363,11 @@ class VoiceRecorder extends ChangeNotifier {
   void dispose() {
     _hintTimer?.cancel();
     dictation?.removeListener(notifyListeners);
-    if (active) cancel();
+    // Синхронно, пока нотификации живы: cancel() с диктовкой мог бы
+    // отложить _reset() за пределы dispose(). Нативную запись дополнительно
+    // гасим cancel'ом плагина — безвредно и после его dispose.
+    _reset();
+    _recorder.cancel().ignore();
     _recorder.dispose();
     super.dispose();
   }
@@ -536,7 +541,10 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
                           dictation!.text.isNotEmpty ? dictation.text : context.t.screenChat.voiceDictateSpeak,
                           maxLines: 3,
                           overflow: TextOverflow.fade,
-                          style: TextStyle(fontSize: 15, color: dictation.text.isNotEmpty ? style.text : style.secondary),
+                          style: TextStyle(
+                            fontSize: AppFontSizes.listTitle,
+                            color: dictation.text.isNotEmpty ? style.text : style.secondary,
+                          ),
                         ),
                       ),
                     ),

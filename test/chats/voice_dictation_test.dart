@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/chats/voice_dictation.dart';
 import 'package:messenger/di.dart';
@@ -37,6 +39,11 @@ void main() {
 
     test('регистр языка не важен', () {
       expect(dictationLocaleId('RU', locales), 'ru-RU');
+    });
+
+    test('подчёркивание в идентификаторе устройства и локаль без региона', () {
+      expect(dictationLocaleId('ru', ['ru_RU']), 'ru_RU');
+      expect(dictationLocaleId('ru', ['ru']), 'ru');
     });
   });
 
@@ -149,6 +156,44 @@ void main() {
       api.fail();
       expect(dictation.ready, isFalse);
       expect(dictation.text, isEmpty);
+    });
+
+    test('временная ошибка (тишина) не убивает фичу', () async {
+      final api = FakeSpeechApi();
+      final dictation = VoiceDictation(api: api);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+
+      api.fail(permanent: false);
+      expect(dictation.ready, isTrue);
+    });
+
+    test('finish раньше завершения start: поздний старт и результаты мимо', () async {
+      final api = FakeSpeechApi();
+      final dictation = VoiceDictation(api: api);
+      await dictation.prepare(languageCode: 'ru');
+
+      unawaited(dictation.start()); // палец дошёл до «→A»…
+      final text = await dictation.finish(); // …и тут же отпустил
+      expect(text, isEmpty);
+
+      await Future<void>.delayed(Duration.zero); // start завершился
+      expect(dictation.listening, isFalse);
+      api.deliver('Поздно'); // запоздалый результат прошлой сессии
+      expect(dictation.text, isEmpty);
+    });
+
+    test('dispose во время prepare не бросает нотификации после смерти', () async {
+      final api = FakeSpeechApi()..initializeGate = Completer<bool>();
+      final dictation = VoiceDictation(api: api);
+      final preparing = dictation.prepare(languageCode: 'ru');
+
+      dictation.dispose();
+      api.initializeGate!.complete(true);
+      await preparing; // notifyListeners после dispose — assertion
+
+      expect(dictation.ready, isFalse);
+      await dictation.finish(); // тоже не бросает
     });
   });
 }

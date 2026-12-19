@@ -120,9 +120,10 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
   /// Надиктованный текст: вставить у курсора и вернуть клавиатуру — поле
   /// ввода только что вернулось на место панели записи.
   void _dictated(String text) {
+    if (!mounted) return;
     insertDictatedText(_input, text);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_focus.canRequestFocus) _focus.requestFocus();
+      if (mounted && _focus.canRequestFocus) _focus.requestFocus();
     });
   }
 

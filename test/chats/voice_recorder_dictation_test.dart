@@ -145,5 +145,17 @@ void main() {
       expect(recorder.active, isTrue); // запись не прервалась
       expect(dictationOf(recorder).ready, isFalse); // зона до конца запуска скрыта
     });
+
+    test('dispose при активной диктовке не бросает нотификации после смерти', () async {
+      final api = FakeSpeechApi();
+      final recorder = await _recorder(api);
+
+      recorder.move(const Offset(-70, -95));
+      await _settle();
+      expect(recorder.dictating, isTrue);
+
+      recorder.dispose(); // notifyListeners после dispose — assertion
+      await _settle();
+    });
   });
 }

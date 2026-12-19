@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:messenger/chats/voice_dictation.dart';
 import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
@@ -8,6 +10,9 @@ import 'package:speech_to_text/speech_to_text.dart';
 class FakeSpeechApi implements SpeechApi {
   bool initializeResult = true;
   Object? initializeError;
+
+  /// Если задан — initialize ждёт его завершения (гонки с dispose).
+  Completer<bool>? initializeGate;
   List<LocaleName> localesResult = [LocaleName('ru-RU', 'Russian'), LocaleName('en-US', 'English'), LocaleName('en-GB', 'English (UK)')];
   Object? localesError;
   bool startResult = true; // false — сбой старта (ListenFailedException из плагина)
@@ -22,6 +27,7 @@ class FakeSpeechApi implements SpeechApi {
   Future<bool> initialize({void Function(SpeechRecognitionError error)? onError, void Function(String status)? onStatus}) async {
     if (initializeError != null) throw initializeError!;
     this.onError = onError;
+    if (initializeGate != null) await initializeGate!.future;
     return initializeResult;
   }
 
@@ -47,6 +53,7 @@ class FakeSpeechApi implements SpeechApi {
   /// Частичный результат распознавания, как его отдаёт плагин.
   void deliver(String text) => onResult?.call(SpeechRecognitionResult([SpeechRecognitionWords(text, null, 0.9)], ResultType.partial.value));
 
-  /// Постоянная ошибка распознавания, как её отдаёт плагин.
-  void fail() => onError?.call(SpeechRecognitionError('error_recognizer', true));
+  /// Ошибка распознавания, как её отдаёт плагин; [permanent] — постоянная
+  /// (фича выключается) или временная (тишина, «не расслышал»).
+  void fail({bool permanent = true}) => onError?.call(SpeechRecognitionError('error_recognizer', permanent));
 }

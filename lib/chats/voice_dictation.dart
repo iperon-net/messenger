@@ -30,9 +30,18 @@ abstract interface class SpeechApi {
 }
 
 class _PluginSpeechApi implements SpeechApi {
+  // Плагин — синглтон: повторный initialize() игнорирует новые обработчики.
+  // Храним колбэки активной диктовки и разворачиваем их в замыкания,
+  // зарегистрированные при первой инициализации.
+  void Function(SpeechRecognitionError error)? _onError;
+  void Function(String status)? _onStatus;
+
   @override
-  Future<bool> initialize({void Function(SpeechRecognitionError error)? onError, void Function(String status)? onStatus}) =>
-      SpeechToText().initialize(onError: onError, onStatus: onStatus);
+  Future<bool> initialize({void Function(SpeechRecognitionError error)? onError, void Function(String status)? onStatus}) {
+    _onError = onError;
+    _onStatus = onStatus;
+    return SpeechToText().initialize(onError: (error) => _onError?.call(error), onStatus: (status) => _onStatus?.call(status));
+  }
 
   @override
   Future<List<LocaleName>> locales() => SpeechToText().locales();
@@ -59,17 +68,17 @@ const _defaultRegions = {'en': 'US', 'ru': 'RU'};
 
 /// Локаль распознавания: язык приложения → BCP-47 из поддерживаемых
 /// устройством (`ru` → `ru-RU`, `en` → `en-US`). Нет поддержки — null,
-/// зона «→A» скрыта.
+/// зона «→A» скрыта. Возвращается исходный идентификатор из списка — его
+/// и получает плагин.
 String? dictationLocaleId(String languageCode, Iterable<String> supported) {
   final code = languageCode.toLowerCase();
-  final matches = supported.where((locale) => locale.toLowerCase().startsWith('$code-')).toList()..sort();
+  // Устройства встречают и `ru_RU`, и `ru` — нормализуем разделитель.
+  final byNormalized = {for (final locale in supported) locale.toLowerCase().replaceAll('_', '-'): locale};
+  final matches = byNormalized.keys.where((locale) => locale == code || locale.startsWith('$code-')).toList()..sort();
   if (matches.isEmpty) return null;
   final region = _defaultRegions[code];
-  if (region != null) {
-    final preferred = '$code-$region';
-    if (matches.contains(preferred)) return preferred;
-  }
-  return matches.first;
+  final preferred = '$code-${region?.toLowerCase()}';
+  return matches.contains(preferred) ? byNormalized[preferred] : byNormalized[matches.first];
 }
 
 /// Диктовка при записи голосового (план 28): пока палец держит микрофон и
@@ -88,14 +97,20 @@ class VoiceDictation extends ChangeNotifier {
   List<String> _locales = const [];
   String? _localeId;
 
-  /// На этом запуске приложения распознавание сорвалось (отказ, сбой) —
-  /// зону «→A» больше не показываем, запись голосового работает как раньше.
+  /// На этом запуске приложения распознавание сорвалось (отказ, постоянный
+  /// сбой) — зону «→A» больше не показываем, запись голосового работает
+  /// как раньше.
   bool _broken = false;
   bool _listening = false;
   String _text = '';
 
+  /// Номер сессии слушания: гасит поздние результаты и завершения старта
+  /// из прошлой сессии после быстрого `finish()`.
+  int _session = 0;
+  bool _disposed = false;
+
   /// Зону «→A» можно показывать.
-  bool get ready => _prepared && _localeId != null && !_broken;
+  bool get ready => !_disposed && _prepared && _localeId != null && !_broken;
 
   /// Идёт распознавание.
   bool get listening => _listening;
@@ -109,14 +124,19 @@ class VoiceDictation extends ChangeNotifier {
   /// Первый вызов на iOS может показать системный запрос на распознавание
   /// речи; зовётся при нажатии микрофона, а не при открытии чата.
   Future<void> prepare({required String languageCode}) async {
-    if (_broken) return;
+    if (_broken || _disposed) return;
     if (!_prepared) {
       try {
-        _prepared = await _api.initialize(onError: (_) => _break());
+        _prepared = await _api.initialize(
+          onError: (error) {
+            // Временные ошибки (тишина, «не расслышал») не убивают фичу.
+            if (error.permanent) _break();
+          },
+        );
       } catch (e, s) {
         getIt.get<Logger>().handle(e, s, 'voice dictation initialize failed');
         _broken = true;
-        notifyListeners();
+        _notify();
         return;
       }
       if (_prepared) {
@@ -129,30 +149,33 @@ class VoiceDictation extends ChangeNotifier {
       }
     }
     _localeId = _prepared ? dictationLocaleId(languageCode, _locales) : null;
-    notifyListeners();
+    _notify();
   }
 
   /// Начать диктовку (палец дошёл до кружка «→A»). `false` — сорвалось,
   /// зона скрывается до конца запуска.
   Future<bool> start() async {
     final localeId = _localeId;
-    if (_broken || !_prepared || localeId == null) return false;
+    if (_broken || !_prepared || localeId == null || _disposed) return false;
+    final session = ++_session;
     _text = '';
     try {
       await _api.start(
         localeId: localeId,
         onResult: (result) {
+          if (session != _session || _disposed) return;
           _text = result.recognizedWords;
-          notifyListeners();
+          _notify();
         },
       );
-      _listening = true;
     } catch (e, s) {
       getIt.get<Logger>().handle(e, s, 'voice dictation start failed');
       _break();
       return false;
     }
-    notifyListeners();
+    if (session != _session || _disposed) return false;
+    _listening = true;
+    _notify();
     return true;
   }
 
@@ -161,6 +184,7 @@ class VoiceDictation extends ChangeNotifier {
   /// отпускание зовёт то же самое и игнорирует текст.
   Future<String> finish() async {
     final text = _text.trim();
+    _session++; // поздние результаты и завершение старта — мимо
     _listening = false;
     _text = '';
     if (_prepared) {
@@ -170,14 +194,25 @@ class VoiceDictation extends ChangeNotifier {
         getIt.get<Logger>().handle(e, s, 'voice dictation cancel failed');
       }
     }
-    notifyListeners();
+    _notify();
     return text;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 
   void _break() {
     _broken = true;
     _listening = false;
     _text = '';
+    _notify();
+  }
+
+  void _notify() {
+    if (_disposed) return;
     notifyListeners();
   }
 }
