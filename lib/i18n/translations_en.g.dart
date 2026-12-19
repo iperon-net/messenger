@@ -4467,6 +4467,9 @@ class Translations$screenCall$en {
 	/// en: 'In call'
 	String get bannerActive => 'In call';
 
+	/// en: 'You're on another call'
+	String get bannerLocalOnHold => 'You\'re on another call';
+
 	/// en: 'On another call'
 	String get bannerOnHold => 'On another call';
 
@@ -4598,6 +4601,9 @@ class Translations$screenCall$en {
 
 	/// en: 'Excellent connection'
 	String get qualityExcellent => 'Excellent connection';
+
+	/// en: 'You're on another call — they can't hear you'
+	String get localOnHold => 'You\'re on another call — they can\'t hear you';
 
 	/// en: 'Their microphone is off'
 	String get remoteMicMuted => 'Their microphone is off';
@@ -7370,6 +7376,7 @@ extension on Translations {
 			'screenCall.returnToCall' => 'Tap to return to the call',
 			'screenCall.bannerRinging' => 'Call',
 			'screenCall.bannerActive' => 'In call',
+			'screenCall.bannerLocalOnHold' => 'You\'re on another call',
 			'screenCall.bannerOnHold' => 'On another call',
 			'screenCall.bannerReconnecting' => 'Reconnecting…',
 			'screenCall.incomingAudio' => 'Incoming call',
@@ -7414,6 +7421,7 @@ extension on Translations {
 			'screenCall.qualityPoor' => 'Poor connection',
 			'screenCall.qualityGood' => 'Good connection',
 			'screenCall.qualityExcellent' => 'Excellent connection',
+			'screenCall.localOnHold' => 'You\'re on another call — they can\'t hear you',
 			'screenCall.remoteMicMuted' => 'Their microphone is off',
 			'screenCall.remoteOnHold' => 'They\'re on another call',
 			'screenCall.reconnecting' => 'Reconnecting…',
@@ -7512,10 +7520,10 @@ extension on Translations {
 			'chatTtl.done' => 'Done',
 			'chatTtl.days' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} day', other: '${n} days', ), 
 			'chatTtl.weeks' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} week', other: '${n} weeks', ), 
-			'chatTtl.months' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} month', other: '${n} months', ), 
-			'chatTtl.years' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} year', other: '${n} years', ), 
 			_ => null,
 		} ?? switch (path) {
+			'chatTtl.months' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} month', other: '${n} months', ), 
+			'chatTtl.years' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} year', other: '${n} years', ), 
 			'chatTtl.chatFooter' => 'New messages in this chat will be deleted for you and the other person after the selected time.',
 			'chatTtl.defaultFooter' => 'In chats you start, new messages will be deleted after the selected time. Existing chats are not affected.',
 			'chatTtl.serviceYou' => ({required Object period}) => 'You set messages to auto-delete in ${period}',

@@ -89,6 +89,7 @@ class CallCubit extends Cubit<CallState> {
     remoteMicMuted: s.remoteMicMuted,
     remoteVideoOff: s.remoteVideoOff,
     remoteOnHold: s.remoteOnHold,
+    localOnHold: s.localOnHold,
     reconnecting: s.reconnecting,
     remoteReconnecting: s.remoteReconnecting,
     endReason: s.endReason,

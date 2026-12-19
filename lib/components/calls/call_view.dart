@@ -638,16 +638,16 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
                   // Слой не перехватывает жесты (нет GestureDetector) — тап по экрану
                   // проходит сквозь него к слою [_toggleOverlay] ниже.
                   // Та же плашка показывает и состояние связи — переподключение /
-                  // «собеседник на другой линии» (приоритетнее mute: звука его в
-                  // этот момент всё равно нет). См. [_CallNotice].
-                  if (!_inPip && mainOn && (state.remoteMicMuted || _CallNotice.of(state) != null))
+                  // «на другой линии» (наша или собеседника; приоритетнее mute:
+                  // звука в этот момент всё равно нет). См. [CallNotice].
+                  if (!_inPip && mainOn && (state.remoteMicMuted || CallNotice.of(state) != null))
                     Positioned.fill(
                       child: SafeArea(
                         child: Align(
                           alignment: Alignment.bottomCenter,
                           child: Padding(
                             padding: EdgeInsets.only(bottom: 32 + _Overlay.mediaControlsHeight + 12),
-                            child: _RemoteMicPill(notice: _CallNotice.of(state)),
+                            child: RemoteMicPill(notice: CallNotice.of(state)),
                           ),
                         ),
                       ),
@@ -941,9 +941,10 @@ class _Overlay extends StatelessWidget {
                                   textAlign: TextAlign.center,
                                   style: TextStyle(color: palette.status, fontSize: 15),
                                 ),
-                              // Состояние связи (переподключение / собеседник на
-                              // другой линии) — поясняем, почему его не слышно.
-                              if (_CallNotice.of(state) case final notice? when active) ...[
+                              // Состояние связи (переподключение, «на другой
+                              // линии» — наша или собеседника) — поясняем, почему
+                              // кого-то не слышно.
+                              if (CallNotice.of(state) case final notice? when active) ...[
                                 const SizedBox(height: 6),
                                 Row(
                                   mainAxisSize: MainAxisSize.min,
@@ -1566,11 +1567,13 @@ class _MicBadge extends StatelessWidget {
 /// всегда лежит поверх видео, где нужен светлый текст на тёмном.
 ///
 /// [notice] — вместо mute показывает состояние связи (переподключение, «на
-/// другой линии»), см. [_CallNotice].
-class _RemoteMicPill extends StatelessWidget {
-  final _CallNotice? notice;
+/// другой линии»), см. [CallNotice]. Подпись переносится: пояснение длиннее
+/// «микрофон выключен» и на узком экране с крупным шрифтом в одну строку не
+/// влезает. Класс открыт для widget-теста переноса.
+class RemoteMicPill extends StatelessWidget {
+  final CallNotice? notice;
 
-  const _RemoteMicPill({this.notice});
+  const RemoteMicPill({super.key, this.notice});
 
   @override
   Widget build(BuildContext context) {
@@ -1584,9 +1587,12 @@ class _RemoteMicPill extends StatelessWidget {
               ? HugeIcon(icon: notice!.icon, color: CallView._onAccent, size: 18)
               : const HugeIcon(icon: HugeIcons.strokeRoundedMicOff01, color: CallView._red, size: 18),
           const SizedBox(width: 6),
-          Text(
-            notice?.text(context) ?? context.t.screenCall.remoteMicMuted,
-            style: const TextStyle(color: CallView._onAccent, fontSize: 13, fontWeight: FontWeight.w500),
+          Flexible(
+            child: Text(
+              notice?.text(context) ?? context.t.screenCall.remoteMicMuted,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: CallView._onAccent, fontSize: 13, fontWeight: FontWeight.w500),
+            ),
           ),
         ],
       ),
@@ -1594,22 +1600,25 @@ class _RemoteMicPill extends StatelessWidget {
   }
 }
 
-/// Пояснение к активному звонку, когда собеседника не слышно не по его воле.
-/// Приоритет: наше переподключение → его переподключение → он на другой линии.
-/// `null` — всё в порядке.
-enum _CallNotice {
+/// Пояснение к активному звонку, когда кого-то не слышно не по его воле.
+/// Приоритет: наше переподключение → его переподключение → мы на другой линии
+/// (нас не слышат) → он на другой линии: раньше то, что пользователь может
+/// исправить сам. `null` — всё в порядке.
+enum CallNotice {
   reconnecting(HugeIcons.strokeRoundedWifiDisconnected01),
   remoteReconnecting(HugeIcons.strokeRoundedWifiDisconnected01),
+  localOnHold(HugeIcons.strokeRoundedPause),
   remoteOnHold(HugeIcons.strokeRoundedPause);
 
   // Иконка HugeIcons (формат пакета hugeicons — список SVG-фигур).
   final List<List<dynamic>> icon;
 
-  const _CallNotice(this.icon);
+  const CallNotice(this.icon);
 
-  static _CallNotice? of(CallState state) {
+  static CallNotice? of(CallState state) {
     if (state.reconnecting) return reconnecting;
     if (state.remoteReconnecting) return remoteReconnecting;
+    if (state.localOnHold) return localOnHold;
     if (state.remoteOnHold) return remoteOnHold;
     return null;
   }
@@ -1619,6 +1628,7 @@ enum _CallNotice {
     return switch (this) {
       reconnecting => t.reconnecting,
       remoteReconnecting => t.remoteReconnecting,
+      localOnHold => t.localOnHold,
       remoteOnHold => t.remoteOnHold,
     };
   }

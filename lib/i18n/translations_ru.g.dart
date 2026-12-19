@@ -1867,6 +1867,7 @@ class _Translations$screenCall$ru extends Translations$screenCall$en {
 	@override String get returnToCall => 'Коснитесь, чтобы вернуться к звонку';
 	@override String get bannerRinging => 'Вызов';
 	@override String get bannerActive => 'Идёт разговор';
+	@override String get bannerLocalOnHold => 'Вы на другой линии';
 	@override String get bannerOnHold => 'Собеседник на другой линии';
 	@override String get bannerReconnecting => 'Переподключение…';
 	@override String get incomingAudio => 'Входящий звонок';
@@ -1911,6 +1912,7 @@ class _Translations$screenCall$ru extends Translations$screenCall$en {
 	@override String get qualityPoor => 'Слабый сигнал';
 	@override String get qualityGood => 'Хорошее соединение';
 	@override String get qualityExcellent => 'Отличное соединение';
+	@override String get localOnHold => 'Вы на другой линии — собеседник вас не слышит';
 	@override String get remoteMicMuted => 'Микрофон собеседника выключен';
 	@override String get remoteOnHold => 'Собеседник на другой линии';
 	@override String get reconnecting => 'Переподключение…';
@@ -3975,6 +3977,7 @@ extension on TranslationsRu {
 			'screenCall.returnToCall' => 'Коснитесь, чтобы вернуться к звонку',
 			'screenCall.bannerRinging' => 'Вызов',
 			'screenCall.bannerActive' => 'Идёт разговор',
+			'screenCall.bannerLocalOnHold' => 'Вы на другой линии',
 			'screenCall.bannerOnHold' => 'Собеседник на другой линии',
 			'screenCall.bannerReconnecting' => 'Переподключение…',
 			'screenCall.incomingAudio' => 'Входящий звонок',
@@ -4019,6 +4022,7 @@ extension on TranslationsRu {
 			'screenCall.qualityPoor' => 'Слабый сигнал',
 			'screenCall.qualityGood' => 'Хорошее соединение',
 			'screenCall.qualityExcellent' => 'Отличное соединение',
+			'screenCall.localOnHold' => 'Вы на другой линии — собеседник вас не слышит',
 			'screenCall.remoteMicMuted' => 'Микрофон собеседника выключен',
 			'screenCall.remoteOnHold' => 'Собеседник на другой линии',
 			'screenCall.reconnecting' => 'Переподключение…',
@@ -4117,10 +4121,10 @@ extension on TranslationsRu {
 			'chatTtl.done' => 'Готово',
 			'chatTtl.days' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} день', few: '${n} дня', many: '${n} дней', other: '${n} дня', ), 
 			'chatTtl.weeks' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} неделя', few: '${n} недели', many: '${n} недель', other: '${n} недели', ), 
-			'chatTtl.months' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} месяц', few: '${n} месяца', many: '${n} месяцев', other: '${n} месяца', ), 
-			'chatTtl.years' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} год', few: '${n} года', many: '${n} лет', other: '${n} года', ), 
 			_ => null,
 		} ?? switch (path) {
+			'chatTtl.months' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} месяц', few: '${n} месяца', many: '${n} месяцев', other: '${n} месяца', ), 
+			'chatTtl.years' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} год', few: '${n} года', many: '${n} лет', other: '${n} года', ), 
 			'chatTtl.chatFooter' => 'Новые сообщения в этом чате будут удаляться у вас и у собеседника через выбранное время после отправки.',
 			'chatTtl.defaultFooter' => 'В чатах, которые вы начинаете, новые сообщения будут удаляться через выбранное время после отправки. Существующие чаты не меняются.',
 			'chatTtl.serviceYou' => ({required Object period}) => 'Вы включили автоудаление сообщений: ${period}',

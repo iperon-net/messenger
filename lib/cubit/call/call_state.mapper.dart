@@ -323,6 +323,13 @@ class CallStateMapper extends ClassMapperBase<CallState> {
     opt: true,
     def: false,
   );
+  static bool _$localOnHold(CallState v) => v.localOnHold;
+  static const Field<CallState, bool> _f$localOnHold = Field(
+    'localOnHold',
+    _$localOnHold,
+    opt: true,
+    def: false,
+  );
   static bool _$reconnecting(CallState v) => v.reconnecting;
   static const Field<CallState, bool> _f$reconnecting = Field(
     'reconnecting',
@@ -464,6 +471,7 @@ class CallStateMapper extends ClassMapperBase<CallState> {
     #remoteMicMuted: _f$remoteMicMuted,
     #remoteVideoOff: _f$remoteVideoOff,
     #remoteOnHold: _f$remoteOnHold,
+    #localOnHold: _f$localOnHold,
     #reconnecting: _f$reconnecting,
     #remoteReconnecting: _f$remoteReconnecting,
     #endReason: _f$endReason,
@@ -498,6 +506,7 @@ class CallStateMapper extends ClassMapperBase<CallState> {
       remoteMicMuted: data.dec(_f$remoteMicMuted),
       remoteVideoOff: data.dec(_f$remoteVideoOff),
       remoteOnHold: data.dec(_f$remoteOnHold),
+      localOnHold: data.dec(_f$localOnHold),
       reconnecting: data.dec(_f$reconnecting),
       remoteReconnecting: data.dec(_f$remoteReconnecting),
       endReason: data.dec(_f$endReason),
@@ -601,6 +610,7 @@ abstract class CallStateCopyWith<$R, $In extends CallState, $Out>
     bool? remoteMicMuted,
     bool? remoteVideoOff,
     bool? remoteOnHold,
+    bool? localOnHold,
     bool? reconnecting,
     bool? remoteReconnecting,
     CallEndReason? endReason,
@@ -684,6 +694,7 @@ class _CallStateCopyWithImpl<$R, $Out>
     bool? remoteMicMuted,
     bool? remoteVideoOff,
     bool? remoteOnHold,
+    bool? localOnHold,
     bool? reconnecting,
     bool? remoteReconnecting,
     CallEndReason? endReason,
@@ -716,6 +727,7 @@ class _CallStateCopyWithImpl<$R, $Out>
       if (remoteMicMuted != null) #remoteMicMuted: remoteMicMuted,
       if (remoteVideoOff != null) #remoteVideoOff: remoteVideoOff,
       if (remoteOnHold != null) #remoteOnHold: remoteOnHold,
+      if (localOnHold != null) #localOnHold: localOnHold,
       if (reconnecting != null) #reconnecting: reconnecting,
       if (remoteReconnecting != null) #remoteReconnecting: remoteReconnecting,
       if (endReason != null) #endReason: endReason,
@@ -751,6 +763,7 @@ class _CallStateCopyWithImpl<$R, $Out>
     remoteMicMuted: data.get(#remoteMicMuted, or: $value.remoteMicMuted),
     remoteVideoOff: data.get(#remoteVideoOff, or: $value.remoteVideoOff),
     remoteOnHold: data.get(#remoteOnHold, or: $value.remoteOnHold),
+    localOnHold: data.get(#localOnHold, or: $value.localOnHold),
     reconnecting: data.get(#reconnecting, or: $value.reconnecting),
     remoteReconnecting: data.get(
       #remoteReconnecting,

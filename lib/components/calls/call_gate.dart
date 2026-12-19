@@ -348,9 +348,11 @@ class _CallReturnBannerState extends State<_CallReturnBanner> {
   String _statusWord(BuildContext context) {
     final t = context.t.screenCall;
     if (widget.snapshot.status != CallStatus.active) return t.bannerRinging;
-    // Собеседник на другой линии — поясняем тишину прямо в полоске возврата.
+    // Кто на другой линии — поясняем тишину прямо в полоске возврата; наша линия
+    // раньше: это пользователь может исправить сам.
     final snapshot = widget.snapshot;
     if (snapshot.reconnecting || snapshot.remoteReconnecting) return t.bannerReconnecting;
+    if (snapshot.localOnHold) return t.bannerLocalOnHold;
     return snapshot.remoteOnHold ? t.bannerOnHold : t.bannerActive;
   }
 

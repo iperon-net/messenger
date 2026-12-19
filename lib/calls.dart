@@ -183,6 +183,11 @@ class CallSnapshot {
   /// на другой линии» вместо непонятной тишины. `false` вне активного звонка.
   final bool remoteOnHold;
 
+  /// МЫ на другой линии: телефон занят другим (сотовым/чужим) звонком, и
+  /// собеседник нас не слышит. Ставит монитор удержания ([Calls._checkHold]);
+  /// UI поясняет пользователю, почему молчит разговор. `false` вне звонка.
+  final bool localOnHold;
+
   /// МЫ переподключаемся к SFU (сеть пропала/сменилась) — LiveKit-SDK сам
   /// восстанавливает соединение ([RoomReconnectingEvent] → [RoomReconnectedEvent]).
   /// UI показывает «Переподключение…» вместо таймера.
@@ -248,6 +253,7 @@ class CallSnapshot {
     this.remoteMicMuted = false,
     this.remoteVideoOff = true,
     this.remoteOnHold = false,
+    this.localOnHold = false,
     this.reconnecting = false,
     this.remoteReconnecting = false,
     this.endReason = CallEndReason.none,
@@ -273,6 +279,7 @@ class CallSnapshot {
     bool? remoteMicMuted,
     bool? remoteVideoOff,
     bool? remoteOnHold,
+    bool? localOnHold,
     bool? reconnecting,
     bool? remoteReconnecting,
     CallEndReason? endReason,
@@ -297,6 +304,7 @@ class CallSnapshot {
       remoteMicMuted: remoteMicMuted ?? this.remoteMicMuted,
       remoteVideoOff: remoteVideoOff ?? this.remoteVideoOff,
       remoteOnHold: remoteOnHold ?? this.remoteOnHold,
+      localOnHold: localOnHold ?? this.localOnHold,
       reconnecting: reconnecting ?? this.reconnecting,
       remoteReconnecting: remoteReconnecting ?? this.remoteReconnecting,
       endReason: endReason ?? this.endReason,
@@ -3666,6 +3674,7 @@ class Calls {
       if (changed) {
         _localOnHold = onHold;
         logger.info('call: local on hold=$onHold');
+        _emit(_snapshot.copyWith(localOnHold: onHold));
       }
       if (holdNeedsPublish(onHold: onHold, changed: changed, announced: _holdAnnounced, tick: _holdTicks)) {
         await _publishHold(onHold);

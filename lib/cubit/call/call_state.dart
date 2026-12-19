@@ -55,6 +55,9 @@ class CallState with CallStateMappable {
   /// Собеседник на другой линии (см. [CallSnapshot.remoteOnHold]).
   final bool remoteOnHold;
 
+  /// Мы на другой линии — собеседник нас не слышит (см. [CallSnapshot.localOnHold]).
+  final bool localOnHold;
+
   /// Мы переподключаемся к серверу звонков (см. [CallSnapshot.reconnecting]).
   final bool reconnecting;
 
@@ -132,6 +135,7 @@ class CallState with CallStateMappable {
     this.remoteMicMuted = false,
     this.remoteVideoOff = true,
     this.remoteOnHold = false,
+    this.localOnHold = false,
     this.reconnecting = false,
     this.remoteReconnecting = false,
     this.endReason = CallEndReason.none,

@@ -70,6 +70,7 @@ void main() {
       remoteMicMuted: true,
       remoteVideoOff: true,
       remoteOnHold: true,
+      localOnHold: true,
       reconnecting: true,
       remoteReconnecting: true,
       connectedAt: connectedAt,
@@ -92,6 +93,7 @@ void main() {
     expect(cubit.state.micMuted, isTrue);
     expect(cubit.state.cameraOff, isTrue);
     expect(cubit.state.remoteOnHold, isTrue);
+    expect(cubit.state.localOnHold, isTrue);
     expect(cubit.state.reconnecting, isTrue);
     expect(cubit.state.remoteReconnecting, isTrue);
     expect(cubit.state.connectedAt, connectedAt);

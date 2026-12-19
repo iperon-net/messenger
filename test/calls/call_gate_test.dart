@@ -123,6 +123,28 @@ void main() {
     expect(find.text('home screen'), findsNothing);
   });
 
+  testWidgets('полоска возврата поясняет, кто на другой линии', (tester) async {
+    final router = await pumpGate(tester);
+    const active = CallSnapshot(status: CallStatus.active, callId: 'call-1', remoteUserID: [2]);
+    calls.emit(active);
+    await tester.pump();
+    await tester.pump();
+    router.pop();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Идёт разговор'), findsOneWidget);
+
+    // Наша линия раньше собеседника: это пользователь может исправить сам.
+    calls.emit(active.copyWith(localOnHold: true, remoteOnHold: true));
+    await tester.pump();
+    expect(find.text('Вы на другой линии'), findsOneWidget);
+    expect(find.text('Собеседник на другой линии'), findsNothing);
+
+    calls.emit(active.copyWith(remoteOnHold: true));
+    await tester.pump();
+    expect(find.text('Собеседник на другой линии'), findsOneWidget);
+  });
+
   testWidgets('завершение звонка не закрывает открытый поверх него detail', (tester) async {
     final router = await pumpGate(tester);
     calls.emit(const CallSnapshot(status: CallStatus.outgoing, callId: 'call-1', remoteUserID: [2]));
