@@ -146,20 +146,20 @@
 
 ## Шаги
 
-- [ ] 1. Нативный мост iOS: `ios/Runner/VoiceSpeech.swift` (файл AAC из PCM16 + `SFSpeechRecognizer`
+- [x] 1. Нативный мост iOS: `ios/Runner/VoiceSpeech.swift` (файл AAC из PCM16 + `SFSpeechRecognizer`
   on-device, события в Dart, конец звука, ошибки записи файла), регистрация в
   `AppDelegate`; Dart-обёртка `lib/chats/voice_capture_bridge.dart`.
-  Сборка iOS (симулятор) проходит.
-- [ ] 2. Движок: `SpeechApi.feed` (порции звука записи), реализация над мостом на iOS, признак «звук
-  отдаём сами» — по нему рекордер выбирает модель. Тесты движка.
-- [ ] 3. `VoiceRecorder`: захват потоком (`TranscribingCapture`: плагин записи + мост), запись с
-  текстом, состояние `preview`, `sendPreview` / `discardPreview`. Тесты рекордера на фейке захвата.
-- [ ] 4. Строка ввода (Cupertino и Material): копия поля с живым текстом на время записи, строка
+  Сборка iOS (симулятор) проходит. (commit cb3b725)
+- [x] 2. Движок: `SpeechApi.feed` (порции звука записи), реализация над мостом на iOS, признак «звук
+  отдаём сами» — по нему рекордер выбирает модель. Тесты движка. (commit cb3b725)
+- [x] 3. `VoiceRecorder`: захват потоком (`TranscribingCapture`: плагин записи + мост), запись с
+  текстом, состояние `preview`, `sendPreview` / `discardPreview`. Тесты рекордера на фейке захвата. (commit cb3b725)
+- [x] 4. Строка ввода (Cupertino и Material): копия поля с живым текстом на время записи, строка
   превью (удалить / прослушать / отправить), текст в поле ввода один раз, восстановление при отмене.
-  Тесты.
-- [ ] 5. i18n (ru/en), абзац в AGENTS.md.
-- [ ] 6. Прекоммиты (`dart format lib`, `flutter analyze`, `flutter test`), регенерация `INDEX.md`
-  перед docs-коммитами.
+  Тесты. (commit cb3b725)
+- [x] 5. i18n (ru/en), абзац в AGENTS.md. (коммит cb3b725; абзац в AGENTS.md — локальный файл, в репозиторий не входит)
+- [x] 6. Прекоммиты (`dart format lib`, `flutter analyze`, `flutter test`), регенерация `INDEX.md`
+  перед docs-коммитами. (commit cb3b725; docs — 5823bc5)
 
 ## Тестирование
 
