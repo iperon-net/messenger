@@ -707,6 +707,41 @@ void main() {
       await recorder.cancel();
     });
 
+    test('об отправке превью сообщается один раз — и только когда сообщение в очереди', () async {
+      var sent = 0;
+      var allowed = false;
+      final (recorder, _, _, _) = await transcribingRig(
+        onSend: (_, _, _) async {
+          if (!allowed) throw StateError('offline');
+        },
+        onPreviewSent: () => sent++,
+      );
+      addTearDown(recorder.dispose);
+      await recorder.press();
+      await _started();
+      await recorder.release();
+
+      await recorder.sendPreview(); // не ушло — превью остаётся
+      expect(sent, 0);
+      expect(recorder.preview, isNotNull);
+      allowed = true;
+      await recorder.sendPreview();
+      expect(sent, 1);
+      expect(recorder.preview, isNull);
+    });
+
+    test('превью удалено корзиной — об отправке не сообщается', () async {
+      var sent = 0;
+      final (recorder, _, _, _) = await transcribingRig(onPreviewSent: () => sent++);
+      addTearDown(recorder.dispose);
+      await recorder.press();
+      await _started();
+      await recorder.release();
+
+      await recorder.discardPreview();
+      expect(sent, 0);
+    });
+
     test('пока превью отправляется — удалить его и записать новое нельзя', () async {
       final gate = Completer<void>();
       final (recorder, capture, _, _) = await transcribingRig(onSend: (_, _, _) => gate.future);

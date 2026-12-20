@@ -96,6 +96,10 @@ class VoiceRecorder extends ChangeNotifier {
   /// потерялась бы); `null` — всегда можно.
   final bool Function()? canSend;
 
+  /// Превью голосового отправлено, сообщение в очереди. Второй вариант записи
+  /// — текст в поле — больше не нужен: экран его убирает.
+  final VoidCallback? onPreviewSent;
+
   VoiceRecorder({
     required this.onSend,
     required this.onDenied,
@@ -108,6 +112,7 @@ class VoiceRecorder extends ChangeNotifier {
     this.dictationLanguage = 'en',
     this.capture,
     this.canSend,
+    this.onPreviewSent,
   }) {
     dictation?.addListener(notifyListeners);
     dictation?.onFailure = _dictationFailed;
@@ -804,6 +809,9 @@ class VoiceRecorder extends ChangeNotifier {
     } finally {
       if (identical(_sending, preview)) _sending = null;
     }
+    // Сообщение в очереди: текст этой записи из поля убирается, пока помнится,
+    // что именно она туда написала (превью ещё живёт), — затем превью снимается.
+    onPreviewSent?.call();
     // Файл теперь принадлежит сообщению.
     _clearPreview();
   }
@@ -1600,9 +1608,21 @@ class RecordingText {
   final live = TextEditingController();
 
   /// Поле на момент нажатия: запись отменилась — вернём его как было, вместе
-  /// с курсором.
+  /// с курсором; голосовое отправлено — поле снова как было.
   TextEditingValue? _base;
   bool _applied = false;
+
+  /// Что запись оставила в поле (надиктованное в конец тому, что было).
+  String? _inserted;
+
+  /// Надиктованное этой записью — без того, что было в поле до неё.
+  String _dictated = '';
+
+  /// Отправляемый текст — надиктованный этой записью (возможно, среди другого):
+  /// превью и текст — два варианта одной записи, ушёл текст — превью не нужно.
+  /// Надиктованное из поля убрали или записи не было текста (молчали,
+  /// распознаватель сорвался) — превью чужого текста не касается.
+  bool get dictated => _dictated.isNotEmpty && input.text.contains(_dictated);
 
   void sync(VoiceRecorder recorder) {
     // Пока пишется (превью — уже не запись: его текст идёт в само поле).
@@ -1618,16 +1638,40 @@ class RecordingText {
         _applied = true;
         // Текст поля могли поменять извне за запись — надиктованное в конец
         // тому, что есть.
-        _write(compose(input.text, recorder.transcript));
+        _inserted = compose(input.text, recorder.transcript);
+        _dictated = recorder.transcript;
+        _write(_inserted!);
       }
     } else if (!_applied && input.text == _base!.text) {
       // Отмена или слишком короткая запись: поле как было.
-      input.value = _base!;
+      _restore(_base!);
     }
     if (recorder.state == VoiceRecordState.idle) {
       _base = null;
       _applied = false;
+      _inserted = null;
+      _dictated = '';
     }
+  }
+
+  /// Голосовое отправлено: его текст убирается из поля — запись уходит либо
+  /// голосом, либо текстом. Поле возвращается к тому, что было до записи
+  /// (черновик и курсор). Текст после вставки правили или уже отправили —
+  /// поле не трогаем.
+  void sent() {
+    final inserted = _inserted;
+    if (inserted == null || input.text != inserted) return;
+    _restore(_base ?? const TextEditingValue());
+  }
+
+  /// Поле как было; курсора в нём не было (поле пустое и не в фокусе) — в конец.
+  void _restore(TextEditingValue value) {
+    input.value = value.selection.isValid
+        ? value
+        : TextEditingValue(
+            text: value.text,
+            selection: TextSelection.collapsed(offset: value.text.length),
+          );
   }
 
   void _write(String text) => input.value = TextEditingValue(
@@ -1648,8 +1692,9 @@ class RecordingText {
 }
 
 /// Записанное и не отправленное голосовое (план 29): удалить, прослушать
-/// (волна и время), отправить. Текст в поле ввода независим — отправка
-/// голосового его не трогает.
+/// (волна и время), отправить. Отправка голосового убирает его текст из поля
+/// ввода (экраном, через [VoiceRecorder.onPreviewSent]); отправка текста
+/// убирает превью — запись уходит либо голосом, либо текстом.
 class VoicePreviewRow extends StatelessWidget {
   final VoiceRecorder recorder;
   final VoiceRecorderStyle style;

@@ -6,6 +6,7 @@ import 'package:messenger/logger.dart';
 import 'package:messenger/screens/chats/voice_recorder.dart';
 
 import 'fake_capture.dart';
+import 'fake_speech_api.dart';
 
 /// Как экран чата: [RecordingText] слушает рекордер и синхронизируется с ним
 /// по каждому уведомлению.
@@ -17,6 +18,16 @@ RecordingText _bind(VoiceRecorder recorder, TextEditingController input) {
     text.dispose();
   });
   return text;
+}
+
+/// Как экран чата: рекордер при создании получает `RecordingText.sent` —
+/// отправка голосового убирает его текст из поля.
+Future<(VoiceRecorder, FakeCapture, FakeSpeechApi, RecordingText)> _rigWithText(TextEditingController input) async {
+  final text = RecordingText(input);
+  addTearDown(text.dispose);
+  final (recorder, capture, api, _) = await transcribingRig(onPreviewSent: text.sent);
+  recorder.addListener(() => text.sync(recorder));
+  return (recorder, capture, api, text);
 }
 
 TextEditingController _input(String text, {int cursor = -1}) {
@@ -169,6 +180,77 @@ void main() {
       expect(input.selection, const TextSelection.collapsed(offset: 7));
     });
 
+    test('голосовое отправлено — надиктованный текст уходит из поля, черновик и курсор как были', () async {
+      final input = _input('Черновик', cursor: 3);
+      final (recorder, _, api, _) = await _rigWithText(input);
+      await recorder.press();
+      await _started();
+      api.deliver('Привет', finalResult: true);
+      await _delivered();
+      await recorder.release();
+      expect(input.text, 'Черновик Привет');
+
+      await recorder.sendPreview();
+      expect(input.text, 'Черновик');
+      expect(input.selection, const TextSelection.collapsed(offset: 3));
+    });
+
+    test('поле было пустым, голосовое отправлено — поле пустое', () async {
+      final input = _input('');
+      final (recorder, _, api, _) = await _rigWithText(input);
+      await recorder.press();
+      await _started();
+      api.deliver('Привет', finalResult: true);
+      await _delivered();
+      await recorder.release();
+      expect(input.text, 'Привет');
+
+      await recorder.sendPreview();
+      expect(input.text, '');
+      expect(input.selection, const TextSelection.collapsed(offset: 0));
+    });
+
+    test('текст после вставки правили — отправка голосового поле не трогает', () async {
+      final input = _input('');
+      final (recorder, _, api, _) = await _rigWithText(input);
+      await recorder.press();
+      await _started();
+      api.deliver('Привет', finalResult: true);
+      await _delivered();
+      await recorder.release();
+      input.value = const TextEditingValue(text: 'Привет!', selection: TextSelection.collapsed(offset: 7));
+
+      await recorder.sendPreview();
+      expect(input.text, 'Привет!');
+    });
+
+    test('текст уже отправили, поле пустое — голосовое отправлено, поле так и осталось пустым', () async {
+      final input = _input('');
+      final (recorder, _, api, _) = await _rigWithText(input);
+      await recorder.press();
+      await _started();
+      api.deliver('Привет', finalResult: true);
+      await _delivered();
+      await recorder.release();
+      input.clear(); // отправили текст кнопкой отправки
+
+      await recorder.sendPreview();
+      expect(input.text, '');
+    });
+
+    test('корзина — голосовое выбросили, текст остаётся: его ещё можно отправить', () async {
+      final input = _input('');
+      final (recorder, _, api, _) = await _rigWithText(input);
+      await recorder.press();
+      await _started();
+      api.deliver('Привет', finalResult: true);
+      await _delivered();
+      await recorder.release();
+
+      await recorder.discardPreview();
+      expect(input.text, 'Привет');
+    });
+
     test('вторая запись дописывает к уже вставленному тексту', () async {
       final input = _input('');
       final (recorder, _, api, _) = await transcribingRig();
@@ -233,6 +315,65 @@ void main() {
       recorder.notifyListeners();
       expect(input.text, 'Черновик');
       expect(text.live.text, '');
+    });
+  });
+
+  group('отправляемый текст — надиктованный этой записью (тогда превью уходит с ним)', () {
+    /// Запись с [words] осталась превью; надиктованное — в поле.
+    Future<(VoiceRecorder, RecordingText)> previewed(TextEditingController input, {String words = 'Привет'}) async {
+      final (recorder, _, api, _) = await transcribingRig();
+      final text = _bind(recorder, input);
+      await recorder.press();
+      await _started();
+      api.deliver(words, finalResult: true);
+      await _delivered();
+      await recorder.release();
+      expect(recorder.state, VoiceRecordState.preview);
+      return (recorder, text);
+    }
+
+    test('надиктованный в поле — один, с черновиком до него или с дописанным после', () async {
+      final input = _input('Черновик');
+      final (_, text) = await previewed(input);
+      expect(input.text, 'Черновик Привет');
+      expect(text.dictated, isTrue);
+
+      input.text = 'Черновик Привет, как дела';
+      expect(text.dictated, isTrue);
+    });
+
+    test('надиктованное стёрли — отправляется другое, превью не трогаем', () async {
+      final input = _input('');
+      final (_, text) = await previewed(input);
+
+      input.text = 'Другое';
+      expect(text.dictated, isFalse);
+    });
+
+    test('в надиктованном правили — это уже не текст записи', () async {
+      final input = _input('');
+      final (_, text) = await previewed(input, words: 'Првет'); // распознаватель ошибся
+      expect(text.dictated, isTrue);
+
+      input.text = 'Привет'; // поправили
+      expect(text.dictated, isFalse);
+    });
+
+    test('записи не было текста (молчали, распознаватель сорвался) — превью не касается отправленного', () async {
+      final input = _input('Черновик');
+      final (_, text) = await previewed(input, words: '');
+      expect(input.text, 'Черновик');
+      expect(text.dictated, isFalse);
+    });
+
+    test('превью ушло — следующая запись считается заново', () async {
+      final input = _input('Привет');
+      final (recorder, text) = await previewed(input, words: 'Как дела');
+      expect(text.dictated, isTrue);
+
+      await recorder.discardPreview();
+      expect(recorder.state, VoiceRecordState.idle);
+      expect(text.dictated, isFalse);
     });
   });
 }

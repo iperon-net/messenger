@@ -114,6 +114,9 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
     onDictationFailed: _dictationFailed,
     onRecordFailed: _recordFailed,
     onSendFailed: _sendFailed,
+    // Запись уходит либо голосом, либо текстом: голосовое отправлено — его текст
+    // уходит из поля.
+    onPreviewSent: _recordingText.sent,
     dictationLanguage: LocaleSettings.currentLocale.languageCode,
     // Превью голосового отправляется по тем же правилам, что текст: slow mode,
     // флуд-лимит, закрытые комментарии, ограничение новичка — кубит молча не
@@ -495,16 +498,33 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
     if (!checkNewcomer(context, raw: text, forwarding: _cubit.state.forwarding)) return;
     // Правка с вложениями: текст остаётся в поле, пока она не сохранится (без
     // сети / отказ — остаётся как был).
+    // Превью — второй вариант надиктованного текста: текст этой записи уходит
+    // в очередь — уходит и превью. Отправляется другое (надиктованное стёрли,
+    // записи текста не было) — превью не трогаем.
+    final preview = _recordingText.dictated ? _recorder.preview : null;
     if (editing != null && _cubit.state.editMedia != null) {
       unawaited(
         _cubit.send(text, mentions: _mentions.take()).then((saved) {
-          if (saved && mounted && _cubit.state.editing == null) _input.clear();
+          if (saved && mounted && _cubit.state.editing == null) {
+            _input.clear();
+            _discardPreview(preview);
+          }
         }),
       );
       return;
     }
     _input.clear();
-    _cubit.send(text, silent: silent, scheduleDate: scheduleDate, mentions: _mentions.take());
+    unawaited(
+      _cubit.send(text, silent: silent, scheduleDate: scheduleDate, mentions: _mentions.take()).then((sent) {
+        if (sent) _discardPreview(preview);
+      }),
+    );
+  }
+
+  /// Текст записи встал в очередь — убрать превью голосового. Не встал —
+  /// остаётся; за время отправки превью могла сменить новая запись — чужое не трогаем.
+  void _discardPreview(VoicePreview? preview) {
+    if (preview != null && mounted && identical(_recorder.preview, preview)) unawaited(_recorder.discardPreview());
   }
 
   /// «Отправить позже»: время → текст уходит в отложенные.
