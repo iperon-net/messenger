@@ -78,6 +78,46 @@ void main() {
       expect(recorder.state, VoiceRecordState.locked);
     });
 
+    test('чат открыли с данными разрешениями — распознаватель готов заранее: первое нажатие уже с текстом', () async {
+      final (recorder, capture, api, dictation) = await transcribingRig(prepared: false);
+      expect(dictation.ready, isFalse); // движок ещё не готовился
+
+      recorder.prepareDictation(); // initState чата
+      await _settled();
+      expect(api.permissionCalls, 1);
+      expect(api.initializeCalls, 1);
+      expect(dictation.ready, isTrue);
+
+      await recorder.press();
+      await _started();
+      expect(capture.calls, ['start']);
+      expect(recorder.transcribing, isTrue); // не классическая запись
+      api.deliver('Привет', finalResult: true);
+      await Future<void>.delayed(Duration.zero);
+      await recorder.release();
+
+      expect(recorder.transcript, 'Привет');
+    });
+
+    test('разрешений нет — при открытии ничего не спрашивает; появились (через чат открыли заново) — готовит', () async {
+      final (recorder, _, api, dictation) = await transcribingRig(prepared: false);
+      api.permission = false;
+      recorder.prepareDictation();
+      await _settled();
+      expect(api.permissionCalls, 1);
+      expect(api.initializeCalls, 0);
+      expect(api.localesCalls, 0);
+      expect(dictation.ready, isFalse);
+
+      // Разрешения дал, нажав микрофон (та подготовка — не наша забота).
+      api.permission = true;
+      recorder.prepareDictation();
+      await _settled();
+      expect(api.permissionCalls, 2);
+      expect(api.initializeCalls, 1);
+      expect(dictation.ready, isTrue);
+    });
+
     test('отпускание: превью вместо отправки, текст — финальный', () async {
       String? sent;
       final (recorder, capture, api, dictation) = await transcribingRig(onSend: (path, _, _) async => sent = path);

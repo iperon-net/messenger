@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/chats/voice_dictation.dart';
 import 'package:messenger/di.dart';
@@ -234,6 +235,87 @@ void main() {
       await preparing;
 
       expect(api.localesCalls, 0);
+      expect(dictation.ready, isFalse);
+    });
+
+    test('подготовка заранее: разрешения даны — готовит, как нажатие', () async {
+      final api = FakeSpeechApi();
+      final dictation = _engine(api);
+
+      await dictation.prepareIfPermitted(languageCode: 'ru');
+      expect(api.permissionCalls, 1);
+      expect(api.initializeCalls, 1);
+      expect(api.localesCalls, 1);
+      expect(dictation.ready, isTrue);
+    });
+
+    test('подготовка заранее: список языков уже не ответил — открытие чата его не переспрашивает, нажатие — да', () async {
+      // Каждый запрос без ответа остаётся висеть в системе (Android без моста).
+      final api = FakeSpeechApi()
+        ..localesError = Exception('no locales')
+        ..permission = false;
+      final first = _engine(api, android: true);
+      await first.prepare(languageCode: 'ru'); // нажатие
+      expect(api.localesCalls, 1);
+
+      final second = _engine(api, android: true);
+      api.permission = true;
+      await second.prepareIfPermitted(languageCode: 'ru'); // открыли другой чат
+      expect(api.localesCalls, 1);
+
+      await second.prepare(languageCode: 'ru'); // нажатие — повтор
+      expect(api.localesCalls, 2);
+    });
+
+    test('подготовка заранее: разрешений нет — ничего не спрашивает и не готовит', () async {
+      final api = FakeSpeechApi()..permission = false;
+      final dictation = _engine(api);
+
+      await dictation.prepareIfPermitted(languageCode: 'ru');
+      expect(api.initializeCalls, 0);
+      expect(api.localesCalls, 0);
+      expect(dictation.ready, isFalse);
+
+      // Их спросит нажатие — обычной подготовкой.
+      await dictation.prepare(languageCode: 'ru');
+      expect(dictation.ready, isTrue);
+    });
+
+    test('подготовка заранее: проверка разрешения сорвалась — молча, нажатие попробует само', () async {
+      final api = FakeSpeechApi()..permissionError = PlatformException(code: 'gone');
+      final dictation = _engine(api);
+
+      await dictation.prepareIfPermitted(languageCode: 'ru');
+      expect(api.initializeCalls, 0);
+      expect(dictation.ready, isFalse);
+
+      await dictation.prepare(languageCode: 'ru');
+      expect(dictation.ready, isTrue);
+    });
+
+    test('подготовка заранее: уже инициализирована — разрешение не проверяет, язык пересчитывает', () async {
+      final api = FakeSpeechApi()..permission = false;
+      final dictation = _engine(api);
+      await dictation.prepare(languageCode: 'ru');
+      expect(api.permissionCalls, 0);
+
+      await dictation.prepareIfPermitted(languageCode: 'en');
+      expect(api.permissionCalls, 0);
+      await dictation.start();
+      expect(api.startedLocaleIds, ['en-US']);
+      await dictation.finish();
+    });
+
+    test('устройство не умеет (инициализация сорвалась) — заранее не пытается', () async {
+      final api = FakeSpeechApi()
+        ..initializeError = Exception('recognizerNotAvailable')
+        ..permission = false;
+      final dictation = _engine(api);
+      await dictation.prepare(languageCode: 'ru');
+
+      await dictation.prepareIfPermitted(languageCode: 'ru');
+      expect(api.permissionCalls, 0);
+      expect(api.initializeCalls, 1);
       expect(dictation.ready, isFalse);
     });
 

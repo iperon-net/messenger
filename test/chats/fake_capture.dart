@@ -70,7 +70,8 @@ typedef TranscribingRig = (VoiceRecorder recorder, FakeCapture capture, FakeSpee
 
 /// Рекордер с готовым распознавателем, которому отдаём звук записи (план 29).
 /// [fed] — `false`: звук распознавателю не отдаётся (Android), запись
-/// классическая.
+/// классическая. [prepared] — `false`: распознаватель ещё не готов, как при
+/// открытии чата (готовит `VoiceRecorder.prepareDictation`).
 Future<TranscribingRig> transcribingRig({
   void Function(DictationFailure failure)? onDictationFailed,
   void Function()? onRecordFailed,
@@ -80,6 +81,7 @@ Future<TranscribingRig> transcribingRig({
   void Function()? onSendFailed,
   Future<void> Function(bool permanentlyDenied)? onDenied,
   VoidCallback? onPreviewSent,
+  bool prepared = true,
 }) async {
   final api = FakeSpeechApi();
   final dictation = VoiceDictation(
@@ -92,7 +94,7 @@ Future<TranscribingRig> transcribingRig({
     finalDelay: const Duration(milliseconds: 5),
     finalWait: const Duration(milliseconds: 40),
   );
-  await dictation.prepare(languageCode: 'ru');
+  if (prepared) await dictation.prepare(languageCode: 'ru');
   final capture = FakeCapture();
   final recorder = VoiceRecorder(
     onSend: onSend ?? (_, _, _) async {},

@@ -76,6 +76,19 @@ class FakeSpeechApi implements SpeechApi {
     return localesResult;
   }
 
+  /// Ответ [SpeechApi.hasPermission]: разрешения уже даны; иначе (или при
+  /// [permissionError]) подготовка заранее молчит и ничего не спрашивает.
+  bool permission = true;
+  Object? permissionError;
+  int permissionCalls = 0;
+
+  @override
+  Future<bool> get hasPermission async {
+    permissionCalls++;
+    if (permissionError != null) throw permissionError!;
+    return permission;
+  }
+
   @override
   Future<void> start({required String localeId, required void Function(SpeechRecognitionResult result) onResult}) async {
     await _cancelling; // как настоящий плагин: старт не обгоняет идущую отмену

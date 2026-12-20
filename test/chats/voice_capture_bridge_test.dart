@@ -524,6 +524,42 @@ void main() {
     });
   });
 
+  group('инициализация общего плагина', () {
+    /// Прослойка над плагином с учитываемыми вызовами — как в приложении.
+    SpeechApi api(FakeSpeechApi plugin, _Bridge bridge) =>
+        VoiceDictation.bridgeApi(bridge, initialize: plugin.initialize, locales: plugin.locales, hasPermission: () => plugin.hasPermission);
+
+    test('два чата открылись одновременно — плагин инициализируется один раз, готовы оба', () async {
+      // Натив отвечает «только одна инициализация за раз» второй параллельной.
+      final plugin = FakeSpeechApi()
+        ..initializeGate = Completer<bool>()
+        ..localesError = Exception('no locales');
+      final bridge = _Bridge();
+      final shared = api(plugin, bridge);
+      final first = VoiceDictation(api: shared, android: false, localesTimeout: const Duration(milliseconds: 40));
+      final second = VoiceDictation(api: shared, android: false, localesTimeout: const Duration(milliseconds: 40));
+
+      final opened = [first.prepareIfPermitted(languageCode: 'ru'), second.prepareIfPermitted(languageCode: 'ru')];
+      await _delivered();
+      expect(plugin.initializeCalls, 1);
+      plugin.initializeGate!.complete(true);
+      await Future.wait(opened);
+
+      expect(plugin.initializeCalls, 1);
+      expect(first.ready, isTrue); // списка языков нет — локаль по умолчанию
+      expect(second.ready, isTrue);
+    });
+
+    test('подготовка заранее над настоящей прослойкой: разрешений нет — плагин не трогаем', () async {
+      final plugin = FakeSpeechApi()..permission = false;
+      final dictation = VoiceDictation(api: api(plugin, _Bridge()), android: false);
+
+      await dictation.prepareIfPermitted(languageCode: 'ru');
+      expect(plugin.initializeCalls, 0);
+      expect(dictation.ready, isFalse);
+    });
+  });
+
   group('умеет ли натив кормить распознаватель звуком записи', () {
     const bridge = MethodChannelVoiceCaptureBridge();
 

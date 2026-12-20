@@ -25,6 +25,11 @@ abstract interface class SpeechApi {
   /// вызове — их перенаправляет [attach].
   Future<bool> initialize();
 
+  /// Разрешения уже даны — проверка молчаливая, без системного запроса
+  /// ([initialize] при первом вызове его показывает). Для подготовки заранее,
+  /// пока пользователь микрофон не трогал.
+  Future<bool> get hasPermission;
+
   /// Направить обработчики общего плагина на эту диктовку (активна последняя
   /// прикреплённая). Без аргументов — отвязать: плагин не должен держать
   /// уничтоженную диктовку.
@@ -70,6 +75,15 @@ abstract interface class SpeechApi {
 /// статус конца в [VoiceDictation]); в тестах платформа задаётся явно.
 final bool _hostIsAndroid = !kIsWeb && Platform.isAndroid;
 
+/// Идущая инициализация общего плагина: натив отвечает «только одна за раз»
+/// второй параллельной (два чата открылись одновременно — каждый готовит
+/// диктовку), и тот движок навсегда решил бы, что устройство не умеет. Все
+/// ждут одну.
+Future<bool>? _pluginInitializing;
+
+Future<bool> _initializePluginOnce(Future<bool> Function() initialize) =>
+    _pluginInitializing ??= initialize().whenComplete(() => _pluginInitializing = null);
+
 class _PluginSpeechApi implements SpeechApi {
   _PluginSpeechApi({bool? android}) : android = android ?? _hostIsAndroid;
 
@@ -95,14 +109,19 @@ class _PluginSpeechApi implements SpeechApi {
   int _forcing = 0;
 
   @override
-  Future<bool> initialize() => SpeechToText().initialize(
-    onError: (error) {
-      if (_forcing == 0) _onError?.call(error);
-    },
-    onStatus: (status) {
-      if (_forcing == 0) _onStatus?.call(status);
-    },
+  Future<bool> initialize() => _initializePluginOnce(
+    () => SpeechToText().initialize(
+      onError: (error) {
+        if (_forcing == 0) _onError?.call(error);
+      },
+      onStatus: (status) {
+        if (_forcing == 0) _onStatus?.call(status);
+      },
+    ),
   );
+
+  @override
+  Future<bool> get hasPermission => SpeechToText().hasPermission;
 
   @override
   void attach({
@@ -195,11 +214,17 @@ class _PluginSpeechApi implements SpeechApi {
 /// системный диалог и те же ошибки. События моста приходят с самого начала, в
 /// отличие от плагина, — обработчики просто перенаправляются в [attach].
 class _BridgeSpeechApi implements SpeechApi {
-  /// [initialize] и [locales] — как у плагина (для тестов подменяются).
-  _BridgeSpeechApi({VoiceCaptureBridge? bridge, Future<bool> Function()? initialize, Future<List<LocaleName>> Function()? locales})
-    : _bridge = bridge ?? const MethodChannelVoiceCaptureBridge(),
-      _initialize = initialize ?? SpeechToText().initialize,
-      _locales = locales ?? SpeechToText().locales {
+  /// [initialize], [locales] и [hasPermission] — как у плагина (для тестов
+  /// подменяются).
+  _BridgeSpeechApi({
+    VoiceCaptureBridge? bridge,
+    Future<bool> Function()? initialize,
+    Future<List<LocaleName>> Function()? locales,
+    Future<bool> Function()? hasPermission,
+  }) : _bridge = bridge ?? const MethodChannelVoiceCaptureBridge(),
+       _initialize = initialize ?? SpeechToText().initialize,
+       _locales = locales ?? SpeechToText().locales,
+       _hasPermission = hasPermission ?? (() => SpeechToText().hasPermission) {
     _bridge.events.listen(_onEvent);
   }
 
@@ -213,9 +238,13 @@ class _BridgeSpeechApi implements SpeechApi {
 
   final Future<bool> Function() _initialize;
   final Future<List<LocaleName>> Function() _locales;
+  final Future<bool> Function() _hasPermission;
 
   @override
-  Future<bool> initialize() => _initialize();
+  Future<bool> initialize() => _initializePluginOnce(_initialize);
+
+  @override
+  Future<bool> get hasPermission => _hasPermission();
 
   @override
   void attach({
@@ -390,7 +419,8 @@ class VoiceDictation extends ChangeNotifier {
     VoiceCaptureBridge bridge, {
     Future<bool> Function()? initialize,
     Future<List<LocaleName>> Function()? locales,
-  }) => _BridgeSpeechApi(bridge: bridge, initialize: initialize, locales: locales);
+    Future<bool> Function()? hasPermission,
+  }) => _BridgeSpeechApi(bridge: bridge, initialize: initialize, locales: locales, hasPermission: hasPermission);
 
   /// Android-плагин: статус конца запроса — не конец (см. [_onStatus]), «занято»
   /// на старте лечится повтором, отмена — принудительная.
@@ -500,6 +530,12 @@ class VoiceDictation extends ChangeNotifier {
   /// (0.0.716 — на телефоне с Android каждое нажатие оставалось без текста).
   bool get _skipLocales => android && (fed || _bridgeUsed);
 
+  /// Список языков в этом процессе уже не ответил. Открытие чата его больше не
+  /// спрашивает — запрос без ответа остаётся висеть в системе (Android без
+  /// моста: временный распознаватель плагина ждёт сессии, которая не создаётся),
+  /// — спрашивает только нажатие ([prepare] с повтором).
+  static bool _localesFailed = false;
+
   String? _localeId;
 
   /// Устройство не умеет (см. [_fatalErrors]) — зону «Текст» больше не
@@ -566,11 +602,13 @@ class VoiceDictation extends ChangeNotifier {
 
   /// Готовит движок к показу зоны «Текст»: инициализирует распознавание и
   /// выбирает локаль по языку приложения. Не бросает — недоступность просто
-  /// скрывает зону. Первый вызов на iOS может показать системный запрос на
-  /// распознавание речи; зовётся при нажатии микрофона, а не при открытии
-  /// чата. Общий плагин при этом не трогает: его забирает [start].
-  Future<void> prepare({required String languageCode}) async {
+  /// скрывает зону. Первый вызов может показать системный запрос разрешений;
+  /// без запроса — [prepareIfPermitted]. Общий плагин при этом не трогает:
+  /// его забирает [start]. [retryLocales] — `false` у подготовки при открытии
+  /// чата: список языков, который уже не ответил, не переспрашивает.
+  Future<void> prepare({required String languageCode, bool retryLocales = true}) async {
     if (_broken || _disposed) return;
+    if (retryLocales) _localesFailed = false;
     final running = _preparing;
     if (running != null) {
       // Предыдущая ещё идёт: дождёмся, потом пересчитаем локаль под свой язык.
@@ -578,6 +616,24 @@ class VoiceDictation extends ChangeNotifier {
       if (_broken || _disposed) return;
     }
     return _preparing = _prepareNow(languageCode).whenComplete(() => _preparing = null);
+  }
+
+  /// Готовит движок заранее — при открытии чата, чтобы первое нажатие уже
+  /// было записью с текстом, а не классической записью (готовность узнаём на
+  /// нажатии). Только когда разрешения уже даны: системный запрос здесь не к
+  /// месту, пользователь микрофон ещё не трогал. Не бросает.
+  Future<void> prepareIfPermitted({required String languageCode}) async {
+    if (_broken || _disposed) return;
+    var permitted = _prepared; // инициализировались — разрешение есть
+    if (!permitted) {
+      try {
+        permitted = await _api.hasPermission;
+      } catch (e, s) {
+        _log.handle(e, s, 'voice dictation: permission check failed');
+        return;
+      }
+    }
+    if (permitted) await prepare(languageCode: languageCode, retryLocales: false);
   }
 
   Future<void> _prepareNow(String languageCode) async {
@@ -606,7 +662,7 @@ class VoiceDictation extends ChangeNotifier {
     // локаль для плагина.
     if (!fed) await _upgradeToFed();
     if (_disposed) return;
-    if (!_localesLoaded && !_skipLocales) {
+    if (!_localesLoaded && !_skipLocales && !_localesFailed) {
       try {
         final locales = await _api.locales().timeout(localesTimeout);
         _locales = locales.map((locale) => locale.localeId).toList();
@@ -614,6 +670,7 @@ class VoiceDictation extends ChangeNotifier {
       } catch (e, s) {
         // В том числе TimeoutException — плагин не ответил; попробуем при
         // следующем нажатии.
+        _localesFailed = true;
         _log.handle(e, s, 'voice dictation: locales failed');
       }
     }
@@ -845,11 +902,13 @@ class VoiceDictation extends ChangeNotifier {
   }
 
   /// Тестам: общее состояние движка осталось от прошлого теста — плагин за
-  /// его диктовкой, признак моста за его записью с текстом.
+  /// его диктовкой, признак моста за его записью с текстом, список языков за
+  /// его сбоем.
   @visibleForTesting
   static void debugResetOwner() {
     _owner = null;
     _bridgeUsed = false;
+    _localesFailed = false;
   }
 
   @override

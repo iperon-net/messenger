@@ -294,6 +294,14 @@ class VoiceRecorder extends ChangeNotifier {
     return false;
   }
 
+  /// Готовит диктовку заранее — при открытии чата: разрешения уже даны, и
+  /// первое нажатие сразу с текстом, а не классической записью (готовность
+  /// всё равно узнаём на нажатии). Без системного запроса: разрешений нет —
+  /// молча ничего не делает, их спросит нажатие.
+  void prepareDictation() {
+    unawaited(dictation?.prepareIfPermitted(languageCode: dictationLanguage) ?? Future<void>.value());
+  }
+
   /// Палец лёг на микрофон.
   Future<void> press() async {
     if (active || _starting || _sending != null) return;
@@ -324,9 +332,10 @@ class VoiceRecorder extends ChangeNotifier {
     try {
       await VoicePlayer.instance.stop();
       HapticFeedback.mediumImpact();
-      // Готовим диктовку заранее: на первом нажатии iOS спросит разрешение на
-      // распознавание речи, дальше цель «Текст» уже видна (не ждём — запись не
-      // должна ждать системный диалог).
+      // Диктовку готовим при открытии чата ([prepareDictation]); здесь —
+      // страховка, если тогда разрешений ещё не было (на iOS первый вызов
+      // спросит разрешение на распознавание речи) или подготовка не успела: не
+      // ждём — запись не должна ждать системный диалог.
       unawaited(dictation?.prepare(languageCode: dictationLanguage) ?? Future.value());
       // Новая запись заменяет превью: неотправленный файл больше не нужен.
       await discardPreview();
@@ -344,8 +353,8 @@ class VoiceRecorder extends ChangeNotifier {
       return;
     }
     // Где распознавателю отдаём звук самой записи — диктуем сразу, без
-    // цели «Текст» (план 29); готовность узнаём на нажатии, первый раз после
-    // запуска распознаватель ещё готовится — запись классическая.
+    // цели «Текст» (план 29); готовность узнаём на нажатии — пока распознаватель
+    // не готов (только что дали разрешение, готовится), запись классическая.
     final transcribing = _transcribing = (dictation?.ready ?? false) && (dictation?.fed ?? false);
     _finalTranscript = null;
     _feeds = transcribing ? _Feeds() : null;

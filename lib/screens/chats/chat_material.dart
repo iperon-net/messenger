@@ -227,6 +227,8 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
     _typedText = _input.text;
     _input.addListener(_onInputChanged);
     _recorder.addListener(_recorderChanged);
+    // Диктовка готова к первому нажатию: с открытием чата, а не со второго раза.
+    _recorder.prepareDictation();
     // Просмотры постов канала — какие посты на экране.
     _viewsSampler = ChannelViewsSampler(
       cubit: _cubit,
