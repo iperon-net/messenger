@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:cupertino_ui/cupertino_ui.dart' as c show CupertinoButton;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart' as m show IconButton;
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -13,6 +15,7 @@ import 'package:record/record.dart';
 
 import '../../chats/voice_dictation.dart';
 import '../../chats/voice_player.dart';
+import '../../chats/voice_stream_capture.dart';
 import '../../desktop.dart';
 import '../../di.dart';
 import '../../i18n/translations.g.dart';
@@ -28,7 +31,26 @@ import '../../models.dart' as models;
 /// пальца, потом «Отмена» или отправка тапом по кругу); по диагонали
 /// вверх-влево на цель «Текст» — диктовка (план 28: голосовое отбрасывается,
 /// надиктованный текст попадает в поле ввода).
-enum VoiceRecordState { idle, recording, locked }
+///
+/// Где распознавателю отдаём звук самой записи (iOS, план 29), диктовка идёт
+/// сразу с записью, цели «Текст» нет, а отпущенный палец не отправляет
+/// голосовое, а оставляет его превью: отправить голосовое, текст или оба.
+enum VoiceRecordState { idle, recording, locked, preview }
+
+/// Записанное и не отправленное голосовое (состояние [VoiceRecordState.preview]).
+class VoicePreview {
+  final String path;
+  final int seconds;
+  final List<int> waveform;
+
+  /// Идентификатор для общего плейера: превью играет как обычное голосовое.
+  final String id = 'voice-preview-${DateTime.now().microsecondsSinceEpoch}';
+
+  VoicePreview({required this.path, required this.seconds, required this.waveform});
+
+  models.Message get message =>
+      models.Message(id: id, chatID: '', date: DateTime.now(), localPath: path, duration: seconds, waveform: waveform);
+}
 
 class VoiceRecorder extends ChangeNotifier {
   /// Готовая запись: файл (AAC в `.m4a`), секунды, волна 0..31.
@@ -58,8 +80,21 @@ class VoiceRecorder extends ChangeNotifier {
   /// сообщения не будет — молчать об этом нельзя.
   final void Function()? onRecordFailed;
 
+  /// Записанное голосовое не встало в очередь отправки ([onSend] бросил):
+  /// превью остаётся, пользователь должен знать, что оно не ушло.
+  final void Function()? onSendFailed;
+
   /// Язык приложения для распознавания (BCP-47 без региона, `ru`/`en`).
   final String dictationLanguage;
+
+  /// Захват записи с текстом (план 29): нужен, только когда распознавателю
+  /// отдаём звук самой записи (`dictation.fed`). `null` — плагин записи.
+  final TranscribingCapture? capture;
+
+  /// Можно ли отправить превью голосовым — как кнопке отправки (slow mode,
+  /// флуд-лимит: кубит молча не поставит сообщение в очередь, и запись
+  /// потерялась бы); `null` — всегда можно.
+  final bool Function()? canSend;
 
   VoiceRecorder({
     required this.onSend,
@@ -69,7 +104,10 @@ class VoiceRecorder extends ChangeNotifier {
     this.onDictation,
     this.onDictationFailed,
     this.onRecordFailed,
+    this.onSendFailed,
     this.dictationLanguage = 'en',
+    this.capture,
+    this.canSend,
   }) {
     dictation?.addListener(notifyListeners);
     dictation?.onFailure = _dictationFailed;
@@ -100,8 +138,18 @@ class VoiceRecorder extends ChangeNotifier {
   /// Диктовка: диагональ вверх-влево.
   static bool dictationZone(Offset drag) => drag.dx <= -dictationSideDistance && drag.dy <= -dictationDistance;
 
-  /// Короче — не отправляем, подсказываем «Удерживайте».
-  static const minDuration = Duration(milliseconds: 700);
+  /// Короче — не отправляем, подсказываем «Удерживайте». Не const: тесты
+  /// укорачивают.
+  @visibleForTesting
+  static Duration minDuration = const Duration(milliseconds: 700);
+
+  /// Тестам: разрешение на микрофон не спрашивать (плагина прав в тестах нет).
+  @visibleForTesting
+  static bool debugMicrophoneGranted = false;
+
+  /// Тестам: путь файла записи без `path_provider`.
+  @visibleForTesting
+  static Future<String> Function()? debugNewPath;
 
   /// Пауза между остановкой записи голосового и стартом распознавания:
   /// плагину речи нужно отдышаться после чужого звука (его README).
@@ -120,12 +168,18 @@ class VoiceRecorder extends ChangeNotifier {
   bool _starting = false;
   bool _releasedWhileStarting = false;
 
+  /// Жест отменила система (звонок, шторка), пока натив запускал запись:
+  /// начавшуюся запись сразу выбросить — палец на кнопке уже нет.
+  bool _cancelledWhileStarting = false;
+
   /// Плагин записи держит микрофон. В диктовке — нет: микрофон у одного
   /// потребителя, плагины записи и распознавания не работают одновременно.
   bool _voiceRunning = false;
 
-  /// Идущая остановка нативной записи. Новая запись ждёт её: запасной `stop`
-  /// старого стирания иначе мог бы остановить уже новую запись.
+  /// Идущее освобождение микрофона (остановка, отмена). Новая запись ждёт его:
+  /// запасной `stop` старого стирания иначе мог бы остановить уже новую запись.
+  /// Следующее освобождение встаёт за ним (`_releasing`), а снимает с ожидания
+  /// только своё (`_trackReleasing`).
   Future<void>? _discarding;
 
   /// Нативный вызов плагина записи не должен висеть вечно: не вернулся —
@@ -155,10 +209,48 @@ class VoiceRecorder extends ChangeNotifier {
   /// ожиданиями, поздние шаги прошлого жеста — мимо.
   int _dictationAttempt = 0;
 
+  /// Запись с текстом (план 29): микрофон у плагина записи, его же звук
+  /// идёт распознавателю; цели «Текст» нет, отпущенный палец оставляет
+  /// превью. Выбирается на нажатии — пока распознаватель готов, живёт до
+  /// конца превью.
+  bool _transcribing = false;
+  bool get transcribing => _transcribing;
+
+  /// Жест «Текст» (план 28) — только когда распознаватель слушает микрофон сам
+  /// (Android). Где звук отдаёт запись (iOS, план 29), после классической
+  /// первой записи цели нет: вход в неё стирал бы голосовое, а текста нет —
+  /// распознаватель ждёт порций, которых не будет.
+  bool get _canDictate => !_transcribing && (dictation?.ready ?? false) && !(dictation?.fed ?? false);
+
+  /// Завершение записи с текстом уже идёт (остановили захват, ждём текст):
+  /// повторный тап по кругу, отпускание и «Отмена» до его конца — мимо:
+  /// второй stop поверх первого портит файл и превью.
+  bool _finishing = false;
+
+  /// Превью в полёте — `onSend` идёт: файл принадлежит сообщению, стереть
+  /// его или начать новую запись поверх нельзя.
+  VoicePreview? _sending;
+
+  /// Порции звука текущей записи в полёте к мосту (см. [_Feeds]).
+  _Feeds? _feeds;
+
+  /// Текст законченной записи: движок после `finish` свой очищает, а превью
+  /// живёт — текст забирает экран чата, когда показывает превью.
+  String? _finalTranscript;
+
+  /// Текст записи с текстом: живой, пока идёт запись, — финальный в превью.
+  String get transcript => _finalTranscript ?? dictation?.text ?? '';
+
+  /// Записанное и не отправленное голосовое ([VoiceRecordState.preview]).
+  VoicePreview? _preview;
+  VoicePreview? get preview => _preview;
+
+  late final TranscribingCapture _streamCapture = capture ?? RecordStreamCapture(recorder: () => _recorder);
+
   /// Отложенные колбэки (завершение `start` диктовки) после dispose мимо.
   bool _disposed = false;
 
-  bool get active => state != VoiceRecordState.idle;
+  bool get active => state == VoiceRecordState.recording || state == VoiceRecordState.locked;
 
   /// Тестам: эмуляция успешного `press()` — нативный плагин записи не трогаем.
   @visibleForTesting
@@ -172,6 +264,7 @@ class VoiceRecorder extends ChangeNotifier {
   /// равно отпустят ради системного диалога) или [onDenied]. На macOS нет
   /// `permission_handler` — там через канал desktop.
   Future<bool> _microphoneAllowed() async {
+    if (debugMicrophoneGranted) return true;
     if (AppPlatform.isDesktop) {
       switch (await Desktop.mediaAccess(MediaKind.microphone)) {
         case MediaAccess.granted:
@@ -197,54 +290,109 @@ class VoiceRecorder extends ChangeNotifier {
 
   /// Палец лёг на микрофон.
   Future<void> press() async {
-    if (active || _starting) return;
+    if (active || _starting || _sending != null) return;
     if (canStart?.call() == false) return;
-    if (!await _microphoneAllowed()) return;
-    // Чат закрыли, пока спрашивали разрешение.
-    if (_disposed) return;
+    // Синхронно, до первого await: проверка разрешения асинхронная, и вторым
+    // пальцем по микрофону стартовали бы две записи.
     _starting = true;
     _releasedWhileStarting = false;
-    await VoicePlayer.instance.stop();
-    HapticFeedback.mediumImpact();
-    // Готовим диктовку заранее: на первом нажатии iOS спросит разрешение на
-    // распознавание речи, дальше цель «Текст» уже видна (не ждём — запись не
-    // должна ждать системный диалог).
-    unawaited(dictation?.prepare(languageCode: dictationLanguage) ?? Future.value());
-    await _discarding;
-    if (_disposed) return;
+    _cancelledWhileStarting = false;
+    var allowed = false;
+    var failed = false;
     try {
-      // Десктоп: микрофон из «Настройки → Общие» (если подключён).
-      final device = AppPlatform.isDesktop
-          ? await MediaDevices.recordingMicrophone(_recorder, await getIt.get<DeviceRepositories>().settingsDevice.getAll())
-          : null;
-      await _recorder
-          .start(
-            RecordConfig(
-              // AAC-LC моно 32 кбит/с: ~240 КБ в минуту, играется везде.
-              encoder: AudioEncoder.aacLc,
-              bitRate: 32000,
-              sampleRate: 44100,
-              numChannels: 1,
-              noiseSuppress: true,
-              device: device,
-              iosConfig: const IosRecordConfig(
-                categoryOptions: [IosAudioCategoryOption.defaultToSpeaker, IosAudioCategoryOption.allowBluetooth],
+      allowed = await _microphoneAllowed();
+    } catch (e, s) {
+      // Сбой самого запроса (канал права недоступен): молчать нельзя — палец
+      // лёг, а записи нет и объяснения нет.
+      getIt.get<Logger>().handle(e, s, 'VoiceRecorder.microphone');
+      failed = true;
+    }
+    // Чат закрыли, пока спрашивали разрешение.
+    if (!allowed || _disposed) {
+      _starting = false;
+      if (failed && !_disposed) onRecordFailed?.call();
+      return;
+    }
+    // Подготовка не может оставить блокировку нажатия: исключение здесь (плеер,
+    // тактильный отклик) — и микрофон чата молчал бы до его закрытия.
+    try {
+      await VoicePlayer.instance.stop();
+      HapticFeedback.mediumImpact();
+      // Готовим диктовку заранее: на первом нажатии iOS спросит разрешение на
+      // распознавание речи, дальше цель «Текст» уже видна (не ждём — запись не
+      // должна ждать системный диалог).
+      unawaited(dictation?.prepare(languageCode: dictationLanguage) ?? Future.value());
+      // Новая запись заменяет превью: неотправленный файл больше не нужен.
+      await discardPreview();
+      await _discarding;
+    } catch (e, s) {
+      getIt.get<Logger>().handle(e, s, 'VoiceRecorder.prepare');
+      _starting = false;
+      if (_disposed) return;
+      onRecordFailed?.call();
+      return;
+    }
+    // Чат закрыли, пока готовились.
+    if (_disposed) {
+      _starting = false;
+      return;
+    }
+    // Где распознавателю отдаём звук самой записи — диктуем сразу, без
+    // цели «Текст» (план 29); готовность узнаём на нажатии, первый раз после
+    // запуска распознаватель ещё готовится — запись классическая.
+    final transcribing = _transcribing = (dictation?.ready ?? false) && (dictation?.fed ?? false);
+    _finalTranscript = null;
+    _feeds = transcribing ? _Feeds() : null;
+    try {
+      if (transcribing) {
+        await _streamCapture.start(await _newPath(), _feed, onLost: _captureLost).timeout(nativeTimeout);
+      } else {
+        // Десктоп: микрофон из «Настройки → Общие» (если подключён).
+        final device = AppPlatform.isDesktop
+            ? await MediaDevices.recordingMicrophone(_recorder, await getIt.get<DeviceRepositories>().settingsDevice.getAll())
+            : null;
+        await _recorder
+            .start(
+              RecordConfig(
+                // AAC-LC моно 32 кбит/с: ~240 КБ в минуту, играется везде.
+                encoder: AudioEncoder.aacLc,
+                bitRate: 32000,
+                sampleRate: 44100,
+                numChannels: 1,
+                noiseSuppress: true,
+                device: device,
+                iosConfig: const IosRecordConfig(
+                  categoryOptions: [IosAudioCategoryOption.defaultToSpeaker, IosAudioCategoryOption.allowBluetooth],
+                ),
               ),
-            ),
-            path: await _newPath(),
-          )
-          .timeout(nativeTimeout);
+              path: await _newPath(),
+            )
+            .timeout(nativeTimeout);
+      }
     } on TimeoutException {
       // Натив не вернулся: семафор рекордера занят, и поздний запуск мог бы
-      // остаться без хозяина — рекордер заменяем.
-      _starting = false;
-      _logNativeTimeout('start');
-      await _replaceRecorder(hung: true);
+      // остаться без хозяина — рекордер заменяем. Блокировка нажатия держится
+      // до конца уборки: повторное нажатие не должно стартовать на рекордере,
+      // который вот-вот заменят.
+      _transcribing = false;
+      try {
+        if (transcribing) await _streamCapture.abandon();
+        _logNativeTimeout(transcribing ? 'startStream' : 'start');
+        await _replaceRecorder(hung: true);
+      } finally {
+        _starting = false;
+      }
       onRecordFailed?.call();
       return;
     } catch (e, s) {
       getIt.get<Logger>().handle(e, s, 'VoiceRecorder.start');
-      _starting = false;
+      _transcribing = false;
+      // Файл мог завестись до сбоя старта — закрыть и стереть.
+      try {
+        if (transcribing) await _discardCapture();
+      } finally {
+        _starting = false;
+      }
       onRecordFailed?.call();
       return;
     }
@@ -252,7 +400,12 @@ class VoiceRecorder extends ChangeNotifier {
       // Чат закрыли, пока натив запускался: запись могла начаться уже после
       // dispose — микрофон освобождаем, таймеры и подписки не создаём.
       _starting = false;
-      unawaited(_discardNative('late start'));
+      _transcribing = false;
+      if (transcribing) {
+        unawaited(_discardCapture());
+      } else {
+        unawaited(_discardNative('late start'));
+      }
       return;
     }
     _starting = false;
@@ -271,9 +424,63 @@ class VoiceRecorder extends ChangeNotifier {
       level = ((a.current + 45) / 45).clamp(0.0, 1.0);
       _levels.add(level);
     });
+    // Распознаватель стартует вслед за захватом; сбой объяснит движок
+    // через onFailure — запись голосового продолжается без текста.
+    if (_transcribing) unawaited(_beginTranscription());
     _notify();
-    // Отпустили, пока запись запускалась, — это короткий тап.
-    if (_releasedWhileStarting) await release();
+    if (_cancelledWhileStarting) {
+      // Жест отменила система, пока запись запускалась, — записи не будет.
+      await cancel();
+    } else if (_releasedWhileStarting) {
+      // Отпустили, пока запись запускалась, — это короткий тап.
+      await release();
+    }
+  }
+
+  /// Порция звука записи — распознавателю (тот же вызов дописывает файл
+  /// голосового в нативе). Не дошла — в голосовом дыра: такое не отправляют,
+  /// кончаем как потерю захвата.
+  void _feed(Uint8List chunk) {
+    final d = dictation;
+    final feeds = _feeds;
+    if (d == null || feeds == null) return;
+    feeds.inFlight++;
+    unawaited(
+      d
+          .feed(chunk)
+          .catchError((Object e, StackTrace s) {
+            getIt.get<Logger>().handle(e, s, 'VoiceRecorder.feed');
+            feeds.failed = true;
+            // Порция прошлой записи (отпустили, нажали снова) — текущую не трогает.
+            if (identical(feeds, _feeds)) _captureLost();
+          })
+          .whenComplete(() {
+            if (--feeds.inFlight == 0) feeds.idle?.complete();
+          }),
+    );
+  }
+
+  /// Последняя порция в файле или сорвалась: поток уже закрыт, ждём только
+  /// те, что ещё летят к мосту. `true` — в голосовом дыра: порция сорвалась
+  /// или не долетела за отведённое время (натив мог зависнуть).
+  Future<bool> _feedsSettled() async {
+    final feeds = _feeds;
+    if (feeds == null) return false;
+    if (feeds.inFlight > 0) {
+      final idle = feeds.idle = Completer<void>();
+      try {
+        await idle.future.timeout(nativeTimeout);
+      } on TimeoutException {
+        _logNativeTimeout('feeds');
+        return true;
+      }
+    }
+    return feeds.failed;
+  }
+
+  Future<void> _beginTranscription() async {
+    if (_disposed || !_transcribing || !active) return;
+    await dictation?.start();
   }
 
   /// Палец двигается: вбок влево — к отмене, вверх — к замку, по диагонали
@@ -286,7 +493,7 @@ class VoiceRecorder extends ChangeNotifier {
       _notify();
       return;
     }
-    final canDictate = dictation?.ready ?? false;
+    final canDictate = _canDictate;
     if (cancelZone(drag, canDictate: canDictate)) {
       HapticFeedback.lightImpact();
       cancel();
@@ -340,7 +547,7 @@ class VoiceRecorder extends ChangeNotifier {
     _amplitude = null;
     _levels.clear();
     level = 0;
-    return _discarding = _discardVoiceNow().whenComplete(() => _discarding = null);
+    return _releasing(_discardVoiceNow);
   }
 
   Future<bool> _discardVoiceNow() async => (await _haltNative(delete: true)).direct;
@@ -414,6 +621,7 @@ class VoiceRecorder extends ChangeNotifier {
       _releasedWhileStarting = true;
       return;
     }
+    if (_finishing) return;
     if (_dictating) {
       await _finishDictation();
       return;
@@ -421,10 +629,12 @@ class VoiceRecorder extends ChangeNotifier {
     if (state == VoiceRecordState.recording) {
       // Голосовое стёрто, а диктовка не началась (отпущен в момент
       // переключения) — отправлять нечего.
-      if (_voiceRunning) {
-        await send();
-      } else {
+      if (!_voiceRunning) {
         _reset();
+      } else if (_transcribing) {
+        await _finishCapture();
+      } else {
+        await send();
       }
     }
   }
@@ -444,7 +654,14 @@ class VoiceRecorder extends ChangeNotifier {
   /// молчать нельзя, пользователь говорил бы впустую. Ничего не успело —
   /// отменяем.
   void _dictationFailed(DictationFailure failure) {
-    if (_disposed || !_dictating) return;
+    if (_disposed) return;
+    // Запись с текстом: сбой распознавания не трогает голосовое — оно пишется
+    // дальше без текста, пользователю объясняем.
+    if (_transcribing) {
+      onDictationFailed?.call(failure);
+      return;
+    }
+    if (!_dictating) return;
     onDictationFailed?.call(failure);
     if (dictation?.text.trim().isNotEmpty ?? false) {
       _notify();
@@ -456,20 +673,163 @@ class VoiceRecorder extends ChangeNotifier {
   }
 
   /// Погасить диктовку, вернув накопленный текст ('' — диктовки не было).
-  Future<String> _stopDictation() async {
+  Future<String> _stopDictation({bool awaitFinal = true}) async {
     final d = dictation;
-    if (d == null || !_dictating) return '';
+    if (d == null || (!_dictating && !_transcribing)) return '';
     _dictating = false;
     try {
-      return await d.finish();
+      return await d.finish(awaitFinal: awaitFinal);
     } catch (e, s) {
       getIt.get<Logger>().handle(e, s, 'VoiceRecorder.dictation.finish');
       return '';
     }
   }
 
+  /// Палец отпущен (тап по кругу на «замке») при записи с текстом: голосовое
+  /// остаётся превью — прослушать, удалить или отправить, текст забирает экран
+  /// чата через [transcript]. Слишком короткая — подсказка, как у обычной;
+  /// не остановилась — «не записалось».
+  Future<void> _finishCapture() async {
+    // Синхронно, до первых await: повторный тап по кругу или «Отмена» во
+    // время остановки не запускают вторую (второй stop поверх первой портит
+    // файл), а закрытый чат не отменяет захват, который и так останавливается.
+    _finishing = true;
+    _voiceRunning = false;
+    final duration = _clock.elapsed;
+    final waveform = _waveform();
+    final path = await _stopCapture();
+    // Порция не дошла до моста — в голосовом дыра: такое не показывают.
+    final holed = await _feedsSettled();
+    final text = await _stopDictation();
+    if (_disposed) {
+      // Чат закрыли, пока останавливали: превью показывать некому.
+      if (path != null) _deleteQuietly(path);
+      return;
+    }
+    if (path == null || holed) {
+      // Запись не остановилась или с дырой — голосовое не спасти.
+      if (path != null) _deleteQuietly(path);
+      _reset();
+      onRecordFailed?.call();
+      return;
+    }
+    if (duration < minDuration) {
+      _deleteQuietly(path);
+      _reset();
+      _showHint();
+      return;
+    }
+    _preview = VoicePreview(path: path, seconds: math.max(1, (duration.inMilliseconds / 1000).round()), waveform: waveform);
+    _finalTranscript = text;
+    _reset(state: VoiceRecordState.preview);
+    HapticFeedback.lightImpact();
+  }
+
+  /// Остановить захват с текстом; `null` — не вышло (натив завис, файл не
+  /// дописан), микрофон и рекордер уже освобождены.
+  Future<String?> _stopCapture() async {
+    try {
+      return await _streamCapture.stop().timeout(nativeTimeout);
+    } on TimeoutException {
+      _logNativeTimeout('stopStream');
+      await _streamCapture.abandon();
+      await _replaceRecorder(hung: true);
+      return null;
+    } catch (e, s) {
+      getIt.get<Logger>().handle(e, s, 'VoiceRecorder.stopStream');
+      await _streamCapture.abandon();
+      await _discardCapture();
+      return null;
+    }
+  }
+
+  /// Бросить захват с текстом: микрофон освободить, файл стереть. Не бросает.
+  Future<void> _discardCapture() async {
+    try {
+      // Плагин не поддался ни отмене, ни останову и мог удерживать микрофон —
+      // заводим новый рекордер, как в классической записи.
+      if (!await _streamCapture.cancel().timeout(nativeTimeout)) await _replaceRecorder();
+    } on TimeoutException {
+      _logNativeTimeout('cancelStream');
+      await _streamCapture.abandon();
+      await _replaceRecorder(hung: true);
+    } catch (e, s) {
+      getIt.get<Logger>().handle(e, s, 'VoiceRecorder.cancelStream');
+      await _streamCapture.abandon();
+    }
+  }
+
+  /// Поток звука оборвался сам — прерывание, уход устройства, сбой плагина
+  /// (не по нашему останову): запись мертва, таймер дальше врёт. Кончаем как
+  /// сбой останова — «не записалось».
+  void _captureLost() {
+    if (_disposed || !_transcribing || _finishing) return;
+    unawaited(_loseCapture());
+  }
+
+  Future<void> _loseCapture() async {
+    _finishing = true;
+    final stopping = _stopDictation(awaitFinal: false);
+    final previous = _discarding;
+    _voiceRunning = false;
+    _reset();
+    // Освобождение — как у отмены: новая запись ждёт всю последовательность.
+    final halting = _after(stopping, () async {
+      await previous;
+      await _discardCapture();
+    });
+    _trackReleasing(halting);
+    await halting;
+    if (!_disposed) onRecordFailed?.call();
+  }
+
+  /// Отправить записанное превью голосовым. Текст в поле ввода не трогает.
+  /// Превью снимается, только когда сообщение встало в очередь: не вышло —
+  /// остаётся, можно повторить или удалить.
+  Future<void> sendPreview() async {
+    final preview = _preview;
+    // Нажатие на микрофон уже идёт: превью вот-вот сменит новая запись —
+    // отправка сейчас закончилась бы уже поверх неё.
+    if (preview == null || _sending != null || _starting || canSend?.call() == false) return;
+    _sending = preview;
+    HapticFeedback.lightImpact();
+    try {
+      await onSend(preview.path, preview.seconds, preview.waveform);
+    } catch (e, s) {
+      getIt.get<Logger>().handle(e, s, 'VoiceRecorder.sendPreview');
+      // Чат уже закрыт — превью показывать некому, файл никто не прибрал бы.
+      if (_disposed) _deleteQuietly(preview.path);
+      onSendFailed?.call();
+      return;
+    } finally {
+      if (identical(_sending, preview)) _sending = null;
+    }
+    // Файл теперь принадлежит сообщению.
+    _clearPreview();
+  }
+
+  /// Убрать превью и стереть файл. Текст в поле ввода не трогает.
+  Future<void> discardPreview() async {
+    final preview = _preview;
+    if (preview == null || _sending != null) return;
+    _clearPreview();
+    _deleteQuietly(preview.path);
+  }
+
+  void _clearPreview() {
+    final preview = _preview;
+    if (preview == null) return;
+    if (VoicePlayer.instance.currentID == preview.id) unawaited(VoicePlayer.instance.stop());
+    _preview = null;
+    _finalTranscript = null;
+    _reset();
+  }
+
   Future<void> send() async {
-    if (!active || !_voiceRunning) return;
+    if (!active || !_voiceRunning || _finishing) return;
+    // Запись с текстом: круг на «замке» заканчивает запись превью, а не
+    // отправляет — отправить голосовое можно и текстом, и голосовым.
+    if (_transcribing) return _finishCapture();
     final duration = _clock.elapsed;
     final waveform = _waveform();
     final path = await _stop();
@@ -483,36 +843,125 @@ class VoiceRecorder extends ChangeNotifier {
       _showHint();
       return;
     }
+    final seconds = math.max(1, (duration.inMilliseconds / 1000).round());
+    // Отправить сейчас нельзя (slow mode, флуд-лимит): запись не пропадает —
+    // остаётся превью, отправить можно, когда откроется. Чат закрыли, пока
+    // останавливали, — превью показывать некому.
+    if (canSend?.call() == false) {
+      if (_disposed) {
+        _deleteQuietly(path);
+      } else {
+        _keepPreview(path, seconds, waveform);
+      }
+      return;
+    }
     HapticFeedback.lightImpact();
-    await onSend(path, math.max(1, (duration.inMilliseconds / 1000).round()), waveform);
+    try {
+      await onSend(path, seconds, waveform);
+    } catch (e, s) {
+      // Молчать нельзя: пользователь отпустил палец и считает, что ушло. Как и
+      // с превью записи с текстом — запись остаётся, можно повторить или удалить.
+      getIt.get<Logger>().handle(e, s, 'VoiceRecorder.send');
+      if (_disposed) {
+        _deleteQuietly(path);
+      } else {
+        _keepPreview(path, seconds, waveform);
+      }
+      onSendFailed?.call();
+    }
+  }
+
+  /// Законченная классическая запись остаётся превью
+  /// ([VoiceRecordState.preview]): отправить её сейчас нельзя или не вышло —
+  /// можно повторить или удалить.
+  void _keepPreview(String path, int seconds, List<int> waveform) {
+    _preview = VoicePreview(path: path, seconds: seconds, waveform: waveform);
+    _reset(state: VoiceRecordState.preview);
+    HapticFeedback.lightImpact();
   }
 
   Future<void> cancel() async {
+    if (_finishing) return;
+    // Старт ещё идёт (натив отвечает), а жест уже отменён: запись, которая
+    // всё-таки начнётся, сразу выбросить — иначе она осталась бы без пальца.
+    if (_starting) {
+      _cancelledWhileStarting = true;
+      return;
+    }
     if (!active) return;
-    await _stopDictation();
+    final transcribing = _transcribing;
+    // Синхронно, до первых await: отпускание, последовавшее за свайпом влево,
+    // не превратит отменённую запись в превью. Финал распознавателя не ждём.
+    final stopping = _stopDictation(awaitFinal: false);
+    final previous = _discarding;
     final voice = _voiceRunning;
     _voiceRunning = false;
     _reset();
-    if (!voice) return;
-    final halting = _haltNative(delete: true);
-    _discarding = halting.whenComplete(() => _discarding = null);
+    // Новая запись ждёт всю отмену — и гашение распознавателя, и освобождение
+    // микрофона: иначе она стартовала бы на захвате, который ещё отменяют.
+    final halting = _after(stopping, () async {
+      if (!voice) return;
+      // Стирание голосового перед диктовкой могло ещё идти: рекордер один,
+      // вторая команда не должна обгонять первую.
+      await previous;
+      if (transcribing) {
+        await _discardCapture();
+      } else {
+        await _haltNative(delete: true);
+      }
+    });
+    _trackReleasing(halting);
     await halting;
+  }
+
+  /// После [first] (не бросает) — [then].
+  Future<void> _after(Future<void> first, Future<void> Function() then) async {
+    await first;
+    await then();
+  }
+
+  /// Освобождение микрофона — [release] (не бросает): после идущего (рекордер
+  /// один, команды не должны обгонять друг друга). Пока оно не кончилось,
+  /// новая запись ждёт.
+  Future<T> _releasing<T>(Future<T> Function() release) {
+    final result = _afterReleases(release);
+    _trackReleasing(result.then((_) {}));
+    return result;
+  }
+
+  Future<T> _afterReleases<T>(Future<T> Function() then) async {
+    await _discarding;
+    return then();
+  }
+
+  /// Запомнить идущее освобождение ([releasing] не бросает). Поле снимает
+  /// только своё: кончившееся освобождение не отменяет ожидание того, что
+  /// встало за ним (отмена вслед за стиранием голосового перед диктовкой).
+  void _trackReleasing(Future<void> releasing) {
+    late final Future<void> tracked;
+    tracked = releasing.whenComplete(() {
+      if (identical(_discarding, tracked)) _discarding = null;
+    });
+    _discarding = tracked;
   }
 
   Future<String?> _stop() async {
     _voiceRunning = false;
     _reset();
-    final halting = _haltNative(delete: false);
-    _discarding = halting.whenComplete(() => _discarding = null);
+    final halting = _releasing(() => _haltNative(delete: false));
     return (await halting).path;
   }
 
-  void _reset() {
+  /// Состояние после сброса — `idle`, а для записи с текстом — [VoiceRecordState.preview]:
+  /// превью живёт до отправки, удаления или новой записи.
+  void _reset({VoiceRecordState state = VoiceRecordState.idle}) {
     _tick?.cancel();
     _amplitude?.cancel();
     _amplitude = null;
     _clock.stop();
-    state = VoiceRecordState.idle;
+    _finishing = false;
+    _transcribing = state == VoiceRecordState.preview && _transcribing;
+    this.state = state;
     drag = Offset.zero;
     level = 0;
     _dictating = false;
@@ -546,6 +995,8 @@ class VoiceRecorder extends ChangeNotifier {
   }
 
   static Future<String> _newPath() async {
+    final override = debugNewPath;
+    if (override != null) return override();
     final dir = Directory(p.join((await getTemporaryDirectory()).path, 'chat_media'));
     if (!await dir.exists()) await dir.create(recursive: true);
     return p.join(dir.path, 'voice_${DateTime.now().microsecondsSinceEpoch}.m4a');
@@ -561,6 +1012,8 @@ class VoiceRecorder extends ChangeNotifier {
     dictation?.removeListener(notifyListeners);
     dictation?.onFailure = null;
     final voice = _voiceRunning;
+    final transcribing = _transcribing;
+    final preview = _preview;
     // Синхронно, пока нотификации живы: сброс не откладывается за dispose().
     _dictating = false;
     _reset();
@@ -569,11 +1022,24 @@ class VoiceRecorder extends ChangeNotifier {
     // после закрытия чата) и нативную запись; ошибки не проглатываем.
     unawaited(dictation?.finish() ?? Future<void>.value());
     if (voice) {
+      // Идущую запись отменить (файл сотрётся вместе с ней): с текстом — захват,
+      // классическую — нативный рекордер.
       unawaited(
-        _recorder.cancel().catchError((Object e, StackTrace s) {
-          getIt.get<Logger>().handle(e, s, 'VoiceRecorder.dispose.cancel');
-        }),
+        transcribing
+            ? _streamCapture.cancel().then(
+                (_) {},
+                onError: (Object e, StackTrace s) => getIt.get<Logger>().handle(e, s, 'VoiceRecorder.dispose.cancelStream'),
+              )
+            : _recorder.cancel().catchError((Object e, StackTrace s) {
+                getIt.get<Logger>().handle(e, s, 'VoiceRecorder.dispose.cancel');
+              }),
       );
+    } else if (preview != null) {
+      // Превью (с текстом или оставшееся под slow mode) — стереть. Играет —
+      // остановить: плеер общий, живёт дольше чата. В полёте (отправляется):
+      // файл теперь сообщение — не трогаем.
+      if (VoicePlayer.instance.currentID == preview.id) unawaited(VoicePlayer.instance.stop());
+      if (!identical(preview, _sending)) _deleteQuietly(preview.path);
     }
     // Ошибки плагина здесь никому не показать — чат закрыт; логируем, а не
     // роняем зону.
@@ -584,6 +1050,15 @@ class VoiceRecorder extends ChangeNotifier {
     );
     super.dispose();
   }
+}
+
+/// Порции звука одной записи в полёте к мосту: тот же вызов пишет порцию и в
+/// файл голосового — пока последняя не долетит (или не сорвётся), превью не
+/// строят. Своя на каждую запись: сбой порции прошлой записи — не её дело.
+class _Feeds {
+  int inFlight = 0;
+  bool failed = false;
+  Completer<void>? idle;
 }
 
 /// Цвета записи — свои у Cupertino и Material.
@@ -629,6 +1104,10 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
 
   static const _circle = 78.0;
 
+  /// Палец, начавший нажатие: только он ведёт запись — второй палец на кнопке
+  /// не двигает жест, не отправляет и не отменяет запись первого.
+  int? _finger;
+
   @override
   void initState() {
     super.initState();
@@ -655,10 +1134,26 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
           child: Listener(
             key: _buttonKey,
             behavior: HitTestBehavior.opaque,
-            onPointerDown: (_) => recorder.press(),
-            onPointerMove: (event) => recorder.move(event.delta),
-            onPointerUp: (_) => recorder.release(),
-            onPointerCancel: (_) => recorder.cancel(),
+            onPointerDown: (event) {
+              // Запись ведёт только палец, что её начал.
+              if (_finger != null) return;
+              _finger = event.pointer;
+              recorder.press();
+            },
+            onPointerMove: (event) {
+              if (event.pointer != _finger) return;
+              recorder.move(event.delta);
+            },
+            onPointerUp: (event) {
+              if (event.pointer != _finger) return;
+              _finger = null;
+              recorder.release();
+            },
+            onPointerCancel: (event) {
+              if (event.pointer != _finger) return;
+              _finger = null;
+              recorder.cancel();
+            },
             // Заполняет слот кнопки в поле ввода (размер задаёт он) — вся
             // площадь слота нажимается.
             child: Center(child: FaIcon(FontAwesomeIcons.microphone, size: 22, color: style.secondary)),
@@ -698,7 +1193,9 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
     }
     final locked = recorder.state == VoiceRecordState.locked;
     final dictation = recorder.dictation;
-    final canDictate = !locked && !recorder.dictating && (dictation?.ready ?? false);
+    // Жест «Текст» — только где распознаватель слушает сам (см. VoiceRecorder._canDictate).
+    final canDictate =
+        !locked && !recorder.dictating && !recorder.transcribing && (dictation?.ready ?? false) && !(dictation?.fed ?? false);
     final dictating = recorder.dictating;
     final pulse = _circle * (1 + 0.45 * recorder.level);
     // В диктовке круг не выше места, где над ним ещё целиком помещается
@@ -1086,5 +1583,207 @@ class ComposeActionSlot extends StatelessWidget {
         child: child,
       ),
     );
+  }
+}
+
+/// Поле ввода при записи с текстом (план 29). Пока идёт запись, живой текст
+/// показывается в копии поля ([live], только чтение): частичные обрывки не
+/// дёргают «печатает…» и черновик. В само поле текст попадает один раз — когда
+/// запись закончилась превью; отмена возвращает поле к тому, что было до
+/// нажатия. Каждый вызов [sync] — по уведомлению рекордера.
+class RecordingText {
+  RecordingText(this.input);
+
+  final TextEditingController input;
+
+  /// Копия поля на время записи.
+  final live = TextEditingController();
+
+  /// Поле на момент нажатия: запись отменилась — вернём его как было, вместе
+  /// с курсором.
+  TextEditingValue? _base;
+  bool _applied = false;
+
+  void sync(VoiceRecorder recorder) {
+    // Пока пишется (превью — уже не запись: его текст идёт в само поле).
+    if (recorder.active && recorder.transcribing) {
+      _base ??= input.value;
+      final text = compose(_base!.text, recorder.transcript);
+      if (live.text != text) live.text = text;
+      return;
+    }
+    if (_base == null) return;
+    if (recorder.state == VoiceRecordState.preview) {
+      if (!_applied) {
+        _applied = true;
+        // Текст поля могли поменять извне за запись — надиктованное в конец
+        // тому, что есть.
+        _write(compose(input.text, recorder.transcript));
+      }
+    } else if (!_applied && input.text == _base!.text) {
+      // Отмена или слишком короткая запись: поле как было.
+      input.value = _base!;
+    }
+    if (recorder.state == VoiceRecordState.idle) {
+      _base = null;
+      _applied = false;
+    }
+  }
+
+  void _write(String text) => input.value = TextEditingValue(
+    text: text,
+    selection: TextSelection.collapsed(offset: text.length),
+  );
+
+  /// Текст поля с надиктованным: в конец, через пробел.
+  static String compose(String base, String transcript) {
+    if (transcript.isEmpty) return base;
+    if (base.isEmpty || _whitespace.hasMatch(base[base.length - 1])) return '$base$transcript';
+    return '$base $transcript';
+  }
+
+  static final _whitespace = RegExp(r'\s');
+
+  void dispose() => live.dispose();
+}
+
+/// Записанное и не отправленное голосовое (план 29): удалить, прослушать
+/// (волна и время), отправить. Текст в поле ввода независим — отправка
+/// голосового его не трогает.
+class VoicePreviewRow extends StatelessWidget {
+  final VoiceRecorder recorder;
+  final VoiceRecorderStyle style;
+
+  /// Cupertino-вариант экрана: кнопки без всплывающих подсказок, подпись —
+  /// только для скринридера.
+  final bool cupertino;
+
+  const VoicePreviewRow({super.key, required this.recorder, required this.style, required this.cupertino});
+
+  static const _barHeight = 22.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.t.screenChat;
+    final preview = recorder.preview;
+    if (preview == null) return const SizedBox.shrink();
+    final message = preview.message;
+    // Без записанной волны (короче опроса громкости) — ровная.
+    final bars = message.waveform.isEmpty ? List<int>.filled(models.Message.voiceWaveformBars, 8) : message.waveform;
+    final player = VoicePlayer.instance;
+    // Как кнопке отправки текста (slow mode, флуд-лимит): кнопка есть, а
+    // сообщение молча не встало бы в очередь.
+    final canSend = recorder.canSend?.call() ?? true;
+    return ListenableBuilder(
+      listenable: player,
+      builder: (context, _) {
+        final current = player.currentID == message.id;
+        final playing = player.isPlaying(message.id);
+        // Играет — сколько прошло, иначе — длина.
+        final seconds = current ? player.position.inSeconds : preview.seconds;
+        final progress = player.progressOf(message.id);
+        return Row(
+          children: [
+            _PreviewAction(
+              cupertino: cupertino,
+              icon: FontAwesomeIcons.trashCan,
+              label: t.voicePreviewDelete,
+              color: style.danger,
+              onTap: () {
+                HapticFeedback.lightImpact();
+                recorder.discardPreview();
+              },
+            ),
+            const SizedBox(width: 8),
+            _PreviewAction(
+              cupertino: cupertino,
+              icon: playing ? FontAwesomeIcons.pause : FontAwesomeIcons.play,
+              label: playing ? t.voicePreviewPause : t.voicePreviewPlay,
+              color: style.onPrimary,
+              background: style.primary,
+              onTap: () => player.toggle(message),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: SizedBox(
+                height: _barHeight,
+                child: Row(
+                  children: [
+                    for (final (i, level) in bars.indexed)
+                      Expanded(
+                        child: Center(
+                          child: Container(
+                            width: 2.5,
+                            height: _barHeight * (0.12 + 0.88 * (level.clamp(0, 31) / 31)),
+                            decoration: BoxDecoration(
+                              color: (i + 0.5) / bars.length <= progress ? style.primary : style.primary.withValues(alpha: 0.4),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
+              style: TextStyle(fontSize: 14, color: style.secondary, fontFeatures: const [FontFeature.tabularFigures()]),
+            ),
+            const SizedBox(width: 8),
+            _PreviewAction(
+              cupertino: cupertino,
+              icon: FontAwesomeIcons.arrowUp,
+              label: t.voicePreviewSend,
+              color: canSend ? style.onPrimary : style.secondary,
+              background: canSend ? style.primary : style.surface,
+              onTap: canSend ? recorder.sendPreview : null,
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Кружок-действие строки превью: iOS — кнопка с подписью для скринридера,
+/// Android — `IconButton` со всплывающей подсказкой.
+class _PreviewAction extends StatelessWidget {
+  const _PreviewAction({
+    required this.cupertino,
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+    this.background,
+  });
+
+  final bool cupertino;
+  final FaIconData icon;
+  final String label;
+  final Color color;
+  final Color? background;
+
+  /// `null` — действие недоступно (отправка в slow mode).
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final mark = Container(
+      width: 36,
+      height: 36,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: background, shape: BoxShape.circle),
+      child: FaIcon(icon, size: 16, color: color),
+    );
+    if (cupertino) {
+      return Semantics(
+        button: true,
+        label: label,
+        child: c.CupertinoButton(padding: EdgeInsets.zero, minimumSize: Size.zero, onPressed: onTap, child: mark),
+      );
+    }
+    return m.IconButton(tooltip: label, onPressed: onTap, icon: mark);
   }
 }

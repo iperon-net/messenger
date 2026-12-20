@@ -127,7 +127,7 @@ void main() {
     final recorder = VoiceRecorder(
       onSend: (_, _, _) async {},
       onDenied: (_) async {},
-      dictation: VoiceDictation(api: api),
+      dictation: VoiceDictation(api: api, fed: false),
       dictationLanguage: 'ru',
     );
     await recorder.dictation!.prepare(languageCode: 'ru');
@@ -147,7 +147,7 @@ void main() {
     final recorder = VoiceRecorder(
       onSend: (_, _, _) async {},
       onDenied: (_) async {},
-      dictation: VoiceDictation(api: api),
+      dictation: VoiceDictation(api: api, fed: false),
       dictationLanguage: 'ru',
     );
     await recorder.dictation!.prepare(languageCode: 'ru');
@@ -173,7 +173,7 @@ void main() {
     final recorder = VoiceRecorder(
       onSend: (_, _, _) async {},
       onDenied: (_) async {},
-      dictation: VoiceDictation(api: api),
+      dictation: VoiceDictation(api: api, fed: false),
       dictationLanguage: 'ru',
     );
     await recorder.dictation!.prepare(languageCode: 'ru');
@@ -200,7 +200,7 @@ void main() {
     final recorder = VoiceRecorder(
       onSend: (_, _, _) async {},
       onDenied: (_) async {},
-      dictation: VoiceDictation(api: api),
+      dictation: VoiceDictation(api: api, fed: false),
       dictationLanguage: 'ru',
     );
     await recorder.dictation!.prepare(languageCode: 'ru');
@@ -227,7 +227,7 @@ void main() {
     final recorder = VoiceRecorder(
       onSend: (_, _, _) async {},
       onDenied: (_) async {},
-      dictation: VoiceDictation(api: api),
+      dictation: VoiceDictation(api: api, fed: false),
       dictationLanguage: 'ru',
     );
     await recorder.dictation!.prepare(languageCode: 'ru');
@@ -252,7 +252,7 @@ void main() {
     final recorder = VoiceRecorder(
       onSend: (_, _, _) async {},
       onDenied: (_) async {},
-      dictation: VoiceDictation(api: api),
+      dictation: VoiceDictation(api: api, fed: false),
       dictationLanguage: 'ru',
     );
     await recorder.dictation!.prepare(languageCode: 'ru');
@@ -275,7 +275,7 @@ void main() {
     final recorder = VoiceRecorder(
       onSend: (_, _, _) async {},
       onDenied: (_) async {},
-      dictation: VoiceDictation(api: api),
+      dictation: VoiceDictation(api: api, fed: false),
       dictationLanguage: 'ru',
     );
     await recorder.dictation!.prepare(languageCode: 'ru');
@@ -302,7 +302,7 @@ void main() {
       final recorder = VoiceRecorder(
         onSend: (_, _, _) async {},
         onDenied: (_) async {},
-        dictation: VoiceDictation(api: api),
+        dictation: VoiceDictation(api: api, fed: false),
         dictationLanguage: 'ru',
       );
       await recorder.dictation!.prepare(languageCode: 'ru');
@@ -321,6 +321,33 @@ void main() {
       await tester.pump(Duration.zero);
       VoiceDictation.debugResetOwner();
     }
+  });
+
+  testWidgets('запись ведёт только начавший её палец: второй не двигает жест, не отправляет и не отменяет', (tester) async {
+    var cancelled = 0;
+    final recorder = VoiceRecorder(onSend: (_, _, _) async {}, onDenied: (_) async {}, onRecordFailed: () => cancelled++);
+    addTearDown(recorder.dispose);
+    await _pumpButton(tester, recorder);
+    final at = tester.getCenter(find.byType(VoiceRecordButton));
+
+    final first = await tester.startGesture(at);
+    // Запись идёт (натив в тесте не пишет — состояние как после press()).
+    recorder.state = VoiceRecordState.recording;
+
+    final second = await tester.startGesture(at); // второй палец на кнопку…
+    await second.moveBy(const Offset(-150, 0)); // …повёл влево — к отмене…
+    await tester.pump();
+    expect(recorder.state, VoiceRecordState.recording);
+    expect(recorder.drag, Offset.zero);
+    await second.up(); // …и отпустил
+    await tester.pump();
+    expect(recorder.state, VoiceRecordState.recording); // запись первого на месте
+
+    await first.moveBy(const Offset(0, -90)); // жест первого пальца работает
+    await tester.pump();
+    expect(recorder.state, VoiceRecordState.locked);
+    await first.up();
+    expect(cancelled, 0);
   });
 
   testWidgets('диктовки нет: ни цели «Текст», ни пилюли, замок на месте', (tester) async {

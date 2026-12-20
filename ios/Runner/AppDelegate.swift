@@ -57,6 +57,12 @@ import flutter_callkit_incoming
       MediaFiles.shared.attach(messenger: messenger)
     }
 
+    // Голосовое сразу с текстом: файл голосового и распознаватель Apple из
+    // одного потока записи. См. VoiceSpeech и lib/chats/voice_capture_bridge.dart.
+    if let messenger = engineBridge.pluginRegistry.registrar(forPlugin: "IperonVoiceSpeech")?.messenger() {
+      VoiceSpeech.shared.attach(messenger: messenger)
+    }
+
     // Класс производительности: память, ядра, режим энергосбережения. См.
     // DevicePerformanceBridge и lib/device_performance.dart.
     if let messenger = engineBridge.pluginRegistry.registrar(forPlugin: "IperonDevicePerformance")?.messenger() {

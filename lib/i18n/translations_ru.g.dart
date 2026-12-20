@@ -862,6 +862,11 @@ class _Translations$screenChat$ru extends Translations$screenChat$en {
 	@override String get voiceDictateUnsupported => 'Диктовка недоступна: на устройстве нет офлайн-распознавания для языка приложения.';
 	@override String get voiceDictateFailed => 'Не удалось распознать речь';
 	@override String get voiceRecordFailed => 'Не удалось записать голосовое сообщение';
+	@override String get voiceSendFailed => 'Голосовое сообщение не отправлено';
+	@override String get voicePreviewDelete => 'Удалить запись';
+	@override String get voicePreviewPlay => 'Прослушать';
+	@override String get voicePreviewPause => 'Пауза';
+	@override String get voicePreviewSend => 'Отправить голосовое';
 	@override String get voiceSpeed => 'Скорость воспроизведения';
 	@override String get micDeniedTitle => 'Нет доступа к микрофону';
 	@override String get micDeniedMessage => 'Разрешите доступ к микрофону в настройках, чтобы записывать голосовые сообщения.';
@@ -3197,6 +3202,11 @@ extension on TranslationsRu {
 			'screenChat.voiceDictateUnsupported' => 'Диктовка недоступна: на устройстве нет офлайн-распознавания для языка приложения.',
 			'screenChat.voiceDictateFailed' => 'Не удалось распознать речь',
 			'screenChat.voiceRecordFailed' => 'Не удалось записать голосовое сообщение',
+			'screenChat.voiceSendFailed' => 'Голосовое сообщение не отправлено',
+			'screenChat.voicePreviewDelete' => 'Удалить запись',
+			'screenChat.voicePreviewPlay' => 'Прослушать',
+			'screenChat.voicePreviewPause' => 'Пауза',
+			'screenChat.voicePreviewSend' => 'Отправить голосовое',
 			'screenChat.voiceSpeed' => 'Скорость воспроизведения',
 			'screenChat.micDeniedTitle' => 'Нет доступа к микрофону',
 			'screenChat.micDeniedMessage' => 'Разрешите доступ к микрофону в настройках, чтобы записывать голосовые сообщения.',
@@ -3625,13 +3635,13 @@ extension on TranslationsRu {
 			'screenTickets.card.deviceComputer' => 'Компьютер',
 			'screenTickets.card.deviceModel' => 'Модель',
 			'screenTickets.card.deviceSystem' => 'Система',
+			_ => null,
+		} ?? switch (path) {
 			'screenTickets.card.deviceApp' => 'Приложение',
 			'screenTickets.card.deviceLocale' => 'Язык',
 			'screenTickets.card.deviceEmulator' => 'Эмулятор (не физическое устройство)',
 			'screenTickets.card.fixedIn' => ({required Object version}) => 'Исправлено в версии ${version}',
 			'screenTickets.card.support' => 'Поддержка Iperon',
-			_ => null,
-		} ?? switch (path) {
 			'screenTickets.card.you' => 'Вы',
 			'screenTickets.card.statusChanged' => ({required Object status}) => 'Статус изменён на «${status}»',
 			'screenTickets.card.inputPlaceholder' => 'Сообщение поддержке',
@@ -4139,13 +4149,13 @@ extension on TranslationsRu {
 			'chatAction.membersLimit' => 'В группе уже максимальное число участников.',
 			'chatAction.chatWriteForbidden' => 'В этой группе вы можете только читать.',
 			'chatAction.chatBlocked' => 'Чат заблокирован модерацией за нарушение правил.',
+			_ => null,
+		} ?? switch (path) {
 			'chatAction.passwordInvalid' => 'Неверный облачный пароль.',
 			'chatAction.permissionDenied' => 'Недостаточно прав для этого действия.',
 			'chatAction.banned' => 'Вы заблокированы в этой группе.',
 			'chatAction.groupsLimit' => 'Вы уже состоите в максимальном числе групп.',
 			'chatAction.linkInvalid' => 'Ссылка недействительна или устарела.',
-			_ => null,
-		} ?? switch (path) {
 			'chatAction.linksLimit' => 'Достигнут предел ссылок-приглашений.',
 			'chatAction.usernameTaken' => 'Эта ссылка уже занята.',
 			'chatAction.usernameInvalid' => 'Ссылка — от 5 до 24 символов: латиница, цифры и «_».',

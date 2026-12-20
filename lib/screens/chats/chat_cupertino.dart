@@ -113,12 +113,29 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
     onDictation: _dictated,
     onDictationFailed: _dictationFailed,
     onRecordFailed: _recordFailed,
+    onSendFailed: _sendFailed,
     dictationLanguage: LocaleSettings.currentLocale.languageCode,
+    // Превью голосового отправляется по тем же правилам, что текст: slow mode,
+    // флуд-лимит, закрытые комментарии, ограничение новичка — кубит молча не
+    // ставит сообщение в очередь, запись потерялась бы.
+    canSend: () =>
+        _cubit.state.slowModeLeft <= 0 && _cubit.state.floodLeft <= 0 && !_cubit.state.commentsBlocked && !_cubit.state.newcomerRestricted,
   );
   final _focus = FocusNode();
+
+  /// Текст поля при записи с текстом (план 29).
+  late final _recordingText = RecordingText(_input);
+  final _recordingFocus = FocusNode(canRequestFocus: false, skipTraversal: true);
   late final _emoji = EmojiPanelController(focus: _focus);
   final _scroll = ScrollController();
   final _searchInput = TextEditingController();
+
+  /// Рекордер изменился: «записывает аудио…» собеседнику; текст записи с
+  /// текстом — живой в копии поля, финальный — в поле, при отмене — как было.
+  void _recorderChanged() {
+    _cubit.setRecording(_recorder.active);
+    _recordingText.sync(_recorder);
+  }
 
   /// Надиктованный текст: вставить у курсора и вернуть клавиатуру — поле
   /// ввода только что вернулось на место панели записи.
@@ -135,6 +152,12 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
   void _recordFailed() {
     if (!mounted) return;
     showChatToast(context, context.t.screenChat.voiceRecordFailed);
+  }
+
+  /// Записанное голосовое не встало в очередь отправки.
+  void _sendFailed() {
+    if (!mounted) return;
+    showChatToast(context, context.t.screenChat.voiceSendFailed);
   }
 
   /// Диктовка сорвалась — объясняем почему (вместо молчаливого «ничего не
@@ -195,7 +218,7 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
     // «Печатает…» / «записывает аудио…» собеседнику.
     _typedText = _input.text;
     _input.addListener(_onInputChanged);
-    _recorder.addListener(() => _cubit.setRecording(_recorder.active));
+    _recorder.addListener(_recorderChanged);
     // Просмотры постов канала — какие посты на экране.
     _viewsSampler = ChannelViewsSampler(
       cubit: _cubit,
@@ -251,6 +274,8 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
     if (_input.markdown != _shownDraft) _cubit.saveDraft(_input.markdown);
     _formatMenu.dispose();
     _recorder.dispose();
+    _recordingText.dispose();
+    _recordingFocus.dispose();
     _dictation?.dispose();
     VoicePlayer.instance.stop();
     _mentions.dispose();
@@ -837,6 +862,8 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
                                         formatMenu: _formatMenu,
                                         recorder: _recorder,
                                         focus: _focus,
+                                        recordingText: _recordingText,
+                                        recordingFocus: _recordingFocus,
                                         emoji: _emoji,
                                         state: state,
                                         onSend: _send,
@@ -1112,6 +1139,12 @@ class _ComposeBar extends StatelessWidget {
   final VoiceRecorder recorder;
   final FocusNode focus;
 
+  /// Текст поля при записи с текстом (план 29): живой — в копии поля.
+  final RecordingText recordingText;
+
+  /// Копия поля не берёт фокус: клавиатура не открывается поверх записи.
+  final FocusNode recordingFocus;
+
   /// Панель эмодзи вместо клавиатуры.
   final EmojiPanelController emoji;
   final ChatState state;
@@ -1130,6 +1163,8 @@ class _ComposeBar extends StatelessWidget {
     required this.formatMenu,
     required this.recorder,
     required this.focus,
+    required this.recordingText,
+    required this.recordingFocus,
     required this.emoji,
     required this.state,
     required this.onSend,
@@ -1137,6 +1172,59 @@ class _ComposeBar extends StatelessWidget {
     required this.onSendLater,
     required this.onScheduled,
   });
+
+  /// Поле ввода; [recording] — его копия на время записи с текстом (план 29):
+  /// живой распознанный текст, только чтение, фокус и клавиатуру не забирает.
+  Widget _field(BuildContext context, {bool recording = false}) {
+    final t = context.t;
+    final secondary = CupertinoColors.secondaryLabel.resolveFrom(context);
+    return CupertinoTextField(
+      controller: recording ? recordingText.live : input,
+      focusNode: recording ? recordingFocus : focus,
+      readOnly: recording,
+      showCursor: !recording,
+      enableInteractiveSelection: !recording,
+      contextMenuBuilder: recording ? null : formatMenu.builder,
+      placeholder: recording ? t.screenChat.voiceDictateSpeak : t.screenChat.message,
+      minLines: 1,
+      maxLines: DuoCompose.maxLines(context),
+      keyboardType: TextInputType.multiline,
+      textCapitalization: TextCapitalization.sentences,
+      padding: DuoCompose.fieldPaddingCupertino(context),
+      // Эмодзи ↔ клавиатура (как в Telegram); в копии поля — тот же значок,
+      // но без действия.
+      prefix: recording
+          ? Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 0, 4),
+              child: Icon(
+                emoji.open ? CupertinoIcons.keyboard : CupertinoIcons.smiley,
+                size: 24,
+                color: secondary,
+                semanticLabel: emoji.open ? t.screenChat.keyboard : t.screenChat.emoji,
+              ),
+            )
+          : ListenableBuilder(
+              listenable: emoji,
+              builder: (context, _) => CupertinoButton(
+                padding: const EdgeInsets.fromLTRB(8, 4, 0, 4),
+                minimumSize: Size.zero,
+                onPressed: emoji.toggle,
+                child: Icon(
+                  emoji.open ? CupertinoIcons.keyboard : CupertinoIcons.smiley,
+                  size: 24,
+                  color: secondary,
+                  semanticLabel: emoji.open ? t.screenChat.keyboard : t.screenChat.emoji,
+                ),
+              ),
+            ),
+      prefixMode: OverlayVisibilityMode.always,
+      style: TextStyle(fontSize: 16, color: CupertinoColors.label.resolveFrom(context)),
+      decoration: BoxDecoration(
+        color: CupertinoColors.tertiarySystemFill.resolveFrom(context),
+        borderRadius: BorderRadius.circular(DuoCompose.radiusCupertino(context)),
+      ),
+    );
+  }
 
   /// Пересылка: тап по плашке — превью и настройки ([_showForwardOptions]).
   Widget _forwardMenu(BuildContext context, Widget child) {
@@ -1330,40 +1418,24 @@ class _ComposeBar extends StatelessWidget {
                         child: FaIcon(FontAwesomeIcons.paperclip, size: 22, color: secondary),
                       ),
                     Expanded(
-                      child: recorder.active
-                          ? VoiceRecordingPanel(recorder: recorder, style: voiceStyle)
-                          : CupertinoTextField(
-                              controller: input,
-                              focusNode: focus,
-                              contextMenuBuilder: formatMenu.builder,
-                              placeholder: t.screenChat.message,
-                              minLines: 1,
-                              maxLines: DuoCompose.maxLines(context),
-                              keyboardType: TextInputType.multiline,
-                              textCapitalization: TextCapitalization.sentences,
-                              padding: DuoCompose.fieldPaddingCupertino(context),
-                              // Эмодзи ↔ клавиатура (как в Telegram).
-                              prefix: ListenableBuilder(
-                                listenable: emoji,
-                                builder: (context, _) => CupertinoButton(
-                                  padding: const EdgeInsets.fromLTRB(8, 4, 0, 4),
-                                  minimumSize: Size.zero,
-                                  onPressed: emoji.toggle,
-                                  child: Icon(
-                                    emoji.open ? CupertinoIcons.keyboard : CupertinoIcons.smiley,
-                                    size: 24,
-                                    color: secondary,
-                                    semanticLabel: emoji.open ? t.screenChat.keyboard : t.screenChat.emoji,
-                                  ),
-                                ),
-                              ),
-                              prefixMode: OverlayVisibilityMode.always,
-                              style: TextStyle(fontSize: 16, color: CupertinoColors.label.resolveFrom(context)),
-                              decoration: BoxDecoration(
-                                color: CupertinoColors.tertiarySystemFill.resolveFrom(context),
-                                borderRadius: BorderRadius.circular(DuoCompose.radiusCupertino(context)),
-                              ),
-                            ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Записанное и не отправленное голосовое — над полем
+                          // (запись с текстом, план 29).
+                          if (!recorder.active && recorder.preview != null) ...[
+                            VoicePreviewRow(recorder: recorder, style: voiceStyle, cupertino: true),
+                            const SizedBox(height: 6),
+                          ],
+                          if (recorder.active) ...[
+                            VoiceRecordingPanel(recorder: recorder, style: voiceStyle),
+                            // Запись с текстом: под панелью — поле с живым текстом.
+                            if (recorder.transcribing) ...[const SizedBox(height: 6), _field(context, recording: true)],
+                          ] else
+                            _field(context),
+                        ],
+                      ),
                     ),
                     if (!recorder.active && !editing && state.scheduled.isNotEmpty)
                       CupertinoButton(

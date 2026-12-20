@@ -114,10 +114,27 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
     onDictation: _dictated,
     onDictationFailed: _dictationFailed,
     onRecordFailed: _recordFailed,
+    onSendFailed: _sendFailed,
     dictationLanguage: LocaleSettings.currentLocale.languageCode,
+    // Превью голосового отправляется по тем же правилам, что текст: slow mode,
+    // флуд-лимит, закрытые комментарии, ограничение новичка — кубит молча не
+    // ставит сообщение в очередь, запись потерялась бы.
+    canSend: () =>
+        _cubit.state.slowModeLeft <= 0 && _cubit.state.floodLeft <= 0 && !_cubit.state.commentsBlocked && !_cubit.state.newcomerRestricted,
   );
   final _focus = FocusNode();
+
+  /// Текст поля при записи с текстом (план 29).
+  late final _recordingText = RecordingText(_input);
+  final _recordingFocus = FocusNode(canRequestFocus: false, skipTraversal: true);
   late final _emoji = EmojiPanelController(focus: _focus);
+
+  /// Рекордер изменился: «записывает аудио…» собеседнику; текст записи с
+  /// текстом — живой в копии поля, финальный — в поле, при отмене — как было.
+  void _recorderChanged() {
+    _cubit.setRecording(_recorder.active);
+    _recordingText.sync(_recorder);
+  }
 
   /// Надиктованный текст: вставить у курсора и вернуть клавиатуру — поле
   /// ввода только что вернулось на место панели записи.
@@ -134,6 +151,12 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
   void _recordFailed() {
     if (!mounted) return;
     showChatToast(context, context.t.screenChat.voiceRecordFailed);
+  }
+
+  /// Записанное голосовое не встало в очередь отправки.
+  void _sendFailed() {
+    if (!mounted) return;
+    showChatToast(context, context.t.screenChat.voiceSendFailed);
   }
 
   /// Диктовка сорвалась — объясняем почему (вместо молчаливого «ничего не
@@ -200,7 +223,7 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
     // «Печатает…» / «записывает аудио…» собеседнику.
     _typedText = _input.text;
     _input.addListener(_onInputChanged);
-    _recorder.addListener(() => _cubit.setRecording(_recorder.active));
+    _recorder.addListener(_recorderChanged);
     // Просмотры постов канала — какие посты на экране.
     _viewsSampler = ChannelViewsSampler(
       cubit: _cubit,
@@ -256,6 +279,8 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
     if (_input.markdown != _shownDraft) _cubit.saveDraft(_input.markdown);
     _formatMenu.dispose();
     _recorder.dispose();
+    _recordingText.dispose();
+    _recordingFocus.dispose();
     _dictation?.dispose();
     VoicePlayer.instance.stop();
     _mentions.dispose();
@@ -945,6 +970,8 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
                                         formatMenu: _formatMenu,
                                         recorder: _recorder,
                                         focus: _focus,
+                                        recordingText: _recordingText,
+                                        recordingFocus: _recordingFocus,
                                         emoji: _emoji,
                                         emojiPopup: _emojiPopup,
                                         state: state,
@@ -1390,6 +1417,12 @@ class _ComposeBar extends StatelessWidget {
   final VoiceRecorder recorder;
   final FocusNode focus;
 
+  /// Текст поля при записи с текстом (план 29): живой — в копии поля.
+  final RecordingText recordingText;
+
+  /// Копия поля не берёт фокус: клавиатура не открывается поверх записи.
+  final FocusNode recordingFocus;
+
   /// Панель эмодзи вместо клавиатуры.
   final EmojiPanelController emoji;
 
@@ -1410,6 +1443,8 @@ class _ComposeBar extends StatelessWidget {
     required this.formatMenu,
     required this.recorder,
     required this.focus,
+    required this.recordingText,
+    required this.recordingFocus,
     required this.emoji,
     required this.emojiPopup,
     required this.state,
@@ -1423,6 +1458,72 @@ class _ComposeBar extends StatelessWidget {
   Widget _forwardMenu(BuildContext context, Widget child) {
     if (state.forwarding.isEmpty || state.editing != null) return child;
     return InkWell(onTap: () => _showForwardOptions(context), child: child);
+  }
+
+  /// Поле ввода; [recording] — его копия на время записи с текстом (план 29):
+  /// живой распознанный текст, только чтение, фокус и клавиатуру не забирает.
+  Widget _field(BuildContext context, {bool recording = false}) {
+    final t = context.t;
+    final scheme = Theme.of(context).colorScheme;
+    return TextField(
+      controller: recording ? recordingText.live : input,
+      focusNode: recording ? recordingFocus : focus,
+      readOnly: recording,
+      showCursor: !recording,
+      enableInteractiveSelection: !recording,
+      contextMenuBuilder: recording ? null : formatMenu.builder,
+      // Картинка / видео с клавиатуры (буфер Gboard, GIF).
+      contentInsertionConfiguration: recording
+          ? null
+          : ContentInsertionConfiguration(
+              allowedMimeTypes: chatInsertMimeTypes,
+              onContentInserted: (content) => insertKeyboardMedia(context, content, input: input),
+            ),
+      minLines: 1,
+      // Компактный ввод: на внешнем экране складного iPhone рост ограничен
+      // (DuoCompose); высоту поля держит IconButton префикса, паддинги не меняем.
+      maxLines: DuoCompose.maxLines(context),
+      keyboardType: TextInputType.multiline,
+      textCapitalization: TextCapitalization.sentences,
+      decoration: InputDecoration(
+        hintText: recording ? t.screenChat.voiceDictateSpeak : t.screenChat.message,
+        // Эмодзи ↔ клавиатура (как в Telegram); на десктопе — окошко у кнопки
+        // справа, как в Telegram Desktop. В копии поля — тот же значок, но
+        // без действия.
+        suffixIcon: AppPlatform.isDesktop
+            ? DesktopEmojiButton(
+                controller: emojiPopup,
+                input: input,
+                tooltip: t.screenChat.emoji,
+                style: EmojiPanelStyle(
+                  background: scheme.surfaceContainerLow,
+                  icon: scheme.onSurfaceVariant,
+                  accent: scheme.primary,
+                  text: scheme.onSurface,
+                  cupertino: false,
+                ),
+              )
+            : null,
+        prefixIcon: AppPlatform.isDesktop
+            ? null
+            : recording
+            ? Icon(emoji.open ? Icons.keyboard_outlined : Icons.emoji_emotions_outlined, color: scheme.onSurfaceVariant)
+            : ListenableBuilder(
+                listenable: emoji,
+                builder: (context, _) => IconButton(
+                  icon: Icon(emoji.open ? Icons.keyboard_outlined : Icons.emoji_emotions_outlined),
+                  color: scheme.onSurfaceVariant,
+                  tooltip: emoji.open ? t.screenChat.keyboard : t.screenChat.emoji,
+                  onPressed: emoji.toggle,
+                ),
+              ),
+        filled: true,
+        fillColor: scheme.surfaceContainerHighest,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
+      ),
+    );
   }
 
   /// Как в Telegram: лист — пересылаемые так, как их увидит получатель
@@ -1593,63 +1694,29 @@ class _ComposeBar extends StatelessWidget {
                         ),
                       ),
                     Expanded(
-                      child: recorder.active
-                          ? Padding(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Записанное и не отправленное голосовое — над полем
+                          // (запись с текстом, план 29).
+                          if (!recorder.active && recorder.preview != null) ...[
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: VoicePreviewRow(recorder: recorder, style: voiceStyle, cupertino: false),
+                            ),
+                          ],
+                          if (recorder.active)
+                            Padding(
                               padding: const EdgeInsets.only(bottom: 6),
                               child: VoiceRecordingPanel(recorder: recorder, style: voiceStyle),
-                            )
-                          : TextField(
-                              controller: input,
-                              focusNode: focus,
-                              contextMenuBuilder: formatMenu.builder,
-                              // Картинка / видео с клавиатуры (буфер Gboard, GIF).
-                              contentInsertionConfiguration: ContentInsertionConfiguration(
-                                allowedMimeTypes: chatInsertMimeTypes,
-                                onContentInserted: (content) => insertKeyboardMedia(context, content, input: input),
-                              ),
-                              minLines: 1,
-                              // Компактный ввод: на внешнем экране складного
-                              // iPhone рост ограничен (DuoCompose); высоту поля
-                              // держит IconButton префикса, паддинги не меняем.
-                              maxLines: DuoCompose.maxLines(context),
-                              keyboardType: TextInputType.multiline,
-                              textCapitalization: TextCapitalization.sentences,
-                              decoration: InputDecoration(
-                                hintText: t.screenChat.message,
-                                // Эмодзи ↔ клавиатура (как в Telegram); на десктопе —
-                                // окошко у кнопки справа, как в Telegram Desktop.
-                                suffixIcon: AppPlatform.isDesktop
-                                    ? DesktopEmojiButton(
-                                        controller: emojiPopup,
-                                        input: input,
-                                        tooltip: t.screenChat.emoji,
-                                        style: EmojiPanelStyle(
-                                          background: scheme.surfaceContainerLow,
-                                          icon: scheme.onSurfaceVariant,
-                                          accent: scheme.primary,
-                                          text: scheme.onSurface,
-                                          cupertino: false,
-                                        ),
-                                      )
-                                    : null,
-                                prefixIcon: AppPlatform.isDesktop
-                                    ? null
-                                    : ListenableBuilder(
-                                        listenable: emoji,
-                                        builder: (context, _) => IconButton(
-                                          icon: Icon(emoji.open ? Icons.keyboard_outlined : Icons.emoji_emotions_outlined),
-                                          color: scheme.onSurfaceVariant,
-                                          tooltip: emoji.open ? t.screenChat.keyboard : t.screenChat.emoji,
-                                          onPressed: emoji.toggle,
-                                        ),
-                                      ),
-                                filled: true,
-                                fillColor: scheme.surfaceContainerHighest,
-                                isDense: true,
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
-                              ),
                             ),
+                          // Запись с текстом: под панелью — поле с живым текстом
+                          // (только пока пишется: в превью — настоящее поле).
+                          if (recorder.active && recorder.transcribing) _field(context, recording: true),
+                          if (!recorder.active) _field(context),
+                        ],
+                      ),
                     ),
                     if (!recorder.active && !editing && state.scheduled.isNotEmpty)
                       IconButton(

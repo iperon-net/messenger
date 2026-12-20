@@ -25,7 +25,7 @@ Future<VoiceRecorder> _recorder(
   void Function()? onRecordFailed,
   Future<void> Function(String path, int seconds, List<int> waveform)? onSend,
 }) async {
-  final dictation = VoiceDictation(api: api, startTimeout: const Duration(milliseconds: 40));
+  final dictation = VoiceDictation(api: api, fed: false, startTimeout: const Duration(milliseconds: 40));
   final recorder = VoiceRecorder(
     onSend: onSend ?? (_, _, _) async {},
     onDenied: (_) async {},
@@ -222,6 +222,45 @@ void main() {
       expect(recorder.dictating, isFalse);
       expect(api.startedLocaleIds, isEmpty);
       expect(recorder.active, isFalse);
+    });
+
+    test('освобождения микрофона сцеплены: за стиранием голосового — гашение диктовки, и только потом следующее', () async {
+      final nativeGate = Completer<void>(); // стирание голосового перед диктовкой висит
+      final speechGate = Completer<void>(); // гашение распознавателя висит
+      const record = MethodChannel('com.llfbandit.record/messages');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(record, (call) async {
+        if (call.method == 'create') return null;
+        _recordCalls.add(call.method);
+        if (call.method == 'cancel' && _recordCalls.where((c) => c == 'cancel').length == 1) await nativeGate.future;
+        return null;
+      });
+      final api = FakeSpeechApi()..cancelGate = speechGate;
+      final recorder = await _recorder(api);
+
+      recorder.move(const Offset(-70, -95)); // зона «Текст»: голосовое стирается…
+      await Future<void>.delayed(Duration.zero);
+      final cancelling = recorder.cancel(); // …и сразу свайп влево: диктовку гасим
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(_recordCalls, ['cancel']);
+
+      nativeGate.complete(); // голосовое стёрлось — гашение распознавателя ещё висит
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(api.cancelCalls, 1);
+
+      // Следующее освобождение (снова зона «Текст» в новой записи) ждёт его:
+      // кончившееся стирание не сняло гашение с ожидания.
+      recorder
+        ..debugMarkVoiceRunning()
+        ..state = VoiceRecordState.recording;
+      recorder.move(const Offset(-70, -95));
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(_recordCalls, ['cancel']);
+
+      speechGate.complete();
+      await cancelling;
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(_recordCalls, ['cancel', 'cancel']);
+      expect(recorder.dictating, isTrue);
     });
 
     test('обычное отпускание в записи — голосовое, диктовка не трогается', () async {

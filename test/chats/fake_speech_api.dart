@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:messenger/chats/voice_dictation.dart';
 import 'package:speech_to_text/speech_recognition_error.dart';
@@ -86,17 +87,44 @@ class FakeSpeechApi implements SpeechApi {
     if (confirmStart) listening();
   }
 
+  /// Флаг `restarting` последней отмены: движок обещает новый запрос.
+  bool? cancelForRestart;
+
   @override
-  Future<void> cancel() {
+  Future<void> cancel({bool restarting = false}) {
+    cancelForRestart = restarting;
     final cancel = _cancelling = _cancelNow().timeout(cancelTimeout);
     return cancel.whenComplete(() {
       if (identical(_cancelling, cancel)) _cancelling = null;
     });
   }
 
+  /// Конец звука ([SpeechApi.endAudio]): сколько раз объявлен.
+  int endCalls = 0;
+
+  @override
+  Future<void> endAudio() async => endCalls++;
+
   Future<void> _cancelNow() async {
     cancelCalls++;
     if (cancelGate != null) await cancelGate!.future;
+  }
+
+  /// Звук записи, отданный распознавателю ([SpeechApi.feed]): сколько байтов
+  /// PCM16 дошло.
+  int fedBytes = 0;
+
+  /// Бросает `feed` (канал моста сорвался) — после [feedGate], если задан.
+  Object? feedError;
+
+  /// Если задан — feed ждёт его завершения (порция ещё летит к мосту).
+  Completer<void>? feedGate;
+
+  @override
+  Future<void> feed(Uint8List pcm) async {
+    if (feedGate != null) await feedGate!.future;
+    if (feedError != null) throw feedError!;
+    fedBytes += pcm.length;
   }
 
   /// Плагин подтвердил старт.

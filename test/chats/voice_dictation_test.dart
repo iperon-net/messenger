@@ -9,10 +9,13 @@ import 'fake_speech_api.dart';
 
 /// Диктовка на фейковом плагине с короткими таймаутами (тесты не ждут секунд).
 /// [android] — поведение Android-плагина (без него — как на хосте, т. е. iOS).
+/// `fed: false` — распознаватель слушает микрофон сам (жест плана 28); запись
+/// с текстом (план 29) — см. voice_capture_bridge_test.dart.
 VoiceDictation _engine(FakeSpeechApi api, {void Function(DictationFailure)? onFailure, int maxEmptyRestarts = 3, bool android = false}) =>
     VoiceDictation(
       api: api,
       android: android,
+      fed: false,
       localesTimeout: const Duration(milliseconds: 40),
       startTimeout: const Duration(milliseconds: 40),
       startGrace: const Duration(milliseconds: 40),
@@ -782,6 +785,7 @@ void main() {
       final api = FakeSpeechApi();
       final dictation = VoiceDictation(
         api: api,
+        fed: false,
         localesTimeout: const Duration(milliseconds: 40),
         startTimeout: const Duration(milliseconds: 40),
         restartDelay: const Duration(milliseconds: 5),

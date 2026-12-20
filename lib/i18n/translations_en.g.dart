@@ -2021,6 +2021,21 @@ class Translations$screenChat$en {
 	/// en: 'Could not record a voice message'
 	String get voiceRecordFailed => 'Could not record a voice message';
 
+	/// en: 'The voice message was not sent'
+	String get voiceSendFailed => 'The voice message was not sent';
+
+	/// en: 'Delete recording'
+	String get voicePreviewDelete => 'Delete recording';
+
+	/// en: 'Listen'
+	String get voicePreviewPlay => 'Listen';
+
+	/// en: 'Pause'
+	String get voicePreviewPause => 'Pause';
+
+	/// en: 'Send voice message'
+	String get voicePreviewSend => 'Send voice message';
+
 	/// en: 'Playback speed'
 	String get voiceSpeed => 'Playback speed';
 
@@ -6642,6 +6657,11 @@ extension on Translations {
 			'screenChat.voiceDictateUnsupported' => 'Dictation is unavailable: this device has no on-device speech recognition for the app language.',
 			'screenChat.voiceDictateFailed' => 'Speech recognition failed',
 			'screenChat.voiceRecordFailed' => 'Could not record a voice message',
+			'screenChat.voiceSendFailed' => 'The voice message was not sent',
+			'screenChat.voicePreviewDelete' => 'Delete recording',
+			'screenChat.voicePreviewPlay' => 'Listen',
+			'screenChat.voicePreviewPause' => 'Pause',
+			'screenChat.voicePreviewSend' => 'Send voice message',
 			'screenChat.voiceSpeed' => 'Playback speed',
 			'screenChat.micDeniedTitle' => 'No microphone access',
 			'screenChat.micDeniedMessage' => 'Allow microphone access in Settings to record voice messages.',
@@ -7070,13 +7090,13 @@ extension on Translations {
 			'screenTickets.card.deviceComputer' => 'Computer',
 			'screenTickets.card.deviceModel' => 'Model',
 			'screenTickets.card.deviceSystem' => 'System',
+			_ => null,
+		} ?? switch (path) {
 			'screenTickets.card.deviceApp' => 'App',
 			'screenTickets.card.deviceLocale' => 'Language',
 			'screenTickets.card.deviceEmulator' => 'Emulator (not a physical device)',
 			'screenTickets.card.fixedIn' => ({required Object version}) => 'Fixed in version ${version}',
 			'screenTickets.card.support' => 'Iperon Support',
-			_ => null,
-		} ?? switch (path) {
 			'screenTickets.card.you' => 'You',
 			'screenTickets.card.statusChanged' => ({required Object status}) => 'Status changed to “${status}”',
 			'screenTickets.card.inputPlaceholder' => 'Message to support',
@@ -7584,13 +7604,13 @@ extension on Translations {
 			'chatAction.membersLimit' => 'The group has reached the member limit.',
 			'chatAction.chatWriteForbidden' => 'You can only read this group.',
 			'chatAction.chatBlocked' => 'This chat is blocked by moderation for violating the rules.',
+			_ => null,
+		} ?? switch (path) {
 			'chatAction.passwordInvalid' => 'Wrong cloud password.',
 			'chatAction.permissionDenied' => 'You don\'t have permission for this action.',
 			'chatAction.banned' => 'You are banned from this group.',
 			'chatAction.groupsLimit' => 'You are already in the maximum number of groups.',
 			'chatAction.linkInvalid' => 'This link is invalid or has expired.',
-			_ => null,
-		} ?? switch (path) {
 			'chatAction.linksLimit' => 'The invite link limit has been reached.',
 			'chatAction.usernameTaken' => 'This link is already taken.',
 			'chatAction.usernameInvalid' => 'The link must be 5–24 characters: Latin letters, digits and «_».',

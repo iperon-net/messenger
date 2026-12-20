@@ -8,10 +8,11 @@ import 'package:speech_to_text/speech_to_text.dart';
 
 import '../di.dart';
 import '../logger.dart';
+import 'voice_capture_bridge.dart';
 
-/// Интерфейс над плагином `speech_to_text` — для подмены в тестах. Один
-/// экземпляр на приложение: плагин — синглтон и держит по одному
-/// обработчику на всё, второй экземпляр перетёр бы их.
+/// Интерфейс над распознавателем речи — для подмены в тестах. Один экземпляр
+/// на приложение: плагин и нативный мост держат по одному обработчику на всё,
+/// второй экземпляр перетёр бы их.
 abstract interface class SpeechApi {
   /// Разрешение и распознаватель; на iOS заодно спрашивает разрешение на
   /// распознавание речи. `false` — разрешения нет или распознавателя нет.
@@ -44,8 +45,17 @@ abstract interface class SpeechApi {
   /// достаточно, они уже в поле и правятся руками. На Android — гарантированно:
   /// даже если плагин считает, что слушать уже некого (см. реализацию).
   /// Ограничена таймаутом: зависший натив не должен держать отпущенный палец;
-  /// бросает по таймауту и при сбое.
-  Future<void> cancel();
+  /// бросает по таймауту и при сбое. [restarting] — запрос начнут заново
+  /// (конец фразы): реализация может приберечь звук до нового запроса.
+  Future<void> cancel({bool restarting = false});
+
+  /// Звука больше не будет: распознаватель доводит сказанное до финального
+  /// результата (см. [VoiceDictation.finish]). У плагина конца звука нет.
+  Future<void> endAudio();
+
+  /// Порция звука записи (PCM16 моно) — распознавателю, когда микрофон
+  /// держит запись голосового, а не распознаватель (см. [VoiceDictation.fed]).
+  Future<void> feed(Uint8List pcm);
 }
 
 /// Плагин ведёт себя по-платформенно (см. `_PluginSpeechApi.cancel` и
@@ -116,7 +126,7 @@ class _PluginSpeechApi implements SpeechApi {
   }
 
   @override
-  Future<void> cancel() {
+  Future<void> cancel({bool restarting = false}) {
     // Гасим события только принудительной пары: обычная отмена — как была.
     final forced = _force;
     if (forced) _forcing++;
@@ -127,6 +137,16 @@ class _PluginSpeechApi implements SpeechApi {
       if (identical(_cancelling, cancel)) _cancelling = null;
     });
   }
+
+  /// Распознаватель плагина слушает микрофон сам — чужой звук не принимает.
+  @override
+  Future<void> feed(Uint8List pcm) => Future<void>.value();
+
+  /// Конца звука у плагина нет: накопленный текст забирает `finish`,
+  /// распознаватель гасит `cancel` (на Android он принудительный — обычный
+  /// `stop` там обрывается состоянием плагина).
+  @override
+  Future<void> endAudio() => Future<void>.value();
 
   /// Принудительная отмена — на Android и когда через нас уже стартовали.
   bool get _force => android && _options != null;
@@ -159,6 +179,85 @@ class _PluginSpeechApi implements SpeechApi {
 
   /// Отмена обычно мгновенна; дольше — натив завис.
   static const cancelTimeout = Duration(seconds: 2);
+}
+
+/// Распознаватель Apple через нативный мост (план 29, iOS): микрофон держит
+/// запись голосового и отдаёт звук [feed]-ом — плагин `speech_to_text` чужой
+/// звук не принимает. Разрешение и локали — по-прежнему у плагина: тот же
+/// системный диалог и те же ошибки. События моста приходят с самого начала,
+/// в отличие от плагина, — обработчики просто перенаправляются в [attach].
+class _BridgeSpeechApi implements SpeechApi {
+  /// [initialize] и [locales] — как у плагина (для тестов подменяются).
+  _BridgeSpeechApi({VoiceCaptureBridge? bridge, Future<bool> Function()? initialize, Future<List<LocaleName>> Function()? locales})
+    : _bridge = bridge ?? const MethodChannelVoiceCaptureBridge(),
+      _initialize = initialize ?? SpeechToText().initialize,
+      _locales = locales ?? SpeechToText().locales {
+    _bridge.events.listen(_onEvent);
+  }
+
+  final VoiceCaptureBridge _bridge;
+  void Function(SpeechRecognitionError error)? _onError;
+  void Function(String status)? _onStatus;
+  void Function(SpeechRecognitionResult result)? _onResult;
+
+  /// Идущая отмена: старт не должен её обгонять.
+  Future<void>? _cancelling;
+
+  final Future<bool> Function() _initialize;
+  final Future<List<LocaleName>> Function() _locales;
+
+  @override
+  Future<bool> initialize() => _initialize();
+
+  @override
+  void attach({
+    void Function(SpeechRecognitionError error)? onError,
+    void Function(String status)? onStatus,
+    void Function(SpeechRecognitionResult result)? onResult,
+  }) {
+    _onError = onError;
+    _onStatus = onStatus;
+    _onResult = onResult;
+  }
+
+  @override
+  Future<List<LocaleName>> locales() => _locales();
+
+  @override
+  Future<void> start({required String localeId, required void Function(SpeechRecognitionResult result) onResult}) async {
+    await _cancelling;
+    _onResult = onResult;
+    return _bridge.startRecognition(localeId);
+  }
+
+  @override
+  Future<void> cancel({bool restarting = false}) {
+    final cancel = _cancelling = _bridge.cancelRecognition(restarting: restarting).timeout(_PluginSpeechApi.cancelTimeout);
+    return cancel.whenComplete(() {
+      if (identical(_cancelling, cancel)) _cancelling = null;
+    });
+  }
+
+  @override
+  Future<void> endAudio() => _bridge.endRecognition();
+
+  @override
+  Future<void> feed(Uint8List pcm) => _bridge.feed(pcm);
+
+  void _onEvent(SpeechBridgeEvent event) {
+    switch (event) {
+      case SpeechBridgeStatus(:final value):
+        _onStatus?.call(value);
+      case SpeechBridgeError(:final message):
+        _onError?.call(SpeechRecognitionError(message, true));
+      case SpeechBridgeResult(:final alternates, :final isFinal):
+        _onResult?.call(
+          SpeechRecognitionResult([
+            for (final alternate in alternates) SpeechRecognitionWords(alternate.words, null, alternate.confidence),
+          ], (isFinal ? ResultType.finalResult : ResultType.partial).value),
+        );
+    }
+  }
 }
 
 /// Регионы по умолчанию для языков, у которых регион не повторяет код языка
@@ -227,6 +326,7 @@ class VoiceDictation extends ChangeNotifier {
   VoiceDictation({
     SpeechApi? api,
     bool? android,
+    bool? fed,
     this.localesTimeout = defaultLocalesTimeout,
     this.startTimeout = defaultStartTimeout,
     this.startGrace = defaultStartGrace,
@@ -234,7 +334,9 @@ class VoiceDictation extends ChangeNotifier {
     this.restartBackoff = defaultRestartBackoff,
     this.maxEmptyRestarts = defaultMaxEmptyRestarts,
     this.finalDelay = defaultFinalDelay,
+    this.finalWait = defaultFinalWait,
   }) : android = android ?? _hostIsAndroid,
+       fed = fed ?? !(android ?? _hostIsAndroid),
        _api = api ?? _platformApi(android ?? _hostIsAndroid);
 
   /// Прослойка распознавателя — одна на процесс, а не на чат: плагин
@@ -243,15 +345,29 @@ class VoiceDictation extends ChangeNotifier {
   /// во втором открытом чате диктовка не начиналась («Не удалось распознать
   /// речь», 0.0.714).
   static final Map<bool, SpeechApi> _platformApis = {};
-  static SpeechApi _platformApi(bool android) => _platformApis.putIfAbsent(android, () => _PluginSpeechApi(android: android));
+  static SpeechApi _platformApi(bool android) =>
+      _platformApis.putIfAbsent(android, () => android ? _PluginSpeechApi(android: true) : _BridgeSpeechApi());
 
-  /// Настоящая прослойка плагина для тестов его Android-поведения (с подменой платформы).
+  /// Настоящая прослойка для тестов (Android — с подменой платформы плагина).
   @visibleForTesting
   static SpeechApi platformApi({required bool android}) => _platformApi(android);
+
+  /// Настоящий мост для тестов (с подменой канала).
+  @visibleForTesting
+  static SpeechApi bridgeApi(
+    VoiceCaptureBridge bridge, {
+    Future<bool> Function()? initialize,
+    Future<List<LocaleName>> Function()? locales,
+  }) => _BridgeSpeechApi(bridge: bridge, initialize: initialize, locales: locales);
 
   /// Android-плагин: статус конца запроса — не конец (см. [_onStatus]), «занято»
   /// на старте лечится повтором, отмена — принудительная.
   final bool android;
+
+  /// Микрофон держит запись голосового, а распознавателю отдаём её звук
+  /// ([feed]) — так на iOS: запись и текст одновременно (план 29). На Android
+  /// распознаватель слушает микрофон сам, одновременно с записью он глохнет.
+  final bool fed;
   final SpeechApi _api;
 
   /// Владелец общего плагина — диктовка, начавшая слушать последней: на неё
@@ -289,6 +405,12 @@ class VoiceDictation extends ChangeNotifier {
   /// через 50 мс после cancel).
   static const defaultFinalDelay = Duration(milliseconds: 150);
   final Duration finalDelay;
+
+  /// Ожидание финального результата после конца звука ([finish]): последние
+  /// слова не теряются, но отпускание не висит — тишину в конце распознаватель
+  /// не финализирует, ждём до таймаута.
+  static const defaultFinalWait = Duration(milliseconds: 500);
+  final Duration finalWait;
 
   /// Подряд фраз без единого слова, после которых слушание прекращается:
   /// пользователь просто молчит с пальцем на экране.
@@ -341,6 +463,10 @@ class VoiceDictation extends ChangeNotifier {
   /// Перезапуск уже выполняется (ждёт отмену): повторное событие конца фразы
   /// не должно планировать второй запуск.
   bool _restarting = false;
+
+  /// Ждём финальный результат после конца звука ([_awaitFinal]): финал,
+  /// конец запроса или ошибка текущего запроса завершают ожидание.
+  Completer<void>? _finalArrived;
   Stopwatch? _listenClock;
 
   /// Сколько времени прошло с выдачи запроса плагину: «занято» различается по
@@ -356,6 +482,14 @@ class VoiceDictation extends ChangeNotifier {
 
   /// Накопленный надиктованный текст.
   String get text => _phrases.where((phrase) => phrase.trim().isNotEmpty).map((phrase) => phrase.trim()).join(' ');
+
+  /// Порция звука записи — распознавателю (только когда [fed]). Сбой не
+  /// ловим: тот же вызов в нативе пишет порцию и в файл голосового —
+  /// недошедшая порция означает дыру в голосовом, решает владелец.
+  Future<void> feed(Uint8List pcm) {
+    if (_disposed || !fed) return Future<void>.value();
+    return _api.feed(pcm);
+  }
 
   Logger get _log => getIt.get<Logger>();
 
@@ -456,7 +590,10 @@ class VoiceDictation extends ChangeNotifier {
               if (session != _session || request != _request || _disposed || !_listening) return;
               _phrases[_phrases.length - 1] = result.recognizedWords;
               _notify();
-              if (result.finalResult) _phraseDone();
+              if (result.finalResult) {
+                _finalArrived?.complete();
+                _phraseDone();
+              }
             },
           )
           .timeout(startTimeout);
@@ -498,8 +635,15 @@ class VoiceDictation extends ChangeNotifier {
 
   /// Палец отпущен: погасить распознавание и вернуть накопленный текст
   /// (пустой — тихая запись, «Отменить запись» по решению плана). Обычное
-  /// отпускание зовёт то же самое и игнорирует текст.
-  Future<String> finish() async {
+  /// отпускание зовёт то же самое и игнорирует текст. [awaitFinal] — `false`,
+  /// когда финальный результат не нужен (запись отменяют): не ждём его.
+  Future<String> finish({bool awaitFinal = true}) async {
+    // Слушание ещё шло: конец звука — и финальный результат последних слов
+    // (см. [_awaitFinal]). Слушание при этом уже не продолжаем.
+    if (awaitFinal && _active && _listening && fed) {
+      _active = false;
+      await _awaitFinal();
+    }
     final dictated = text.trim();
     _active = false;
     _restart?.cancel();
@@ -514,6 +658,33 @@ class VoiceDictation extends ChangeNotifier {
     await _cancelIfFree('cancel');
     _notify();
     return dictated;
+  }
+
+  /// Конец звука (план 29): распознаватель доводит сказанное до финального
+  /// результата — последние слова, уже отданные ему, не теряются. Ждём
+  /// недолго ([finalWait]): тишину в конце распознаватель не финализирует,
+  /// успевшим ограничиваемся.
+  Future<void> _awaitFinal() async {
+    final arrived = _finalArrived = Completer<void>();
+    try {
+      await _api.endAudio().timeout(finalWait);
+      await arrived.future.timeout(finalWait, onTimeout: () {});
+    } catch (e, s) {
+      // Конец звука не прошёл или натив не ответил — сказанное до него возвращаем.
+      _log.handle(e, s, 'voice dictation: endAudio failed');
+    } finally {
+      if (identical(_finalArrived, arrived)) _finalArrived = null;
+    }
+  }
+
+  /// Запрос кончился статусом, а финальный результат летит следом, другим
+  /// событием: даём ему долететь.
+  void _finalSoon() {
+    final arrived = _finalArrived;
+    if (arrived == null || arrived.isCompleted) return;
+    Future<void>.delayed(const Duration(milliseconds: 120), () {
+      if (!arrived.isCompleted) arrived.complete();
+    });
   }
 
   /// Тестам: общий плагин остался у диктовки прошлого теста.
@@ -538,7 +709,9 @@ class VoiceDictation extends ChangeNotifier {
   }
 
   void _onStatus(String status) {
-    if (_disposed || !_active) return;
+    if (_disposed) return;
+    if (_endStatuses.contains(status)) _finalSoon();
+    if (!_active) return;
     _log.debug('voice dictation: status $status');
     if (status == SpeechToText.listeningStatus) {
       final wasListening = _listening;
@@ -569,6 +742,8 @@ class VoiceDictation extends ChangeNotifier {
   void _onError(SpeechRecognitionError error) {
     if (_disposed) return;
     _log.warning('voice dictation: error ${error.errorMsg} (permanent=${error.permanent})');
+    // Финального результата у этого запроса уже не будет.
+    _finalArrived?.complete();
     final fatal = _fatalErrors.contains(error.errorMsg);
     final utteranceEnd = _utteranceEndErrors.contains(error.errorMsg);
     final wasListening = _listening;
@@ -630,29 +805,29 @@ class VoiceDictation extends ChangeNotifier {
     _listening = false;
     _notify();
     if (!_active) return;
-    // Прошлый запрос гасим сами: ждать статуса конца нельзя.
-    unawaited(_cancelIfFree('cancel after final result'));
-    // Пустой «финал» — распознаватель ничего не услышал: считаем и ждём как тишину.
-    if (_phrases.last.trim().isEmpty) {
-      _scheduleRestart();
-    } else {
-      _scheduleRestart(after: finalDelay);
-    }
+    // Пустой «финал» — распознаватель ничего не услышал: считаем и ждём как
+    // тишину.
+    final scheduled = _scheduleRestart(after: _phrases.last.trim().isEmpty ? null : finalDelay);
+    // Прошлый запрос гасим сами: ждать статуса конца нельзя. Отмена — уже
+    // после плана перезапуска: мост видит, что звук копить для нового запроса.
+    if (scheduled) unawaited(_cancelIfFree('cancel after final result'));
   }
 
   /// Запрос кончился (финальный результат, «тишина»); палец всё ещё в
   /// зоне — после паузы [after] (иначе своя: см. константы) слушаем дальше.
-  void _scheduleRestart({Duration? after}) {
-    if (!_active || _restart?.isActive == true || _restarting) return;
+  /// `false` — перезапуска не будет: он уже намечен или молчание надоело.
+  bool _scheduleRestart({Duration? after}) {
+    if (!_active || _restart?.isActive == true || _restarting) return false;
     // Запрос без единого слова — распознаватель молчал; таких подряд немного
     // (считается и пустой «финальный» результат — иначе бесконечные повторы).
     if (_phrases.last.trim().isEmpty && ++_emptyRestarts > maxEmptyRestarts) {
       _interrupt();
-      return;
+      return false;
     }
     final clock = _listenClock?..stop();
     final delay = after ?? (clock != null && clock.elapsed < _shortListen ? restartBackoff : restartDelay);
     _restart = Timer(delay, () => unawaited(_restartNow()));
+    return true;
   }
 
   /// Пауза вышла — слушаем дальше, когда плагин отпустил прошлый запрос.
@@ -717,7 +892,8 @@ class VoiceDictation extends ChangeNotifier {
   /// отпущенный палец (`finish()` ждёт отмену).
   Future<void> _cancelQuietly(String what) async {
     try {
-      await _api.cancel();
+      // Перезапуск намечен или ждёт этой отмены — новый запрос заберёт накопленный звук.
+      await _api.cancel(restarting: _restarting || (_restart?.isActive ?? false));
     } catch (e, s) {
       _log.handle(e, s, 'voice dictation: $what failed');
     }
