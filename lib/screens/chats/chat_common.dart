@@ -1542,7 +1542,7 @@ class ForwardPreview extends StatelessWidget {
 }
 
 /// Диктовка при записи голосового (план 28): включена серверным флагом
-/// `chats.voiceDictationEnabled` и только на телефоне; `null` — зоны «→A» нет.
+/// `chats.voiceDictationEnabled` и только на телефоне; `null` — цели «Текст» нет.
 VoiceDictation? newVoiceDictation() {
   final enabled = getIt.get<Settings>().voiceDictationEnabled;
   return enabled && AppPlatform.isMobile ? VoiceDictation() : null;

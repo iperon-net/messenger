@@ -110,7 +110,7 @@ const _defaultRegions = {'en': 'US', 'ru': 'RU'};
 
 /// Локаль распознавания: язык приложения → BCP-47 из поддерживаемых
 /// устройством (`ru` → `ru-RU`, `en` → `en-US`). Нет поддержки — null,
-/// зона «→A» скрыта. Возвращается исходный идентификатор из списка — его
+/// зона «Текст» скрыта. Возвращается исходный идентификатор из списка — его
 /// и получает плагин.
 String? dictationLocaleId(String languageCode, Iterable<String> supported) {
   final code = languageCode.toLowerCase();
@@ -126,7 +126,7 @@ String? dictationLocaleId(String languageCode, Iterable<String> supported) {
 /// Чем кончилась неудачная попытка диктовки — чем объяснить пользователю.
 enum DictationFailure {
   /// Устройство не умеет: нет on-device-модели для языка приложения,
-  /// распознавание запрещено. Зона «→A» скрывается до перезапуска.
+  /// распознавание запрещено. Зона «Текст» скрывается до перезапуска.
   unsupported,
 
   /// Распознавание не смогло начаться (занят звук, сбой плагина). Зона
@@ -157,7 +157,7 @@ const _utteranceEndErrors = {'error_speech_timeout', 'error_no_match'};
 const _endStatuses = {SpeechToText.notListeningStatus, SpeechToText.doneStatus};
 
 /// Диктовка при записи голосового (план 28): пока палец держит микрофон и
-/// находится в зоне «→A», речь распознаётся на устройстве — текст виден в
+/// находится в зоне «Текст», речь распознаётся на устройстве — текст виден в
 /// пилюле над панелью записи; отпускание на кружке отдаёт накопленное в поле
 /// ввода. Флаг сервера (`Settings.voiceDictationEnabled`) и мобильность
 /// проверяет вызывающая сторона, движок — только готовность устройства.
@@ -211,7 +211,7 @@ class VoiceDictation extends ChangeNotifier {
   static const defaultMaxEmptyRestarts = 30;
   final int maxEmptyRestarts;
 
-  /// Диктовка сорвалась: [DictationFailure.unsupported] — зона «→A» скрыта до
+  /// Диктовка сорвалась: [DictationFailure.unsupported] — зона «Текст» скрыта до
   /// перезапуска, [DictationFailure.notStarted] — попытка не удалась.
   void Function(DictationFailure failure)? onFailure;
 
@@ -227,12 +227,12 @@ class VoiceDictation extends ChangeNotifier {
   List<String> _locales = const [];
   String? _localeId;
 
-  /// Устройство не умеет (см. [_fatalErrors]) — зону «→A» больше не
+  /// Устройство не умеет (см. [_fatalErrors]) — зону «Текст» больше не
   /// показываем до перезапуска, запись голосового работает как раньше.
   bool _broken = false;
   bool _listening = false;
 
-  /// Палец в зоне «→A» — слушание нужно; распознаватель может закончить
+  /// Палец в зоне «Текст» — слушание нужно; распознаватель может закончить
   /// фразу сам, тогда запрос повторяется.
   bool _active = false;
 
@@ -260,7 +260,7 @@ class VoiceDictation extends ChangeNotifier {
   Stopwatch? _listenClock;
   String? _loggedLocale;
 
-  /// Зону «→A» можно показывать.
+  /// Зону «Текст» можно показывать.
   bool get ready => !_disposed && _prepared && _localeId != null && !_broken;
 
   /// Идёт распознавание.
@@ -271,7 +271,7 @@ class VoiceDictation extends ChangeNotifier {
 
   Logger get _log => getIt.get<Logger>();
 
-  /// Готовит движок к показу зоны «→A»: инициализирует распознавание и
+  /// Готовит движок к показу зоны «Текст»: инициализирует распознавание и
   /// выбирает локаль по языку приложения. Не бросает — недоступность просто
   /// скрывает зону. Первый вызов на iOS может показать системный запрос на
   /// распознавание речи; зовётся при нажатии микрофона, а не при открытии

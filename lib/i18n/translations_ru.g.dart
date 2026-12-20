@@ -857,6 +857,8 @@ class _Translations$screenChat$ru extends Translations$screenChat$en {
 	@override String get voiceHoldHint => 'Удерживайте, чтобы записать';
 	@override String get voiceDictateSpeak => 'Говорите…';
 	@override String get voiceDictateTarget => 'Продиктовать текстом вместо голосового';
+	@override String get voiceDictateTargetLabel => 'Текст';
+	@override String get voiceDictateRelease => 'Отпустите — текст';
 	@override String get voiceDictateUnsupported => 'Диктовка недоступна: на устройстве нет офлайн-распознавания для языка приложения.';
 	@override String get voiceDictateFailed => 'Не удалось распознать речь';
 	@override String get voiceRecordFailed => 'Не удалось записать голосовое сообщение';
@@ -3190,6 +3192,8 @@ extension on TranslationsRu {
 			'screenChat.voiceHoldHint' => 'Удерживайте, чтобы записать',
 			'screenChat.voiceDictateSpeak' => 'Говорите…',
 			'screenChat.voiceDictateTarget' => 'Продиктовать текстом вместо голосового',
+			'screenChat.voiceDictateTargetLabel' => 'Текст',
+			'screenChat.voiceDictateRelease' => 'Отпустите — текст',
 			'screenChat.voiceDictateUnsupported' => 'Диктовка недоступна: на устройстве нет офлайн-распознавания для языка приложения.',
 			'screenChat.voiceDictateFailed' => 'Не удалось распознать речь',
 			'screenChat.voiceRecordFailed' => 'Не удалось записать голосовое сообщение',
@@ -3626,10 +3630,10 @@ extension on TranslationsRu {
 			'screenTickets.card.deviceEmulator' => 'Эмулятор (не физическое устройство)',
 			'screenTickets.card.fixedIn' => ({required Object version}) => 'Исправлено в версии ${version}',
 			'screenTickets.card.support' => 'Поддержка Iperon',
-			'screenTickets.card.you' => 'Вы',
-			'screenTickets.card.statusChanged' => ({required Object status}) => 'Статус изменён на «${status}»',
 			_ => null,
 		} ?? switch (path) {
+			'screenTickets.card.you' => 'Вы',
+			'screenTickets.card.statusChanged' => ({required Object status}) => 'Статус изменён на «${status}»',
 			'screenTickets.card.inputPlaceholder' => 'Сообщение поддержке',
 			'screenTickets.card.send' => 'Отправить',
 			'screenTickets.card.finishedNote' => 'Обращение закрыто. Поддержка больше не ответит по нему — при необходимости заведите новое.',
@@ -4140,10 +4144,10 @@ extension on TranslationsRu {
 			'chatAction.banned' => 'Вы заблокированы в этой группе.',
 			'chatAction.groupsLimit' => 'Вы уже состоите в максимальном числе групп.',
 			'chatAction.linkInvalid' => 'Ссылка недействительна или устарела.',
-			'chatAction.linksLimit' => 'Достигнут предел ссылок-приглашений.',
-			'chatAction.usernameTaken' => 'Эта ссылка уже занята.',
 			_ => null,
 		} ?? switch (path) {
+			'chatAction.linksLimit' => 'Достигнут предел ссылок-приглашений.',
+			'chatAction.usernameTaken' => 'Эта ссылка уже занята.',
 			'chatAction.usernameInvalid' => 'Ссылка — от 5 до 24 символов: латиница, цифры и «_».',
 			'chatAction.newcomerRestricted' => 'Вы недавно вступили в группу: пока можно отправлять только текст без ссылок и медиа.',
 			'chatAction.slowModeWait' => 'В группе включён медленный режим — сообщение отправится, когда закончится ожидание.',

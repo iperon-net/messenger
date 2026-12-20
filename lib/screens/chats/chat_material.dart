@@ -103,7 +103,7 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
     focus: _focus,
   );
 
-  /// Диктовка при записи голосового (план 28): «→A» над панелью записи.
+  /// Диктовка при записи голосового (план 28): цель «Текст» над панелью записи.
   late final VoiceDictation? _dictation = newVoiceDictation();
 
   late final _recorder = VoiceRecorder(

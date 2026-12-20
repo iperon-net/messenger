@@ -93,18 +93,38 @@ void main() {
       expect(VoiceRecorder.cancelZone(const Offset(-120, -70), canDictate: true), isFalse);
       // Замок — только близко к вертикали.
       expect(VoiceRecorder.lockZone(const Offset(-20, -80), canDictate: true), isTrue);
+      expect(VoiceRecorder.lockZone(const Offset(-34, -120), canDictate: true), isTrue);
       expect(VoiceRecorder.lockZone(const Offset(-50, -80), canDictate: true), isFalse);
-      // Диктовка — диагональ между ними.
+      // Диктовка — диагональ между ними, жест короткий: 100 px от точки нажатия.
+      expect(VoiceRecorder.dictationZone(const Offset(-40, -70)), isTrue);
       expect(VoiceRecorder.dictationZone(const Offset(-60, -90)), isTrue);
-      expect(VoiceRecorder.dictationZone(const Offset(-40, -120)), isFalse);
-      expect(VoiceRecorder.dictationZone(const Offset(-120, -40)), isFalse);
+      expect(VoiceRecorder.dictationZone(const Offset(-37, -120)), isFalse); // мимо: почти вертикаль
+      expect(VoiceRecorder.lockZone(const Offset(-37, -120), canDictate: true), isTrue); // …но это замок
+      expect(VoiceRecorder.dictationZone(const Offset(-120, -40)), isFalse); // мимо: почти вбок
     });
 
-    test('диагональ к «→A» не задевает замок по пути', () {
-      // Траектория к «→A» (наклон ~1.4 вниз-влево): замок не срабатывает,
+    test('коридор замка примыкает к зоне диктовки: мёртвой полосы между ними нет', () {
+      // Общий край: на пиксель правее — замок, на пиксель левее — диктовка.
+      expect(VoiceRecorder.lockZone(const Offset(-39, -70), canDictate: true), isTrue);
+      expect(VoiceRecorder.dictationZone(const Offset(-39, -70)), isFalse);
+      expect(VoiceRecorder.lockZone(const Offset(-40, -70), canDictate: true), isFalse);
+      expect(VoiceRecorder.dictationZone(const Offset(-40, -70)), isTrue);
+      // На любой высоте замка жест попадает ровно в одну из двух зон: раньше
+      // полоса 36–40 px влево не давала ни той, ни другой.
+      for (final dy in [-70.0, -120.0, -260.0]) {
+        for (var dx = 0; dx <= 300; dx++) {
+          final drag = Offset(-dx.toDouble(), dy);
+          expect(VoiceRecorder.lockZone(drag, canDictate: true), !VoiceRecorder.dictationZone(drag), reason: '$drag');
+        }
+      }
+    });
+    test('диагональ к «Тексту» не задевает замок по пути', () {
+      // Наклон цели (~1.3 вверх-влево) и ровно 45°: замок не срабатывает,
       // зона диктовки достигается.
       expect(VoiceRecorder.lockZone(const Offset(-50, -70), canDictate: true), isFalse);
       expect(VoiceRecorder.dictationZone(const Offset(-66, -93)), isTrue);
+      expect(VoiceRecorder.lockZone(const Offset(-70, -70), canDictate: true), isFalse);
+      expect(VoiceRecorder.dictationZone(const Offset(-70, -70)), isTrue);
     });
   });
 
@@ -115,7 +135,7 @@ void main() {
       final recorder = await _recorder(api);
       _recordCalls.add('record.start');
 
-      recorder.move(const Offset(-70, -95)); // палец в зоне «→A»
+      recorder.move(const Offset(-70, -95)); // палец в зоне «Текст»
       expect(recorder.dictating, isTrue);
       await _switched();
 
@@ -267,7 +287,7 @@ void main() {
       expect(recorder.active, isFalse);
     });
 
-    test('новый жест в зоне «→A»: переключение прошлого жеста не стартует распознаватель повторно', () async {
+    test('новый жест в зоне «Текст»: переключение прошлого жеста не стартует распознаватель повторно', () async {
       final api = FakeSpeechApi();
       final recorder = await _recorder(api);
       VoiceRecorder.dictationSwitchDelay = const Duration(milliseconds: 60);

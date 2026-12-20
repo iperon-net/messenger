@@ -2006,6 +2006,12 @@ class Translations$screenChat$en {
 	/// en: 'Dictate as text instead of a voice message'
 	String get voiceDictateTarget => 'Dictate as text instead of a voice message';
 
+	/// en: 'Text'
+	String get voiceDictateTargetLabel => 'Text';
+
+	/// en: 'Release for text'
+	String get voiceDictateRelease => 'Release for text';
+
 	/// en: 'Dictation is unavailable: this device has no on-device speech recognition for the app language.'
 	String get voiceDictateUnsupported => 'Dictation is unavailable: this device has no on-device speech recognition for the app language.';
 
@@ -6631,6 +6637,8 @@ extension on Translations {
 			'screenChat.voiceHoldHint' => 'Hold to record',
 			'screenChat.voiceDictateSpeak' => 'Speaking…',
 			'screenChat.voiceDictateTarget' => 'Dictate as text instead of a voice message',
+			'screenChat.voiceDictateTargetLabel' => 'Text',
+			'screenChat.voiceDictateRelease' => 'Release for text',
 			'screenChat.voiceDictateUnsupported' => 'Dictation is unavailable: this device has no on-device speech recognition for the app language.',
 			'screenChat.voiceDictateFailed' => 'Speech recognition failed',
 			'screenChat.voiceRecordFailed' => 'Could not record a voice message',
@@ -7067,10 +7075,10 @@ extension on Translations {
 			'screenTickets.card.deviceEmulator' => 'Emulator (not a physical device)',
 			'screenTickets.card.fixedIn' => ({required Object version}) => 'Fixed in version ${version}',
 			'screenTickets.card.support' => 'Iperon Support',
-			'screenTickets.card.you' => 'You',
-			'screenTickets.card.statusChanged' => ({required Object status}) => 'Status changed to “${status}”',
 			_ => null,
 		} ?? switch (path) {
+			'screenTickets.card.you' => 'You',
+			'screenTickets.card.statusChanged' => ({required Object status}) => 'Status changed to “${status}”',
 			'screenTickets.card.inputPlaceholder' => 'Message to support',
 			'screenTickets.card.send' => 'Send',
 			'screenTickets.card.finishedNote' => 'The ticket is closed. Support won\'t reply to it anymore — open a new one if needed.',
@@ -7581,10 +7589,10 @@ extension on Translations {
 			'chatAction.banned' => 'You are banned from this group.',
 			'chatAction.groupsLimit' => 'You are already in the maximum number of groups.',
 			'chatAction.linkInvalid' => 'This link is invalid or has expired.',
-			'chatAction.linksLimit' => 'The invite link limit has been reached.',
-			'chatAction.usernameTaken' => 'This link is already taken.',
 			_ => null,
 		} ?? switch (path) {
+			'chatAction.linksLimit' => 'The invite link limit has been reached.',
+			'chatAction.usernameTaken' => 'This link is already taken.',
 			'chatAction.usernameInvalid' => 'The link must be 5–24 characters: Latin letters, digits and «_».',
 			'chatAction.newcomerRestricted' => 'You joined this group recently: for now you can only send text without links or media.',
 			'chatAction.slowModeWait' => 'Slow mode is on in this group — the message will be sent when the wait is over.',

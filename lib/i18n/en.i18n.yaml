@@ -635,6 +635,8 @@
   "voiceHoldHint": "Hold to record"
   "voiceDictateSpeak": "Speaking…"
   "voiceDictateTarget": "Dictate as text instead of a voice message"
+  "voiceDictateTargetLabel": "Text"
+  "voiceDictateRelease": "Release for text"
   "voiceDictateUnsupported": "Dictation is unavailable: this device has no on-device speech recognition for the app language."
   "voiceDictateFailed": "Speech recognition failed"
   "voiceRecordFailed": "Could not record a voice message"

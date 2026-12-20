@@ -661,6 +661,8 @@
   "voiceHoldHint": "Удерживайте, чтобы записать"
   "voiceDictateSpeak": "Говорите…"
   "voiceDictateTarget": "Продиктовать текстом вместо голосового"
+  "voiceDictateTargetLabel": "Текст"
+  "voiceDictateRelease": "Отпустите — текст"
   "voiceDictateUnsupported": "Диктовка недоступна: на устройстве нет офлайн-распознавания для языка приложения."
   "voiceDictateFailed": "Не удалось распознать речь"
   "voiceRecordFailed": "Не удалось записать голосовое сообщение"
