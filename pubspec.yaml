@@ -169,6 +169,9 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   build_runner: ^2.15.1
   dart_mappable_builder: ^4.9.0
+  # Тесты диктовки подменяют платформу плагина speech_to_text (его Android-
+  # автомат с «ложным концом» запроса), lib/chats/voice_dictation.dart.
+  speech_to_text_platform_interface: ^2.5.0
 
 # Локальные форки в third_party/ — при апдейте любого плагина патчи переносятся
 # вручную, а version в его pubspec.yaml должна совпадать с constraint выше.

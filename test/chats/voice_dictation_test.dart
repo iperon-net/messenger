@@ -8,15 +8,19 @@ import 'package:messenger/logger.dart';
 import 'fake_speech_api.dart';
 
 /// Диктовка на фейковом плагине с короткими таймаутами (тесты не ждут секунд).
-VoiceDictation _engine(FakeSpeechApi api, {void Function(DictationFailure)? onFailure, int maxEmptyRestarts = 3}) => VoiceDictation(
-  api: api,
-  localesTimeout: const Duration(milliseconds: 40),
-  startTimeout: const Duration(milliseconds: 40),
-  restartDelay: const Duration(milliseconds: 5),
-  restartBackoff: const Duration(milliseconds: 20),
-  finalDelay: const Duration(milliseconds: 5),
-  maxEmptyRestarts: maxEmptyRestarts,
-)..onFailure = onFailure;
+/// [android] — поведение Android-плагина (без него — как на хосте, т. е. iOS).
+VoiceDictation _engine(FakeSpeechApi api, {void Function(DictationFailure)? onFailure, int maxEmptyRestarts = 3, bool android = false}) =>
+    VoiceDictation(
+      api: api,
+      android: android,
+      localesTimeout: const Duration(milliseconds: 40),
+      startTimeout: const Duration(milliseconds: 40),
+      startGrace: const Duration(milliseconds: 40),
+      restartDelay: const Duration(milliseconds: 5),
+      restartBackoff: const Duration(milliseconds: 20),
+      finalDelay: const Duration(milliseconds: 5),
+      maxEmptyRestarts: maxEmptyRestarts,
+    )..onFailure = onFailure;
 
 /// Прокрутить очередь микрозадач.
 Future<void> _settle() async {
@@ -25,6 +29,10 @@ Future<void> _settle() async {
 
 /// Дать перезапуску после конца фразы состояться (restartDelay 5 мс).
 Future<void> _restarted() => Future<void>.delayed(const Duration(milliseconds: 40));
+
+/// Время, за которое ложный конец запроса успел бы и перезапустить слушание
+/// (restartDelay 5 мс), и сделать это с длинной паузой (restartBackoff 20 мс).
+Future<void> _noRestart() => Future<void>.delayed(const Duration(milliseconds: 60));
 
 void main() {
   setUpAll(() async {
@@ -440,16 +448,18 @@ void main() {
       expect(await dictation.finish(), isEmpty);
     });
 
-    test('Android: тишина (ошибка speech_timeout, затем notListening) — фраза сохраняется, слушание продолжается', () async {
+    test('Android: тишина (статусы конца, затем ошибка speech_timeout) — фраза сохраняется, слушание продолжается', () async {
       final api = FakeSpeechApi();
       final failures = <DictationFailure>[];
-      final dictation = _engine(api, onFailure: failures.add);
+      final dictation = _engine(api, onFailure: failures.add, android: true);
       await dictation.prepare(languageCode: 'ru');
       await dictation.start();
       api.deliver('Привет');
 
-      api.fail(message: 'error_speech_timeout');
+      // Как на устройстве: плагин гасит свой флаг и шлёт статусы, ошибка — следом.
       api.wentSilent();
+      api.ended();
+      api.fail(message: 'error_speech_timeout');
       await _restarted();
 
       expect(failures, isEmpty);
@@ -461,6 +471,87 @@ void main() {
       api.deliver('как дела');
       expect(dictation.text, 'Привет как дела');
       expect(await dictation.finish(), 'Привет как дела');
+    });
+
+    test('Android: ложный конец запроса (статус без ошибки и результата) — распознаватель жив, повтора нет', () async {
+      final api = FakeSpeechApi();
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add, android: true);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+      api.deliver('Привет');
+
+      // Таймер-сирота плагина: секунда после конца речи прошлого запроса.
+      api.wentSilent();
+      api.ended();
+      await _noRestart();
+
+      expect(api.startedLocaleIds, hasLength(1));
+      expect(dictation.listening, isTrue);
+      expect(dictation.text, 'Привет');
+      expect(failures, isEmpty);
+
+      // Сессия жива: результаты идут...
+      api.deliver('Привет, как дела');
+      expect(dictation.text, 'Привет, как дела');
+      // ...и кончается сама — как тишина на устройстве.
+      api.wentSilent();
+      api.ended();
+      api.fail(message: 'error_speech_timeout');
+      await _restarted();
+
+      expect(api.startedLocaleIds, hasLength(2));
+      expect(dictation.text, 'Привет, как дела');
+      expect(failures, isEmpty);
+      expect(await dictation.finish(), 'Привет, как дела');
+    });
+
+    test('Android: как на устройстве — тишина, ложный конец следующего запроса, снова тишина: без сбоя', () async {
+      final api = FakeSpeechApi();
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add, android: true, maxEmptyRestarts: 30);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+
+      for (var i = 0; i < 3; i++) {
+        api.wentSilent();
+        api.ended();
+        api.fail(message: 'error_speech_timeout');
+        await _restarted();
+        expect(api.startedLocaleIds, hasLength(i + 2));
+
+        // Таймер-сирота прошлого запроса: повтор на живой сессии получил бы error_client.
+        api.wentSilent();
+        api.ended();
+        await _noRestart();
+        expect(api.startedLocaleIds, hasLength(i + 2));
+        expect(dictation.listening, isTrue);
+      }
+
+      expect(failures, isEmpty);
+      await dictation.finish();
+    });
+
+    test('Android: финальный результат, затем ложный конец нового запроса — речь не теряется', () async {
+      final api = FakeSpeechApi();
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add, android: true);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+      api.deliver('Первая фраза', finalResult: true);
+      await _restarted();
+      expect(api.startedLocaleIds, hasLength(2));
+
+      api.wentSilent();
+      api.ended();
+      await _noRestart();
+      expect(api.startedLocaleIds, hasLength(2));
+      expect(dictation.listening, isTrue);
+
+      api.deliver('Вторая');
+      expect(dictation.text, 'Первая фраза Вторая');
+      expect(failures, isEmpty);
+      expect(await dictation.finish(), 'Первая фраза Вторая');
     });
 
     test('iOS: конец фразы статусом done + error_no_match — продолжаем слушать', () async {
@@ -745,17 +836,83 @@ void main() {
     test('Android: устойчивая ошибка (сеть) — не перезапускаем, объясняем один раз', () async {
       final api = FakeSpeechApi();
       final failures = <DictationFailure>[];
-      final dictation = _engine(api, onFailure: failures.add);
+      final dictation = _engine(api, onFailure: failures.add, android: true);
       await dictation.prepare(languageCode: 'ru');
       await dictation.start();
 
+      // Как на устройстве: статусы конца, затем ошибка.
+      api.wentSilent();
+      api.ended();
       api.fail(message: 'error_network');
-      api.wentSilent(); // плагин гасит сам и шлёт статус вслед
       api.fail(message: 'error_network'); // дубль
       await _restarted();
 
       expect(failures, [DictationFailure.notStarted]);
       expect(dictation.listening, isFalse);
+      expect(api.startedLocaleIds, hasLength(1));
+    });
+
+    test('Android: «занято» на старте — гасим принудительно и пробуем ещё раз, без объяснения', () async {
+      final api = FakeSpeechApi();
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add, android: true);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+
+      // Плагин подтвердил старт, а распознаватель ответил: прошлой сессии его не отдали.
+      api.fail(message: 'error_client');
+      await _restarted();
+
+      expect(failures, isEmpty);
+      expect(api.cancelCalls, 1);
+      expect(api.startedLocaleIds, hasLength(2));
+      expect(dictation.listening, isTrue);
+      await dictation.finish();
+    });
+
+    test('Android: «занято» снова на старте — слушание прекращается, один notStarted', () async {
+      final api = FakeSpeechApi();
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add, android: true);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+
+      api.fail(message: 'error_client');
+      await _restarted();
+      api.fail(message: 'error_busy');
+      await _restarted();
+
+      expect(failures, [DictationFailure.notStarted]);
+      expect(api.startedLocaleIds, hasLength(2));
+      expect(dictation.listening, isFalse);
+    });
+
+    test('Android: «занято» позже старта — это сбой слушания, без повтора', () async {
+      final api = FakeSpeechApi();
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add, android: true);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+      await _noRestart(); // запрос пережил startGrace (40 мс)
+
+      api.fail(message: 'error_client');
+      await _restarted();
+
+      expect(failures, [DictationFailure.notStarted]);
+      expect(api.startedLocaleIds, hasLength(1));
+    });
+
+    test('iOS: «занято» на старте — не лечится повтором', () async {
+      final api = FakeSpeechApi();
+      final failures = <DictationFailure>[];
+      final dictation = _engine(api, onFailure: failures.add);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+
+      api.fail(message: 'error_client');
+      await _restarted();
+
+      expect(failures, [DictationFailure.notStarted]);
       expect(api.startedLocaleIds, hasLength(1));
     });
 

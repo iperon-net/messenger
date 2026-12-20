@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:speech_to_text/speech_recognition_error.dart';
@@ -40,13 +41,23 @@ abstract interface class SpeechApi {
   Future<void> start({required String localeId, required void Function(SpeechRecognitionResult result) onResult});
 
   /// Закончить слушать без финального результата — накопленных частичных
-  /// достаточно, они уже в поле и правятся руками. Ограничена таймаутом:
-  /// зависший натив не должен держать отпущенный палец; бросает по таймауту
-  /// и при сбое.
+  /// достаточно, они уже в поле и правятся руками. На Android — гарантированно:
+  /// даже если плагин считает, что слушать уже некого (см. реализацию).
+  /// Ограничена таймаутом: зависший натив не должен держать отпущенный палец;
+  /// бросает по таймауту и при сбое.
   Future<void> cancel();
 }
 
+/// Плагин ведёт себя по-платформенно (см. `_PluginSpeechApi.cancel` и
+/// статус конца в [VoiceDictation]); в тестах платформа задаётся явно.
+final bool _hostIsAndroid = !kIsWeb && Platform.isAndroid;
+
 class _PluginSpeechApi implements SpeechApi {
+  _PluginSpeechApi({bool? android}) : android = android ?? _hostIsAndroid;
+
+  /// Плагин Android врёт о состоянии «слушаю» (см. [cancel]).
+  final bool android;
+
   // Плагин — синглтон: повторный initialize() игнорирует новые обработчики.
   // Храним колбэки активной диктовки и разворачиваем их в замыкания,
   // зарегистрированные при первой инициализации; результаты — так же, иначе
@@ -58,9 +69,22 @@ class _PluginSpeechApi implements SpeechApi {
   /// Идущая отмена: плагин общий, и старт другой диктовки не должен обгонять её.
   Future<void>? _cancelling;
 
+  /// Параметры последнего старта — их же повторяет принудительная отмена.
+  SpeechListenOptions? _options;
+
+  /// Идущие принудительные отмены: пока хоть одна не закончилась, статусы и
+  /// ошибки плагина — её события, а не диктовки.
+  int _forcing = 0;
+
   @override
-  Future<bool> initialize() =>
-      SpeechToText().initialize(onError: (error) => _onError?.call(error), onStatus: (status) => _onStatus?.call(status));
+  Future<bool> initialize() => SpeechToText().initialize(
+    onError: (error) {
+      if (_forcing == 0) _onError?.call(error);
+    },
+    onStatus: (status) {
+      if (_forcing == 0) _onStatus?.call(status);
+    },
+  );
 
   @override
   void attach({
@@ -80,24 +104,57 @@ class _PluginSpeechApi implements SpeechApi {
   Future<void> start({required String localeId, required void Function(SpeechRecognitionResult result) onResult}) async {
     await _cancelling; // сама ограничена таймаутом
     _onResult = onResult;
-    return SpeechToText().listen(
-      onResult: (result) => _onResult?.call(result),
-      listenOptions: SpeechListenOptions(
-        localeId: localeId,
-        partialResults: true,
-        onDevice: true,
-        listenMode: ListenMode.dictation,
-        cancelOnError: true,
-      ),
+    final options = SpeechListenOptions(
+      localeId: localeId,
+      partialResults: true,
+      onDevice: true,
+      listenMode: ListenMode.dictation,
+      cancelOnError: true,
     );
+    _options = options;
+    return SpeechToText().listen(onResult: (result) => _onResult?.call(result), listenOptions: options);
   }
 
   @override
   Future<void> cancel() {
-    final cancel = _cancelling = SpeechToText().cancel().timeout(cancelTimeout);
+    // Гасим события только принудительной пары: обычная отмена — как была.
+    final forced = _force;
+    if (forced) _forcing++;
+    final cancel = _cancelling = _stopRecognizer().timeout(cancelTimeout).whenComplete(() {
+      if (forced) _forcing--;
+    });
     return cancel.whenComplete(() {
       if (identical(_cancelling, cancel)) _cancelling = null;
     });
+  }
+
+  /// Принудительная отмена — на Android и когда через нас уже стартовали.
+  bool get _force => android && _options != null;
+
+  /// Гасит распознаватель, даже когда плагин думает, что слушать уже некого.
+  ///
+  /// Android-плагин отменяет только из своего состояния «слушаю», а состояние
+  /// это врёт: офлайн-распознаватель Google сообщает `onEndOfSpeech` дважды за
+  /// сессию, плагин держит таймер только второго, и первый («сирота») через
+  /// секунду после конца речи отмечает «не слушаю» — хотя сессия жива. После
+  /// этого `cancel` уходит в пустоту: микрофон остаётся открытым после
+  /// отпускания пальца, а следующий старт получает `error_client`. Поэтому
+  /// перед отменой стартуем: плагин либо ответит «уже слушаю» (тогда это
+  /// обычная отмена), либо вернёт себе флаг «слушаю» — и отмена доходит до
+  /// распознавателя. События пары до диктовки не доходят (см. `cancel`).
+  Future<void> _stopRecognizer() async {
+    if (!_force) return SpeechToText().cancel();
+    final starting = SpeechToText().listen(onResult: (_) {}, listenOptions: _options!);
+    try {
+      // Отмена — вдогонку, не дожидаясь ответа на старт: иначе распознаватель
+      // успеет ответить на него «занято» (сессия-то жива), плагин снова решит,
+      // что слушать некому, — и отмене снова будет некого гасить.
+      await SpeechToText().cancel();
+    } finally {
+      // Старт мог и не пройти — не важно: отмену уже послали. Его сбой
+      // глушим, иначе останется непойманным.
+      await starting.then((_) {}, onError: (Object e) => getIt.get<Logger>().debug('voice dictation: forced cancel start rejected: $e'));
+    }
   }
 
   /// Отмена обычно мгновенна; дольше — натив завис.
@@ -152,8 +209,13 @@ const _fatalErrors = {
 /// повторять одно и то же бессмысленно.
 const _utteranceEndErrors = {'error_speech_timeout', 'error_no_match'};
 
-/// Статусы конца запроса, после которых слушание продолжается: Android
-/// шлёт notListening (ошибки приходят до него), iOS — done.
+/// Ошибки «распознаватель занят»: на старте запроса значит, что прошлую
+/// сессию плагин не погасил (Android, см. `_PluginSpeechApi.cancel`).
+const _busyErrors = {'error_client', 'error_busy'};
+
+/// Статусы конца запроса, после которых слушание продолжается (iOS — done;
+/// Android шлёт notListening/done перед ошибкой, но там запрос кончают
+/// только ошибка и финальный результат — см. `VoiceDictation._onStatus`).
 const _endStatuses = {SpeechToText.notListeningStatus, SpeechToText.doneStatus};
 
 /// Диктовка при записи голосового (план 28): пока палец держит микрофон и
@@ -164,16 +226,24 @@ const _endStatuses = {SpeechToText.notListeningStatus, SpeechToText.doneStatus};
 class VoiceDictation extends ChangeNotifier {
   VoiceDictation({
     SpeechApi? api,
+    bool? android,
     this.localesTimeout = defaultLocalesTimeout,
     this.startTimeout = defaultStartTimeout,
+    this.startGrace = defaultStartGrace,
     this.restartDelay = defaultRestartDelay,
     this.restartBackoff = defaultRestartBackoff,
     this.maxEmptyRestarts = defaultMaxEmptyRestarts,
     this.finalDelay = defaultFinalDelay,
-  }) : _api = api ?? sharedApi;
+  }) : android = android ?? _hostIsAndroid,
+       _api = api ?? _PluginSpeechApi(android: android);
 
-  static final SpeechApi sharedApi = _PluginSpeechApi();
+  /// Настоящий плагин для тестов его Android-поведения (с подменой платформы).
+  @visibleForTesting
+  static SpeechApi pluginApi({required bool android}) => _PluginSpeechApi(android: android);
 
+  /// Android-плагин: статус конца запроса — не конец (см. [_onStatus]), «занято»
+  /// на старте лечится повтором, отмена — принудительная.
+  final bool android;
   final SpeechApi _api;
 
   /// Владелец общего плагина — диктовка, начавшая слушать последней: на неё
@@ -184,6 +254,12 @@ class VoiceDictation extends ChangeNotifier {
   /// Плагин подтверждает старт только колбэком «listening»; дольше — сбой.
   static const defaultStartTimeout = Duration(seconds: 2);
   final Duration startTimeout;
+
+  /// Запрос, сорвавшийся «занято» раньше этого срока после старта, считается
+  /// не начавшимся: прошлую сессию плагин не погасил, лечится повтором.
+  static const defaultStartGrace = Duration(seconds: 1);
+  final Duration startGrace;
+  bool _busyRetried = false;
 
   /// `locales()` Android умеет не отвечать вовсе (сбой `checkRecognitionSupport`
   /// глотается плагином) — не вешаем подготовку.
@@ -258,6 +334,10 @@ class VoiceDictation extends ChangeNotifier {
   /// не должно планировать второй запуск.
   bool _restarting = false;
   Stopwatch? _listenClock;
+
+  /// Сколько времени прошло с выдачи запроса плагину: «занято» различается по
+  /// нему, а плагин Android отвечает ошибкой раньше, чем движок узнает старт.
+  Stopwatch? _requestClock;
   String? _loggedLocale;
 
   /// Зону «Текст» можно показывать.
@@ -322,7 +402,7 @@ class VoiceDictation extends ChangeNotifier {
     _notify();
   }
 
-  /// Начать диктовку (палец дошёл до кружка «→A»). `true` — распознаватель
+  /// Начать диктовку (палец дошёл до цели «Текст»). `true` — распознаватель
   /// слушает; `false` — не смог, и об этом уже сказано в [onFailure].
   Future<bool> start() async {
     final localeId = _localeId;
@@ -339,6 +419,7 @@ class VoiceDictation extends ChangeNotifier {
     _restart?.cancel();
     _session++;
     _active = true;
+    _busyRetried = false;
     _phrases
       ..clear()
       ..add('');
@@ -351,6 +432,7 @@ class VoiceDictation extends ChangeNotifier {
   Future<bool> _listen() async {
     final session = _session;
     final request = ++_request;
+    _requestClock = Stopwatch()..start();
     // Прошлая фраза закончилась — дальнейшее говорится в новую ячейку.
     _beginPhrase();
     final started = Completer<DictationFailure?>();
@@ -461,6 +543,11 @@ class VoiceDictation extends ChangeNotifier {
     // Плагин отдаёт «done» и вместо нативного doneNoResult (Dart-слой
     // подменяет): без ошибки это конец фразы, со сбоем следом придёт ошибка.
     if (!_endStatuses.contains(status)) return;
+    // Android: статус конца — не конец. Ошибка придёт следом, и её ждём; без
+    // ошибки это «ложный конец» — плагин решил, что слушать некому, а
+    // распознаватель жив (см. `_PluginSpeechApi.cancel`): слушим дальше,
+    // иначе повтор на живой сессии получает error_client.
+    if (android) return;
     // Финальный результат приходит до статуса или сразу после — повтор
     // начнётся не раньше паузы.
     final wasListening = _listening;
@@ -497,14 +584,28 @@ class VoiceDictation extends ChangeNotifier {
     }
     if (wasListening) _notify();
     if (!_active) return;
-    // Палец держат: «тишина» — фраза кончилась, слушаем дальше; сеть, занятый
-    // распознаватель, сбой звука — повторять бессмысленно, и отложенный
-    // статусом повтор тоже отменяем (iOS шлёт статус конца до ошибки).
-    if (utteranceEnd) {
+    // Палец держат: «тишина» — фраза кончилась, слушаем дальше; «занято» на
+    // старте — не погашена прошлая сессия, гасим и пробуем снова. Сеть, сбой
+    // звука — повторять бессмысленно, и отложенный статусом повтор тоже
+    // отменяем (iOS шлёт статус конца до ошибки).
+    if (utteranceEnd || (wasListening && _retryBusy(error.errorMsg))) {
       _scheduleRestart();
     } else if (wasListening || _restart?.isActive == true) {
       _interrupt();
     }
+  }
+
+  /// «Занято» сразу после старта на Android: плагин не погасил прошлую
+  /// сессию. Один раз за удержание гасим её принудительно — и слушаем дальше,
+  /// пользователю нечего объяснять.
+  bool _retryBusy(String message) {
+    if (!android || _busyRetried || !_busyErrors.contains(message)) return false;
+    final clock = _requestClock;
+    if (clock == null || clock.elapsed > startGrace) return false; // сбой не на старте
+    _busyRetried = true;
+    _log.warning('voice dictation: recognizer busy at start, cancelling hard and retrying');
+    unawaited(_cancelIfFree('cancel after busy start'));
+    return true;
   }
 
   void _beginPhrase() {

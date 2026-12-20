@@ -1,0 +1,244 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:messenger/chats/voice_dictation.dart';
+import 'package:messenger/di.dart';
+import 'package:messenger/logger.dart';
+import 'package:speech_to_text/speech_to_text.dart';
+import 'package:speech_to_text_platform_interface/speech_to_text_platform_interface.dart';
+
+/// Плагин `speech_to_text` на Android с офлайн-распознавателем Google —
+/// как он вёл себя на эмуляторе (API 36), с настоящим движком и настоящей
+/// прослойкой над плагином. Повторяет автомат Kotlin-стороны: `cancel`
+/// работает только из флага плагина «слушаю», старт поверх живой сессии
+/// получает `error_client`, а таймер-сирота после `onEndOfSpeech` отмечает
+/// «не слушаю», хотя сессия жива (распознаватель шлёт onEndOfSpeech дважды,
+/// плагин держит таймер только второго).
+class _AndroidPlugin extends SpeechToTextPlatform {
+  /// Флаг `listening` плагина: по нему решают `cancel` и `startListening`.
+  bool pluginListening = false;
+
+  /// Сессии распознавателя с открытым микрофоном — плагин может о них не знать.
+  int liveSessions = 0;
+  int starts = 0;
+
+  /// Состояние между тестами. Обработчики не трогаем: синглтон плагина
+  /// регистрирует их на платформе один раз, при первой инициализации.
+  void reset() {
+    pluginListening = false;
+    liveSessions = 0;
+    starts = 0;
+  }
+
+  @override
+  Future<bool> hasPermission() async => true;
+
+  @override
+  Future<bool> initialize({debugLogging = false, List<SpeechConfigOption>? options}) async => true;
+
+  @override
+  Future<List<dynamic>> locales() async => ['ru_RU:Русский'];
+
+  @override
+  Future<bool> listen({
+    String? localeId,
+    partialResults = true,
+    onDevice = false,
+    int listenMode = 0,
+    sampleRate = 0,
+    SpeechListenOptions? options,
+  }) async {
+    if (pluginListening) return false; // isListening() → success(false)
+    starts++;
+    pluginListening = true; // notifyListening(true)
+    onStatus?.call(SpeechToText.listeningStatus);
+    if (liveSessions > 0) {
+      // Прошлая сессия жива: распознаватель отклоняет старт.
+      scheduleMicrotask(() => fail('error_client'));
+    } else {
+      liveSessions++;
+    }
+    return true;
+  }
+
+  @override
+  Future<void> cancel() async {
+    if (!pluginListening) return; // isNotListening() → «некого отменять»
+    liveSessions = 0; // speechRecognizer.cancel()
+    _pluginStoppedListening();
+  }
+
+  /// `onError` распознавателя: плагин гасит свой флаг (статусы конца),
+  /// затем шлёт ошибку. Саму сессию не трогает.
+  void fail(String message) {
+    if (pluginListening) _pluginStoppedListening();
+    onError?.call(jsonEncode({'errorMsg': message, 'permanent': true}));
+  }
+
+  /// Таймер-сирота: плагин решил, что слушать некому, а сессия жива.
+  void fakeEnd() {
+    if (!pluginListening) return; // notifyListening: состояния совпали
+    pluginListening = false;
+    _pluginStoppedListening();
+  }
+
+  /// Сессия кончилась тишиной: ошибка конца фразы.
+  void endWithSilence() {
+    liveSessions = 0;
+    fail('error_speech_timeout');
+  }
+
+  /// Частичный результат живой сессии.
+  void partial(String text) => _result(text, 0);
+
+  /// Финальный результат: сессия распознавателя закончена, флаг плагина
+  /// остаётся «слушаю» (onResults его не трогает).
+  void finalResult(String text) {
+    liveSessions = 0;
+    _result(text, 2);
+  }
+
+  void _pluginStoppedListening() {
+    pluginListening = false;
+    onStatus?.call(SpeechToText.notListeningStatus);
+    onStatus?.call('doneNoResult');
+  }
+
+  void _result(String text, int resultType) => onTextRecognition?.call(
+    jsonEncode({
+      'alternates': [
+        {'recognizedWords': text, 'confidence': 0.9},
+      ],
+      'resultType': resultType,
+    }),
+  );
+}
+
+/// Движок с короткими таймаутами над настоящей прослойкой плагина.
+VoiceDictation _engine(SpeechApi api, {void Function(DictationFailure)? onFailure}) => VoiceDictation(
+  api: api,
+  android: true,
+  localesTimeout: const Duration(milliseconds: 40),
+  startTimeout: const Duration(milliseconds: 40),
+  startGrace: const Duration(milliseconds: 40),
+  restartDelay: const Duration(milliseconds: 5),
+  restartBackoff: const Duration(milliseconds: 20),
+  finalDelay: const Duration(milliseconds: 5),
+)..onFailure = onFailure;
+
+/// Дать перезапуску после конца фразы состояться (пауза повтора — до 20 мс).
+Future<void> _restarted() => Future<void>.delayed(const Duration(milliseconds: 40));
+
+/// Время, за которое ложный конец запроса успел бы перезапустить слушание.
+Future<void> _noRestart() => Future<void>.delayed(const Duration(milliseconds: 60));
+
+void main() {
+  final plugin = _AndroidPlugin();
+  // Плагин — синглтон: прослойка тоже одна на все тесты, каждый движок
+  // перехватывает её обработчики своим start.
+  late SpeechApi api;
+
+  setUpAll(() async {
+    await getIt.reset();
+    getIt.registerSingleton<Logger>(Logger());
+    SpeechToTextPlatform.instance = plugin;
+    api = VoiceDictation.pluginApi(android: true);
+  });
+
+  setUp(plugin.reset);
+
+  tearDown(() async {
+    // Диктовки тестов никто не dispose-ит: плагин остался бы за прошлой.
+    VoiceDictation.debugResetOwner();
+  });
+
+  test('тишина на эмуляторе: конец запроса, таймер-сирота, снова тишина — без «не удалось распознать речь»', () async {
+    final failures = <DictationFailure>[];
+    final dictation = _engine(api, onFailure: failures.add);
+    await dictation.prepare(languageCode: 'ru');
+    expect(await dictation.start(), isTrue);
+    expect(plugin.liveSessions, 1);
+
+    for (var i = 0; i < 3; i++) {
+      plugin.endWithSilence();
+      await _restarted();
+      expect(plugin.liveSessions, 1); // повтор слушает
+
+      plugin.fakeEnd();
+      await _noRestart();
+      expect(plugin.starts, i + 2); // а повтора на живой сессии нет
+      expect(dictation.listening, isTrue);
+    }
+    expect(failures, isEmpty);
+
+    // Палец отпущен, пока плагин считает, что слушать некому: микрофон закрыт.
+    expect(await dictation.finish(), '');
+    expect(plugin.liveSessions, 0);
+    expect(plugin.pluginListening, isFalse);
+    expect(plugin.starts, 5); // старт, три повтора и пара принудительной отмены
+  });
+
+  test('речь: финал, повтор, таймер-сирота поверх нового запроса — текст растёт, ничего не теряется', () async {
+    final failures = <DictationFailure>[];
+    final dictation = _engine(api, onFailure: failures.add);
+    await dictation.prepare(languageCode: 'ru');
+    await dictation.start();
+
+    plugin.partial('При');
+    plugin.finalResult('Привет');
+    await _restarted();
+    expect(plugin.starts, 2);
+    expect(plugin.liveSessions, 1);
+    expect(dictation.text, 'Привет');
+
+    plugin.fakeEnd();
+    await _noRestart();
+    expect(plugin.starts, 2);
+    expect(dictation.listening, isTrue);
+
+    plugin.partial('как де');
+    plugin.finalResult('как дела');
+    await _restarted();
+    expect(dictation.text, 'Привет как дела');
+    // Флаг плагина после сироты — «не слушаю»: финал гасится принудительной парой.
+    expect(plugin.starts, 4);
+    expect(plugin.liveSessions, 1);
+    expect(plugin.pluginListening, isTrue);
+    expect(failures, isEmpty);
+
+    expect(await dictation.finish(), 'Привет как дела');
+    expect(plugin.liveSessions, 0);
+  });
+
+  test('«занято» на старте: прошлую сессию плагин не погасил — гасим принудительно и слушаем дальше', () async {
+    plugin.liveSessions = 1; // «зомби»: микрофон открыт, плагин об этом не знает
+    final failures = <DictationFailure>[];
+    final dictation = _engine(api, onFailure: failures.add);
+    await dictation.prepare(languageCode: 'ru');
+    expect(await dictation.start(), isTrue); // плагин подтвердил, распознаватель ответил error_client
+    await _restarted();
+
+    expect(failures, isEmpty);
+    expect(plugin.liveSessions, 1);
+    expect(plugin.pluginListening, isTrue);
+    expect(plugin.starts, 3); // отклонённый старт, пара принудительной отмены, повтор
+    expect(dictation.listening, isTrue);
+
+    await dictation.finish();
+    expect(plugin.liveSessions, 0);
+  });
+
+  test('принудительная отмена не выдаёт себя за слушание', () async {
+    final statuses = <String>[];
+    api.attach(onStatus: statuses.add);
+    await api.start(localeId: 'ru_RU', onResult: (_) {});
+    plugin.fakeEnd();
+    statuses.clear();
+
+    await api.cancel();
+
+    expect(statuses, isEmpty);
+    expect(plugin.liveSessions, 0);
+  });
+}
