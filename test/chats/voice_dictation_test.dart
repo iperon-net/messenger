@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/chats/voice_dictation.dart';
 import 'package:messenger/di.dart';
 import 'package:messenger/logger.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 
 import 'fake_speech_api.dart';
 
@@ -77,6 +78,12 @@ void main() {
       expect(dictationLocaleId('ru', ['ru_RU']), 'ru_RU');
       expect(dictationLocaleId('ru', ['ru']), 'ru');
     });
+
+    test('локаль по умолчанию без списка: язык с известным регионом', () {
+      expect(defaultDictationLocale('ru'), 'ru-RU');
+      expect(defaultDictationLocale('EN'), 'en-US');
+      expect(defaultDictationLocale('fr'), isNull); // регион не знаем — список нужен
+    });
   });
 
   group('VoiceDictation: подготовка', () {
@@ -119,9 +126,40 @@ void main() {
       expect(dictation.ready, isFalse);
     });
 
-    test('сбой locales не бросает — не готово, при следующем нажатии пробует снова', () async {
+    test('списка языков нет — локаль по умолчанию: готово, поддержку языка подтвердит сам старт', () async {
       final api = FakeSpeechApi()..localesError = Exception('no locales');
       final dictation = _engine(api);
+
+      await dictation.prepare(languageCode: 'ru');
+      expect(dictation.ready, isTrue);
+
+      // Не просили список повторно: локаль по умолчанию уже выбрана...
+      expect(api.localesCalls, 1);
+      await dictation.start();
+      expect(api.startedLocaleIds, ['ru-RU']);
+      await dictation.finish();
+    });
+
+    test('списка нет и регион языка по умолчанию неизвестен — не готово, при следующем нажатии пробует снова', () async {
+      final api = FakeSpeechApi()
+        ..localesError = Exception('no locales')
+        ..localesResult = [LocaleName('de-DE', 'German')];
+      final dictation = _engine(api);
+
+      await dictation.prepare(languageCode: 'de');
+      expect(dictation.ready, isFalse);
+
+      api.localesError = null;
+      await dictation.prepare(languageCode: 'de');
+      expect(api.localesCalls, 2);
+      expect(dictation.ready, isTrue); // в списке есть de-DE
+    });
+
+    test('Android без моста, сбой locales — не готово, при следующем нажатии пробует снова', () async {
+      // Плагин слушает сам: списка языков не заменить — поздний ответ на наш
+      // запрос (временный распознаватель плагина) может убить уже идущую сессию.
+      final api = FakeSpeechApi()..localesError = Exception('no locales');
+      final dictation = _engine(api, android: true);
 
       await dictation.prepare(languageCode: 'ru');
       expect(dictation.ready, isFalse);
@@ -133,10 +171,10 @@ void main() {
     });
 
     test(
-      'locales не отвечает (плагин глотает сбой checkRecognitionSupport) — не готово по таймауту, повтор на следующем нажатии',
+      'Android без моста: locales не отвечает (плагин глотает сбой checkRecognitionSupport) — не готово по таймауту, повтор на следующем нажатии',
       () async {
         final api = FakeSpeechApi()..localesGate = Completer<void>();
-        final dictation = _engine(api);
+        final dictation = _engine(api, android: true);
 
         await dictation.prepare(languageCode: 'ru');
         expect(dictation.ready, isFalse);
@@ -148,6 +186,25 @@ void main() {
         expect(dictation.ready, isTrue);
       },
     );
+
+    test('Android с мостом — список языков не спрашиваем: локаль по умолчанию', () async {
+      // Мост есть (fed) — список плагина не нужен и опасен (см. _skipLocales).
+      final api = FakeSpeechApi();
+      final dictation = VoiceDictation(
+        api: api,
+        android: true,
+        fed: true,
+        segmented: true,
+        localesTimeout: const Duration(milliseconds: 40),
+      );
+
+      await dictation.prepare(languageCode: 'ru');
+      expect(api.localesCalls, 0);
+      expect(dictation.ready, isTrue);
+      await dictation.start();
+      expect(api.startedLocaleIds, ['ru-RU']);
+      await dictation.finish();
+    });
 
     test('параллельные prepare не гоняют общий плагин дважды', () async {
       final api = FakeSpeechApi()..initializeGate = Completer<bool>();
@@ -164,6 +221,20 @@ void main() {
       expect(api.initializeCalls, 1);
       expect(api.localesCalls, 1);
       expect(dictation.ready, isTrue);
+    });
+
+    test('чат закрыли, пока готовился — дальше ничего не спрашивает: список языков на Android вредит открытым чатам', () async {
+      final api = FakeSpeechApi()..initializeGate = Completer<bool>();
+      final dictation = _engine(api, android: true);
+
+      final preparing = dictation.prepare(languageCode: 'ru');
+      await _settle();
+      dictation.dispose();
+      api.initializeGate!.complete(true);
+      await preparing;
+
+      expect(api.localesCalls, 0);
+      expect(dictation.ready, isFalse);
     });
 
     test('чужая подготовка не отбирает плагин у слушающего и не ре-инициализирует', () async {

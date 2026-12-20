@@ -287,6 +287,18 @@ String? dictationLocaleId(String languageCode, Iterable<String> supported) {
   return matches.contains(preferred) ? byNormalized[preferred] : byNormalized[matches.first];
 }
 
+/// Локаль по умолчанию, когда список языков недоступен — плагин его не
+/// ответил или его не спрашивали (Android с мостом, см.
+/// `VoiceDictation._skipLocales`): язык приложения с известным регионом
+/// (`ru` → `ru-RU`). Умеет ли устройство этот язык, подтвердит или отвергнет
+/// сам старт распознавания (`error_language_unavailable` и прочие — сбой
+/// устройства, как и по списку).
+String? defaultDictationLocale(String languageCode) {
+  final code = languageCode.toLowerCase();
+  final region = _defaultRegions[code];
+  return region == null ? null : '$code-$region';
+}
+
 /// Чем кончилась неудачная попытка диктовки — чем объяснить пользователю.
 enum DictationFailure {
   /// Устройство не умеет: нет on-device-модели для языка приложения,
@@ -469,7 +481,25 @@ class VoiceDictation extends ChangeNotifier {
 
   /// Список локалей получен; иначе пробуем снова при следующем нажатии.
   bool _localesLoaded = false;
+
   List<String> _locales = const [];
+
+  /// Мост в этом процессе уже был нашим ([_upgradeToFed]): отсюда список
+  /// языков плагина не спрашивает ни один чат — и после отказа моста
+  /// ([_leaveFed]): отказ натив запоминает на весь процесс, новый чат снова
+  /// уходит плагину.
+  static bool _bridgeUsed = false;
+
+  /// Список языков не спрашиваем — Android, где мост наш (сейчас или раньше):
+  /// язык подтвердит сама сессия распознавания, а запрос списка плагином —
+  /// временный распознаватель с `checkRecognitionSupport` и `destroy` — после
+  /// первой же сессии моста убивает все следующие (`error_server_disconnected`,
+  /// эмулятор API 36). До первой сессии безвреден, поэтому плагин без моста
+  /// (Android ниже 13) его спрашивает, как раньше. Список к тому же умеет
+  /// вовсе не отвечать: сбой `checkRecognitionSupport` плагин глотает
+  /// (0.0.716 — на телефоне с Android каждое нажатие оставалось без текста).
+  bool get _skipLocales => android && (fed || _bridgeUsed);
+
   String? _localeId;
 
   /// Устройство не умеет (см. [_fatalErrors]) — зону «Текст» больше не
@@ -566,7 +596,17 @@ class VoiceDictation extends ChangeNotifier {
         return;
       }
     }
-    if (!_localesLoaded) {
+    // Чат закрыли, пока инициализировались: дальше (мост, список языков)
+    // закрытому делать нечего — список языков на Android и вовсе вредит
+    // распознавателю чатов, что открыты.
+    if (_disposed) return;
+    // Android: сначала мост. Умеет читать звук записи — список языков плагина
+    // не нужен (и вреден, см. [_skipLocales]): язык даём по умолчанию, его
+    // подтверждает сама сессия. Без моста — как раньше: список выбирает
+    // локаль для плагина.
+    if (!fed) await _upgradeToFed();
+    if (_disposed) return;
+    if (!_localesLoaded && !_skipLocales) {
       try {
         final locales = await _api.locales().timeout(localesTimeout);
         _locales = locales.map((locale) => locale.localeId).toList();
@@ -577,14 +617,22 @@ class VoiceDictation extends ChangeNotifier {
         _log.handle(e, s, 'voice dictation: locales failed');
       }
     }
-    _localeId = dictationLocaleId(languageCode, _locales);
-    // До уведомления: слушатели не должны увидеть «готов, но жест плана 28» там,
-    // где запись с текстом всё-таки есть.
-    if (_localeId != null && !fed) await _upgradeToFed();
+    // Списка не было — локаль по умолчанию (язык подтвердит старт), кроме
+    // плагина Android: ответ на наш запрос может прийти с опозданием и убить
+    // уже идущую сессию (см. [_skipLocales]), там дождёмся списка. Список
+    // есть, языка в нём нет — устройство его не умеет.
+    _localeId =
+        dictationLocaleId(languageCode, _locales) ??
+        (_localesLoaded || (android && !_skipLocales) ? null : defaultDictationLocale(languageCode));
     if (_loggedLocale != '$fed/$_localeId/$languageCode') {
       _loggedLocale = '$fed/$_localeId/$languageCode';
+      final source = _localesLoaded
+          ? '${_locales.length} locales'
+          : _localeId == null
+          ? 'no locale list'
+          : 'default locale, no locale list';
       _log.info(
-        'voice dictation: prepared, locale ${_localeId ?? 'none'} for $languageCode (${_locales.length} locales), '
+        'voice dictation: prepared, locale ${_localeId ?? 'none'} for $languageCode ($source), '
         '${fed ? 'recognizer takes the recording audio' : 'recognizer listens itself'}',
       );
     }
@@ -608,6 +656,7 @@ class VoiceDictation extends ChangeNotifier {
     _api = _androidBridgeApi;
     segmented = true;
     fed = true;
+    _bridgeUsed = true;
     _log.info('voice dictation: recognizer takes the recording audio (Android bridge)');
   }
 
@@ -795,9 +844,13 @@ class VoiceDictation extends ChangeNotifier {
     });
   }
 
-  /// Тестам: общий плагин остался у диктовки прошлого теста.
+  /// Тестам: общее состояние движка осталось от прошлого теста — плагин за
+  /// его диктовкой, признак моста за его записью с текстом.
   @visibleForTesting
-  static void debugResetOwner() => _owner = null;
+  static void debugResetOwner() {
+    _owner = null;
+    _bridgeUsed = false;
+  }
 
   @override
   void dispose() {

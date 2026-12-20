@@ -24,12 +24,23 @@ class _AndroidPlugin extends SpeechToTextPlatform {
   int liveSessions = 0;
   int starts = 0;
 
+  /// Язык последнего старта — как его получил плагин.
+  String? lastLocale;
+
+  /// Запросы списка языков; [localesHang] — плагин не отвечает вовсе (сбой
+  /// `checkRecognitionSupport` он глотает).
+  int localeRequests = 0;
+  bool localesHang = false;
+
   /// Состояние между тестами. Обработчики не трогаем: синглтон плагина
   /// регистрирует их на платформе один раз, при первой инициализации.
   void reset() {
     pluginListening = false;
     liveSessions = 0;
     starts = 0;
+    lastLocale = null;
+    localeRequests = 0;
+    localesHang = false;
   }
 
   @override
@@ -39,7 +50,11 @@ class _AndroidPlugin extends SpeechToTextPlatform {
   Future<bool> initialize({debugLogging = false, List<SpeechConfigOption>? options}) async => true;
 
   @override
-  Future<List<dynamic>> locales() async => ['ru_RU:Русский'];
+  Future<List<dynamic>> locales() async {
+    localeRequests++;
+    if (localesHang) return Completer<List<dynamic>>().future;
+    return ['ru_RU:Русский'];
+  }
 
   @override
   Future<bool> listen({
@@ -52,6 +67,7 @@ class _AndroidPlugin extends SpeechToTextPlatform {
   }) async {
     if (pluginListening) return false; // isListening() → success(false)
     starts++;
+    lastLocale = localeId;
     pluginListening = true; // notifyListening(true)
     onStatus?.call(SpeechToText.listeningStatus);
     if (liveSessions > 0) {
@@ -317,13 +333,17 @@ void main() {
       finalWait: const Duration(milliseconds: 200),
     )..onFailure = failures?.add;
 
-    test('мост умеет — после подготовки запись с текстом: запросы идут в мост, плагин остаётся разрешением и локалями', () async {
+    test('мост умеет — после подготовки запись с текстом: запросы идут в мост, список языков у плагина не спрашиваем', () async {
       final failures = <DictationFailure>[];
       final dictation = engine(failures: failures);
       expect(dictation.fed, isFalse);
 
       await dictation.prepare(languageCode: 'ru');
       expect(count('supported'), 1);
+      // Список не нужен: язык по умолчанию, подтверждает его сама сессия. И
+      // опасен: временный распознаватель плагина после сессии моста убивает
+      // следующие.
+      expect(plugin.localeRequests, 0);
       expect(dictation.fed, isTrue);
       expect(dictation.segmented, isTrue);
       expect(dictation.ready, isTrue);
@@ -332,7 +352,7 @@ void main() {
       final started = dictation.start();
       await Future<void>.delayed(Duration.zero);
       expect(calls.last.method, 'start');
-      expect(calls.last.arguments, {'localeId': 'ru_RU'});
+      expect(calls.last.arguments, {'localeId': 'ru-RU'});
       event({'event': 'status', 'value': 'listening'});
       expect(await started, isTrue);
 
@@ -367,6 +387,11 @@ void main() {
       expect(count('end'), 1);
       expect(count('cancel'), 1);
       expect(failures, isEmpty);
+
+      // После сессии моста — тем более не спрашиваем.
+      await dictation.prepare(languageCode: 'ru');
+      expect(plugin.localeRequests, 0);
+      dictation.dispose();
     });
 
     test('мост не умеет — остаёмся с плагином и жестом плана 28', () async {
@@ -378,11 +403,66 @@ void main() {
       expect(dictation.fed, isFalse);
       expect(dictation.segmented, isFalse);
       expect(dictation.ready, isTrue);
+      expect(plugin.localeRequests, 1); // плагину нужна локаль из его списка
       expect(await dictation.start(), isTrue);
       expect(plugin.starts, 1); // слушает плагин
+      expect(plugin.lastLocale, 'ru_RU');
       expect(count('start'), 0);
       expect(await dictation.finish(), '');
       expect(failures, isEmpty);
+    });
+
+    test('плагин не отвечает на список языков — без моста не готово (0.0.716), мосту список и не нужен', () async {
+      plugin.localesHang = true;
+      final failures = <DictationFailure>[];
+      final dictation = engine(failures: failures);
+
+      // Без моста (Android ниже 13) списком не пренебрегаем: поздний ответ
+      // плагина убил бы уже идущую сессию. Текста нет — как было.
+      supportedAnswer = false;
+      await dictation.prepare(languageCode: 'ru');
+      expect(plugin.localeRequests, 1);
+      expect(dictation.ready, isFalse);
+
+      supportedAnswer = true;
+      await dictation.prepare(languageCode: 'ru');
+      expect(dictation.fed, isTrue);
+      expect(dictation.ready, isTrue);
+      expect(plugin.localeRequests, 1); // нового запроса не было
+      final started = dictation.start();
+      await Future<void>.delayed(Duration.zero);
+      expect(calls.last.arguments, {'localeId': 'ru-RU'});
+      event({'event': 'status', 'value': 'listening'});
+      expect(await started, isTrue);
+      expect(await dictation.finish(), '');
+      expect(failures, isEmpty);
+      dictation.dispose();
+    });
+
+    test('отказ моста запоминается на процесс: другой чат без моста — список языков не спрашивает, язык по умолчанию', () async {
+      final first = engine();
+      await first.prepare(languageCode: 'ru');
+      expect(first.fed, isTrue);
+      final started = first.start();
+      await Future<void>.delayed(Duration.zero);
+      event({'event': 'error', 'message': 'audio_source_unsupported'});
+      expect(await started, isFalse);
+      expect(first.fed, isFalse);
+      await first.finish();
+      first.dispose();
+
+      // Натив запомнил отказ: новый чат сразу с плагином — список языков после
+      // сессии моста вредит распознавателю, а язык по умолчанию есть.
+      supportedAnswer = false;
+      final second = engine();
+      await second.prepare(languageCode: 'ru');
+      expect(second.fed, isFalse);
+      expect(plugin.localeRequests, 0);
+      expect(second.ready, isTrue);
+      expect(await second.start(), isTrue);
+      expect(plugin.lastLocale, 'ru-RU');
+      expect(await second.finish(), '');
+      second.dispose();
     });
 
     test('мост не ответил — как «не умеет», подготовка не сорвана; в следующий раз проверится снова', () async {
@@ -391,11 +471,14 @@ void main() {
       await dictation.prepare(languageCode: 'ru');
       expect(dictation.fed, isFalse);
       expect(dictation.ready, isTrue);
+      expect(plugin.localeRequests, 1); // пока без моста — язык из списка плагина
 
       supportedFailure = null;
       await dictation.prepare(languageCode: 'ru');
       expect(count('supported'), 2);
       expect(dictation.fed, isTrue);
+      await dictation.prepare(languageCode: 'ru'); // список больше не нужен
+      expect(plugin.localeRequests, 1);
       dictation.dispose();
     });
   });
