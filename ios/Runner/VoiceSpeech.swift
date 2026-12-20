@@ -27,7 +27,10 @@ import Speech
 ///   финального результата;
 /// - `cancel` {restarting} → закончить распознавание без финального результата;
 ///   `restarting` — сейчас начнётся новый запрос (конец фразы), звук копится
-///   для него.
+///   для него;
+/// - `supported` → умеет ли натив кормить распознаватель чужим звуком. Метод
+///   для Android (там он проверяет `EXTRA_AUDIO_SOURCE`): на iOS буферами
+///   кормит всегда — `true`.
 /// События (канал `net.iperon.messenger/voice_speech/events`) — те же, что у
 /// плагина: `status` {value: `listening` | `done`}, `error` {message,
 /// permanent}, `result` {alternates: [{words, confidence}], final}.
@@ -130,6 +133,8 @@ final class VoiceSpeech: NSObject, FlutterStreamHandler, SFSpeechRecognitionTask
         self.request?.endAudio()
       }
       result(nil)
+    case "supported":
+      result(true)
     case "cancel":
       let restarting = args["restarting"] as? Bool ?? false
       queue.async { [weak self] in

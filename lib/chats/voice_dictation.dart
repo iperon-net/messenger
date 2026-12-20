@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
@@ -9,6 +10,10 @@ import 'package:speech_to_text/speech_to_text.dart';
 import '../di.dart';
 import '../logger.dart';
 import 'voice_capture_bridge.dart';
+
+/// Мост Android отказал в звуке записи: распознаватель не читает трубу (см.
+/// `_PluginSpeechApi.cancel` — почему на Android плагин, и план 29, шаг 8).
+const _fedUnsupported = 'audio_source_unsupported';
 
 /// Интерфейс над распознавателем речи — для подмены в тестах. Один экземпляр
 /// на приложение: плагин и нативный мост держат по одному обработчику на всё,
@@ -57,6 +62,9 @@ abstract interface class SpeechApi {
   /// держит запись голосового, а не распознаватель (см. [VoiceDictation.fed]).
   Future<void> feed(Uint8List pcm);
 }
+
+/// Словарь ошибок моста Android — тот же, что у плагина, плюс свой код: см.
+/// [_fedUnsupported].
 
 /// Плагин ведёт себя по-платформенно (см. `_PluginSpeechApi.cancel` и
 /// статус конца в [VoiceDictation]); в тестах платформа задаётся явно.
@@ -181,11 +189,11 @@ class _PluginSpeechApi implements SpeechApi {
   static const cancelTimeout = Duration(seconds: 2);
 }
 
-/// Распознаватель Apple через нативный мост (план 29, iOS): микрофон держит
-/// запись голосового и отдаёт звук [feed]-ом — плагин `speech_to_text` чужой
-/// звук не принимает. Разрешение и локали — по-прежнему у плагина: тот же
-/// системный диалог и те же ошибки. События моста приходят с самого начала,
-/// в отличие от плагина, — обработчики просто перенаправляются в [attach].
+/// Распознаватель через нативный мост (план 29; iOS и Android): микрофон
+/// держит запись голосового и отдаёт звук [feed]-ом — плагин `speech_to_text`
+/// чужой звук не принимает. Разрешение и локали — по-прежнему у плагина: тот же
+/// системный диалог и те же ошибки. События моста приходят с самого начала, в
+/// отличие от плагина, — обработчики просто перенаправляются в [attach].
 class _BridgeSpeechApi implements SpeechApi {
   /// [initialize] и [locales] — как у плагина (для тестов подменяются).
   _BridgeSpeechApi({VoiceCaptureBridge? bridge, Future<bool> Function()? initialize, Future<List<LocaleName>> Function()? locales})
@@ -327,6 +335,8 @@ class VoiceDictation extends ChangeNotifier {
     SpeechApi? api,
     bool? android,
     bool? fed,
+    Future<bool> Function()? fedSupported,
+    bool? segmented,
     this.localesTimeout = defaultLocalesTimeout,
     this.startTimeout = defaultStartTimeout,
     this.startGrace = defaultStartGrace,
@@ -337,7 +347,14 @@ class VoiceDictation extends ChangeNotifier {
     this.finalWait = defaultFinalWait,
   }) : android = android ?? _hostIsAndroid,
        fed = fed ?? !(android ?? _hostIsAndroid),
-       _api = api ?? _platformApi(android ?? _hostIsAndroid);
+       segmented = segmented ?? false,
+       _api = api ?? _platformApi(android ?? _hostIsAndroid),
+       _fedSupported = fedSupported ?? _probePlatformFed(api: api, android: android ?? _hostIsAndroid, fed: fed);
+
+  /// Проверка моста — только у настоящей платформенной прослойки Android, чья
+  /// модель не задана явно: тесты с фейками и с явным `fed` её не получают.
+  static Future<bool> Function()? _probePlatformFed({required SpeechApi? api, required bool android, required bool? fed}) =>
+      android && api == null && fed == null ? () => const MethodChannelVoiceCaptureBridge().supported() : null;
 
   /// Прослойка распознавателя — одна на процесс, а не на чат: плагин
   /// регистрирует обработчики при первой инициализации и игнорирует
@@ -352,6 +369,9 @@ class VoiceDictation extends ChangeNotifier {
   @visibleForTesting
   static SpeechApi platformApi({required bool android}) => _platformApi(android);
 
+  /// Мост Android — общий на процесс, как плагин: канал у моста один на всё.
+  static final SpeechApi _androidBridgeApi = _BridgeSpeechApi();
+
   /// Настоящий мост для тестов (с подменой канала).
   @visibleForTesting
   static SpeechApi bridgeApi(
@@ -365,10 +385,29 @@ class VoiceDictation extends ChangeNotifier {
   final bool android;
 
   /// Микрофон держит запись голосового, а распознавателю отдаём её звук
-  /// ([feed]) — так на iOS: запись и текст одновременно (план 29). На Android
-  /// распознаватель слушает микрофон сам, одновременно с записью он глохнет.
-  final bool fed;
-  final SpeechApi _api;
+  /// ([feed]): запись и текст одновременно (план 29). На iOS — всегда; на
+  /// Android — после подготовки, если мост ответил, что распознаватель умеет
+  /// читать звук записи ([_upgradeToFed]). Не умеет — распознаватель слушает
+  /// микрофон сам (жест плана 28, цели «Текст»); туда же возвращаемся, если
+  /// распознаватель отказался от нашего звука уже в работе ([_refuseFed]).
+  bool fed;
+
+  /// Сессия распознавателя — сегментная (мост Android): одна сессия на всю
+  /// запись, финал фразы её не кончает — слушание продолжается само, новая
+  /// фраза ложится в новую ячейку текста. Иначе (плагин, мост iOS) финал
+  /// кончает запрос, и движок стартует новый.
+  bool segmented;
+
+  SpeechApi _api;
+
+  /// Прослойка, пишущая файл идущей записи с текстом (мост): порции [feed]
+  /// идут ей до конца записи — и после того, как распознаватель отказался от
+  /// нашего звука посреди записи ([_refuseFed]): файл пишет мост, без порций
+  /// голосовое обрезалось бы на месте отказа.
+  SpeechApi? _recordingApi;
+
+  /// Умеет ли натив кормить распознаватель звуком записи (Android, см. [fed]).
+  final Future<bool> Function()? _fedSupported;
 
   /// Владелец общего плагина — диктовка, начавшая слушать последней: на неё
   /// смотрят обработчики плагина, и только она гасит слушание. Подготовка
@@ -483,12 +522,14 @@ class VoiceDictation extends ChangeNotifier {
   /// Накопленный надиктованный текст.
   String get text => _phrases.where((phrase) => phrase.trim().isNotEmpty).map((phrase) => phrase.trim()).join(' ');
 
-  /// Порция звука записи — распознавателю (только когда [fed]). Сбой не
-  /// ловим: тот же вызов в нативе пишет порцию и в файл голосового —
-  /// недошедшая порция означает дыру в голосовом, решает владелец.
+  /// Порция звука записи — распознавателю и в файл голосового (запись с
+  /// текстом, см. [_recordingApi]). Сбой не ловим: тот же вызов в нативе пишет
+  /// порцию и в файл — недошедшая порция означает дыру в голосовом, решает
+  /// владелец.
   Future<void> feed(Uint8List pcm) {
-    if (_disposed || !fed) return Future<void>.value();
-    return _api.feed(pcm);
+    final api = _recordingApi;
+    if (_disposed || api == null) return Future<void>.value();
+    return api.feed(pcm);
   }
 
   Logger get _log => getIt.get<Logger>();
@@ -537,11 +578,59 @@ class VoiceDictation extends ChangeNotifier {
       }
     }
     _localeId = dictationLocaleId(languageCode, _locales);
-    if (_loggedLocale != '$_localeId/$languageCode') {
-      _loggedLocale = '$_localeId/$languageCode';
-      _log.info('voice dictation: prepared, locale ${_localeId ?? 'none'} for $languageCode (${_locales.length} locales)');
+    // До уведомления: слушатели не должны увидеть «готов, но жест плана 28» там,
+    // где запись с текстом всё-таки есть.
+    if (_localeId != null && !fed) await _upgradeToFed();
+    if (_loggedLocale != '$fed/$_localeId/$languageCode') {
+      _loggedLocale = '$fed/$_localeId/$languageCode';
+      _log.info(
+        'voice dictation: prepared, locale ${_localeId ?? 'none'} for $languageCode (${_locales.length} locales), '
+        '${fed ? 'recognizer takes the recording audio' : 'recognizer listens itself'}',
+      );
     }
     _notify();
+  }
+
+  /// Android: распознаватель умеет читать звук записи (`VoiceCaptureBridge.supported`)
+  /// — запись с текстом, как на iOS, через мост. Не умеет — остаёмся с плагином и
+  /// жестом плана 28. Не бросает: мост не ответил — как «не умеет», проверим при
+  /// следующем нажатии.
+  Future<void> _upgradeToFed() async {
+    final probe = _fedSupported;
+    if (probe == null) return;
+    var supported = false;
+    try {
+      supported = await probe().timeout(localesTimeout);
+    } catch (e, s) {
+      _log.handle(e, s, 'voice dictation: fed support check failed');
+    }
+    if (!supported || _disposed) return;
+    _api = _androidBridgeApi;
+    segmented = true;
+    fed = true;
+    _log.info('voice dictation: recognizer takes the recording audio (Android bridge)');
+  }
+
+  /// Распознаватель отказался от звука записи (см. [_fedUnsupported]): слушание
+  /// этой записи прекращено — тост как при любом сбое распознавания, голосовое
+  /// пишется дальше; со следующего нажатия — плагин и жест плана 28.
+  void _refuseFed(Completer<DictationFailure?>? pending) {
+    // Мост гасит сессию сам (или не начинал) — ему и отмену, пока он ещё наша прослойка.
+    unawaited(_cancelIfFree('cancel after unsupported audio source'));
+    _leaveFed();
+    if (pending != null && !pending.isCompleted) {
+      // Старт не состоялся — причину разберёт и объяснит `_listen`.
+      pending.complete(DictationFailure.notStarted);
+      return;
+    }
+    _interrupt();
+  }
+
+  void _leaveFed() {
+    fed = false;
+    segmented = false;
+    _api = _platformApi(true);
+    _log.warning('voice dictation: recognizer does not take the recording audio, back to the plugin');
   }
 
   /// Начать диктовку (палец дошёл до цели «Текст»). `true` — распознаватель
@@ -557,6 +646,8 @@ class VoiceDictation extends ChangeNotifier {
       return false;
     }
     _owner = this;
+    // Запись с текстом: её файл пишет эта прослойка — до конца записи.
+    _recordingApi = fed ? _api : null;
     _api.attach(onError: _onError, onStatus: _onStatus);
     _restart?.cancel();
     _session++;
@@ -592,7 +683,12 @@ class VoiceDictation extends ChangeNotifier {
               _notify();
               if (result.finalResult) {
                 _finalArrived?.complete();
-                _phraseDone();
+                if (segmented) {
+                  // Сегментная сессия слушает дальше сама: новая фраза — в новую ячейку.
+                  _beginPhrase();
+                } else {
+                  _phraseDone();
+                }
               }
             },
           )
@@ -604,10 +700,21 @@ class VoiceDictation extends ChangeNotifier {
       if (session != _session || _disposed) return false;
       return _fail(DictationFailure.notStarted);
     } catch (e, s) {
-      // Бросает только iOS: нет on-device для языка или распознавателя.
-      _log.handle(e, s, 'voice dictation: start rejected by platform');
-      if (session != _session || _disposed) return false;
-      return _fail(_classify(e));
+      // Бросает мост: нет on-device для языка или распознавателя (iOS), а на
+      // Android — распознаватель не читает звук записи (уже показано раньше).
+      final refused = e is PlatformException && e.code == _fedUnsupported;
+      _log.handle(
+        e,
+        s,
+        refused ? 'voice dictation: recognizer does not take the recording audio' : 'voice dictation: start rejected by platform',
+      );
+      if (session != _session || _disposed) {
+        if (refused) _leaveFed();
+        return false;
+      }
+      final failed = _fail(refused ? DictationFailure.notStarted : _classify(e));
+      if (refused) _leaveFed();
+      return failed;
     }
     // Плагин сообщает о готовности и сбоях только колбэками.
     final failure = await started.future.timeout(startTimeout, onTimeout: () => DictationFailure.notStarted);
@@ -646,6 +753,7 @@ class VoiceDictation extends ChangeNotifier {
     }
     final dictated = text.trim();
     _active = false;
+    _recordingApi = null;
     _restart?.cancel();
     _session++; // поздние результаты и завершение старта — мимо
     final pending = _pendingStart;
@@ -696,6 +804,7 @@ class VoiceDictation extends ChangeNotifier {
     if (_disposed) return;
     _disposed = true;
     _active = false;
+    _recordingApi = null;
     _restart?.cancel();
     // Владелец плагина: гасим слушание (закрыли чат, не отпустив палец в
     // зоне) — микрофон не должен остаться активным.
@@ -724,11 +833,12 @@ class VoiceDictation extends ChangeNotifier {
     // Плагин отдаёт «done» и вместо нативного doneNoResult (Dart-слой
     // подменяет): без ошибки это конец фразы, со сбоем следом придёт ошибка.
     if (!_endStatuses.contains(status)) return;
-    // Android: статус конца — не конец. Ошибка придёт следом, и её ждём; без
-    // ошибки это «ложный конец» — плагин решил, что слушать некому, а
-    // распознаватель жив (см. `_PluginSpeechApi.cancel`): слушим дальше,
-    // иначе повтор на живой сессии получает error_client.
-    if (android) return;
+    // Плагин Android: статус конца — не конец. Ошибка придёт следом, и её
+    // ждём; без ошибки это «ложный конец» — плагин решил, что слушать некому, а
+    // распознаватель жив (см. `_PluginSpeechApi.cancel`): слушим дальше, иначе
+    // повтор на живой сессии получает error_client. Мост (на Android — со
+    // звуком записи) ведёт сессию сам и концом не врёт.
+    if (android && !fed) return;
     // Финальный результат приходит до статуса или сразу после — повтор
     // начнётся не раньше паузы.
     final wasListening = _listening;
@@ -749,6 +859,7 @@ class VoiceDictation extends ChangeNotifier {
     final wasListening = _listening;
     _listening = false;
     final pending = _pendingStart;
+    if (fed && error.errorMsg == _fedUnsupported) return _refuseFed(pending);
     if (pending != null && !pending.isCompleted) {
       // Старт не состоялся — причину разберёт _listen.
       pending.complete(fatal ? DictationFailure.unsupported : DictationFailure.notStarted);

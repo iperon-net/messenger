@@ -94,6 +94,11 @@ class MainActivity : FlutterFragmentActivity() {
     // AudioDevicesHandler и lib/audio_routes.dart.
     private var audioDevicesHandler: AudioDevicesHandler? = null
 
+    // Голосовое сразу с текстом (план 29): распознаватель читает звук записи из
+    // трубы, файл голосового пишется из тех же порций (VoiceSpeech.kt,
+    // lib/chats/voice_capture_bridge.dart).
+    private var voiceSpeech: VoiceSpeech? = null
+
     // Сжатие видео перед отправкой в чат (VideoCompressor, lib/chats/video_prepare.dart).
     private var videoCompressor: VideoCompressor? = null
     private var devicePerformance: DevicePerformance? = null
@@ -179,6 +184,10 @@ class MainActivity : FlutterFragmentActivity() {
         // старый освобождаем, чтобы не текли AudioDeviceCallback/каналы.
         audioDevicesHandler?.dispose()
         audioDevicesHandler = AudioDevicesHandler(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        // Один на процесс, как движок, а не как Activity: Activity пересоздаётся,
+        // а слушатель канала событий в Dart остаётся прежним (второй экземпляр не
+        // получал бы событий, а второй распознаватель глушил бы сессии первого).
+        voiceSpeech = VoiceSpeech.attach(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         // Датчик приближения на аудиозвонке (экран гаснет у уха), см. CallProximity.
         CallProximity.attach(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         videoCompressor?.dispose()

@@ -1,10 +1,18 @@
 import 'package:flutter/services.dart';
 
-/// Нативный мост записи с текстом (план 29; `ios/Runner/VoiceSpeech.swift`):
-/// микрофон держит плагин записи и отдаёт звук порциями — порции возвращаются
-/// сюда и уходят в файл голосового и распознавателю Apple. Второй захват
-/// микрофона не нужен.
+/// Нативный мост записи с текстом (план 29; `ios/Runner/VoiceSpeech.swift` и
+/// `android/.../VoiceSpeech.kt`): микрофон держит плагин записи и отдаёт звук
+/// порциями — порции возвращаются сюда и уходят в файл голосового и
+/// распознавателю (Apple — буферами, Android — через трубу вместо микрофона).
+/// Второй захват микрофона не нужен.
 abstract interface class VoiceCaptureBridge {
+  /// Умеет ли натив кормить распознаватель звуком записи — можно ли писать
+  /// голосовое и распознавать с одного микрофона. На iOS — всегда; на Android —
+  /// не везде (Android 12 и старше, нет распознавателя, распознаватель не читал
+  /// трубу: мост запоминает это на процесс). `false` — диктовка живёт по плану
+  /// 28 (распознаватель слушает микрофон сам).
+  Future<bool> supported();
+
   /// Завести файл голосового (AAC в `.m4a`) для следующего звука.
   /// [captureId] — номер захвата владельца: закрывается файл только своего
   /// захвата (см. [closeFile]).
@@ -17,8 +25,9 @@ abstract interface class VoiceCaptureBridge {
   Future<String?> closeFile(int captureId);
 
   /// Начать распознавание on-device. Бросает `PlatformException`
-  /// (`on_device_not_supported`, `no_recognizer`) — только когда устройство
-  /// не умеет.
+  /// (`on_device_not_supported`, `no_recognizer`, на Android ещё
+  /// `audio_source_unsupported` — распознаватель не читает звук записи) —
+  /// только когда устройство не умеет.
   Future<void> startRecognition(String localeId);
 
   /// Порция звука записи (PCM16 моно) — в файл и в распознаватель.
@@ -79,6 +88,9 @@ class MethodChannelVoiceCaptureBridge implements VoiceCaptureBridge {
 
   static const channel = MethodChannel('net.iperon.messenger/voice_speech');
   static const _events = EventChannel('net.iperon.messenger/voice_speech/events');
+
+  @override
+  Future<bool> supported() async => await channel.invokeMethod<bool>('supported') ?? false;
 
   @override
   Future<void> openFile(String path, {required int captureId, required int sampleRate, required int bitRate}) async {

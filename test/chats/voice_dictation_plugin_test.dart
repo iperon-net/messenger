@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/chats/voice_dictation.dart';
 import 'package:messenger/di.dart';
@@ -264,5 +265,138 @@ void main() {
     expect(await second.finish(), 'При');
     expect(failures, isEmpty);
     expect(plugin.liveSessions, 0);
+  });
+
+  group('Android: звук записи — распознавателю (план 29, шаг 8)', () {
+    const codec = StandardMethodCodec();
+    const methods = 'net.iperon.messenger/voice_speech';
+    const events = 'net.iperon.messenger/voice_speech/events';
+    final messenger = TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+
+    /// Ответ натива на `supported`: умеет / не умеет / не отвечает.
+    var supportedAnswer = true;
+    Object? supportedFailure;
+
+    setUpAll(() {
+      // Натив моста: методы записывает, событиями отвечает тест.
+      messenger.setMockMessageHandler(methods, (ByteData? message) async {
+        final call = codec.decodeMethodCall(message);
+        calls.add(call);
+        if (call.method == 'supported') {
+          if (supportedFailure != null) return codec.encodeErrorEnvelope(code: 'gone', message: '$supportedFailure');
+          return codec.encodeSuccessEnvelope(supportedAnswer);
+        }
+        return codec.encodeSuccessEnvelope(call.method == 'start' ? true : null);
+      });
+      messenger.setMockMessageHandler(events, (ByteData? message) async => codec.encodeSuccessEnvelope(null));
+    });
+
+    setUp(() {
+      calls.clear();
+      supportedAnswer = true;
+      supportedFailure = null;
+    });
+
+    /// Событие натива — движку.
+    void event(Map<String, Object?> event) =>
+        ServicesBinding.instance.channelBuffers.push(events, codec.encodeSuccessEnvelope(event), (ByteData? _) {});
+
+    int count(String method) => calls.where((call) => call.method == method).length;
+
+    /// Как в приложении: прослойку движок выбирает сам, проверку моста — тоже.
+    VoiceDictation engine({List<DictationFailure>? failures}) => VoiceDictation(
+      android: true,
+      localesTimeout: const Duration(milliseconds: 40),
+      startTimeout: const Duration(milliseconds: 200),
+      startGrace: const Duration(milliseconds: 40),
+      restartDelay: const Duration(milliseconds: 5),
+      restartBackoff: const Duration(milliseconds: 20),
+      maxEmptyRestarts: 3,
+      finalDelay: const Duration(milliseconds: 5),
+      finalWait: const Duration(milliseconds: 200),
+    )..onFailure = failures?.add;
+
+    test('мост умеет — после подготовки запись с текстом: запросы идут в мост, плагин остаётся разрешением и локалями', () async {
+      final failures = <DictationFailure>[];
+      final dictation = engine(failures: failures);
+      expect(dictation.fed, isFalse);
+
+      await dictation.prepare(languageCode: 'ru');
+      expect(count('supported'), 1);
+      expect(dictation.fed, isTrue);
+      expect(dictation.segmented, isTrue);
+      expect(dictation.ready, isTrue);
+      expect(plugin.starts, 0);
+
+      final started = dictation.start();
+      await Future<void>.delayed(Duration.zero);
+      expect(calls.last.method, 'start');
+      expect(calls.last.arguments, {'localeId': 'ru_RU'});
+      event({'event': 'status', 'value': 'listening'});
+      expect(await started, isTrue);
+
+      await dictation.feed(Uint8List(4));
+      expect(calls.last.method, 'feed');
+      expect((calls.last.arguments as Map)['pcm'], hasLength(4));
+
+      event({
+        'event': 'result',
+        'final': false,
+        'alternates': [
+          {'words': 'При', 'confidence': 0.9},
+        ],
+      });
+      await _restarted();
+      expect(dictation.text, 'При');
+      event({
+        'event': 'result',
+        'final': true,
+        'alternates': [
+          {'words': 'Привет', 'confidence': 0.9},
+        ],
+      });
+      await _restarted();
+      expect(dictation.text, 'Привет');
+      // Сегментная сессия: финал фразы — не перезапуск.
+      expect(count('start'), 1);
+      expect(count('cancel'), 0);
+      expect(dictation.listening, isTrue);
+
+      expect(await dictation.finish(), 'Привет');
+      expect(count('end'), 1);
+      expect(count('cancel'), 1);
+      expect(failures, isEmpty);
+    });
+
+    test('мост не умеет — остаёмся с плагином и жестом плана 28', () async {
+      supportedAnswer = false;
+      final failures = <DictationFailure>[];
+      final dictation = engine(failures: failures);
+      await dictation.prepare(languageCode: 'ru');
+
+      expect(dictation.fed, isFalse);
+      expect(dictation.segmented, isFalse);
+      expect(dictation.ready, isTrue);
+      expect(await dictation.start(), isTrue);
+      expect(plugin.starts, 1); // слушает плагин
+      expect(count('start'), 0);
+      expect(await dictation.finish(), '');
+      expect(failures, isEmpty);
+    });
+
+    test('мост не ответил — как «не умеет», подготовка не сорвана; в следующий раз проверится снова', () async {
+      supportedFailure = StateError('native is gone');
+      final dictation = engine();
+      await dictation.prepare(languageCode: 'ru');
+      expect(dictation.fed, isFalse);
+      expect(dictation.ready, isTrue);
+
+      supportedFailure = null;
+      await dictation.prepare(languageCode: 'ru');
+      expect(count('supported'), 2);
+      expect(dictation.fed, isTrue);
+      dictation.dispose();
+    });
   });
 }

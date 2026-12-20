@@ -34,6 +34,10 @@ class _Bridge implements VoiceCaptureBridge {
   Object? startError;
   Object? cancelError;
 
+  /// На устройстве это знает натив; в тестах мост всегда умеет.
+  @override
+  Future<bool> supported() async => true;
+
   @override
   Future<void> openFile(String path, {required int captureId, required int sampleRate, required int bitRate}) async {
     calls.add('openFile $path $sampleRate $bitRate');
@@ -99,6 +103,26 @@ VoiceDictation _engine(
   finalWait: finalWait,
 )..onFailure = failures?.add;
 
+/// Движок Android на мосту (план 29, шаг 8): звук отдаёт запись, сессия
+/// сегментная — финал фразы не перезапускает запрос.
+VoiceDictation _segmented(_Bridge bridge, {List<DictationFailure>? failures}) => VoiceDictation(
+  api: VoiceDictation.bridgeApi(bridge, initialize: _setup.initialize, locales: _setup.locales),
+  android: true,
+  fed: true,
+  segmented: true,
+  localesTimeout: const Duration(milliseconds: 40),
+  startTimeout: const Duration(milliseconds: 200),
+  startGrace: const Duration(milliseconds: 40),
+  restartDelay: const Duration(milliseconds: 5),
+  restartBackoff: const Duration(milliseconds: 20),
+  maxEmptyRestarts: 3,
+  finalDelay: const Duration(milliseconds: 5),
+  finalWait: const Duration(milliseconds: 200),
+)..onFailure = failures?.add;
+
+void _say(_Bridge bridge, String words, {bool isFinal = false}) =>
+    bridge.emit(SpeechBridgeResult(alternates: [SpeechBridgeWords(words, 0.9)], isFinal: isFinal));
+
 /// Событие доходит до движка (broadcast-поток отдаёт его позже).
 Future<void> _delivered() => Future<void>.delayed(Duration.zero);
 
@@ -106,6 +130,8 @@ Future<void> _delivered() => Future<void>.delayed(Duration.zero);
 Future<void> _restarted() => Future<void>.delayed(const Duration(milliseconds: 60));
 
 void main() {
+  // Канал моста в группе «supported» подменяется: нужно связывание.
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
   final logger = Logger();
 
   setUpAll(() async {
@@ -338,6 +364,186 @@ void main() {
       dictation.dispose();
       await dictation.feed(Uint8List(8));
       expect(bridge.fed, [6]);
+    });
+  });
+
+  group('мост Android: сессия сегментов', () {
+    test('финал фразы не перезапускает запрос — слушание идёт дальше, новая фраза в новую ячейку', () async {
+      final bridge = _Bridge();
+      final failures = <DictationFailure>[];
+      final dictation = _segmented(bridge, failures: failures);
+      await dictation.prepare(languageCode: 'ru');
+      expect(await dictation.start(), isTrue);
+
+      _say(bridge, 'При');
+      await _delivered();
+      _say(bridge, 'Привет', isFinal: true);
+      await _delivered();
+      await _restarted();
+      expect(dictation.text, 'Привет');
+      expect(dictation.listening, isTrue); // сессия та же
+      expect(bridge.started, ['ru-RU']);
+      expect(bridge.cancels, 0);
+
+      _say(bridge, 'как де');
+      await _delivered();
+      expect(dictation.text, 'Привет как де'); // не поверх готовой фразы
+      _say(bridge, 'как дела', isFinal: true);
+      await _delivered();
+      expect(dictation.text, 'Привет как дела');
+      expect(bridge.started, ['ru-RU']);
+
+      expect(await dictation.finish(), 'Привет как дела');
+      expect(failures, isEmpty);
+    });
+
+    test('пустой сегмент — тишина, не фраза: слушание продолжается', () async {
+      final bridge = _Bridge();
+      final dictation = _segmented(bridge);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+      _say(bridge, 'Привет', isFinal: true);
+      await _delivered();
+      _say(bridge, '', isFinal: true);
+      await _delivered();
+      await _restarted();
+
+      expect(dictation.text, 'Привет');
+      expect(dictation.listening, isTrue);
+      expect(bridge.started, ['ru-RU']);
+      await dictation.finish();
+    });
+
+    test('конец сессии сам (статус конца) — запрос начнётся заново, звук до него копится', () async {
+      final bridge = _Bridge();
+      final failures = <DictationFailure>[];
+      final dictation = _segmented(bridge, failures: failures);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+      _say(bridge, 'Привет', isFinal: true);
+      await _delivered();
+      bridge.emit(const SpeechBridgeStatus('done'));
+      await _delivered();
+      await _restarted();
+
+      // Сессии нет — гасить нечего: мост сам копит звук до нового запроса.
+      expect(bridge.started, ['ru-RU', 'ru-RU']);
+      expect(bridge.cancels, 0);
+      expect(dictation.listening, isTrue);
+      expect(dictation.text, 'Привет');
+      expect(failures, isEmpty);
+
+      expect(await dictation.finish(), 'Привет');
+      expect(bridge.restarts, [false]); // конец записи — накопленное выбрасывается
+    });
+
+    test('тишина ошибкой — тоже перезапуск, без «не удалось»', () async {
+      final bridge = _Bridge();
+      final failures = <DictationFailure>[];
+      final dictation = _segmented(bridge, failures: failures);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+      bridge.emit(const SpeechBridgeError('error_speech_timeout'));
+      await _delivered();
+      await _restarted();
+
+      expect(bridge.started, ['ru-RU', 'ru-RU']);
+      expect(dictation.listening, isTrue);
+      expect(failures, isEmpty);
+      await dictation.finish();
+    });
+  });
+
+  group('мост Android: распознаватель не читает звук записи', () {
+    const unsupported = SpeechBridgeError('audio_source_unsupported');
+
+    test('посреди записи — сбой объяснён, голосовое пишется, жест плана 28 возвращается', () async {
+      final bridge = _Bridge();
+      final failures = <DictationFailure>[];
+      final dictation = _segmented(bridge, failures: failures);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+      _say(bridge, 'При');
+      await _delivered();
+
+      bridge.emit(unsupported);
+      await _delivered();
+      expect(dictation.fed, isFalse);
+      expect(dictation.segmented, isFalse);
+      expect(dictation.listening, isFalse);
+      expect(dictation.ready, isTrue); // не «устройство не умеет»: зона «Текст» снова есть
+      expect(failures, [DictationFailure.notStarted]);
+
+      // Отмену получил мост — пока он ещё был прослойкой движка.
+      expect(bridge.cancels, 1);
+      expect(bridge.restarts, [false]);
+
+      // Запись ещё идёт, и её файл пишет мост: порции идут ему и без
+      // распознавания — иначе голосовое обрезалось бы на месте отказа.
+      await dictation.feed(Uint8List(4));
+      expect(bridge.fed, [4]);
+
+      // Сказанное не потеряно.
+      expect(await dictation.finish(), 'При');
+      // Запись кончилась: следующая (плагин и жест плана 28) звук записи никому не отдаёт.
+      await dictation.feed(Uint8List(6));
+      expect(bridge.fed, [4]);
+    });
+
+    test('на старте — не начал, сбой объяснён, дальше плагин', () async {
+      final bridge = _Bridge()
+        ..startError = PlatformException(code: 'audio_source_unsupported', message: 'recognizer does not read the recording audio');
+      final failures = <DictationFailure>[];
+      final dictation = _segmented(bridge, failures: failures);
+      await dictation.prepare(languageCode: 'ru');
+
+      expect(await dictation.start(), isFalse);
+      expect(failures, [DictationFailure.notStarted]);
+      expect(dictation.fed, isFalse);
+      expect(dictation.ready, isTrue);
+
+      // Запись с текстом уже идёт и файл её пишет мост: отказ распознавателя
+      // голосовое не обрывает.
+      await dictation.feed(Uint8List(4));
+      expect(bridge.fed, [4]);
+      expect(await dictation.finish(), '');
+      await dictation.feed(Uint8List(4));
+      expect(bridge.fed, [4]);
+    });
+
+    test('иной сбой на старте модель не меняет', () async {
+      final bridge = _Bridge()..startError = PlatformException(code: 'busy', message: 'recognizer is busy');
+      final failures = <DictationFailure>[];
+      final dictation = _segmented(bridge, failures: failures);
+      await dictation.prepare(languageCode: 'ru');
+
+      expect(await dictation.start(), isFalse);
+      expect(failures, [DictationFailure.notStarted]);
+      expect(dictation.fed, isTrue);
+      expect(dictation.ready, isTrue);
+    });
+  });
+
+  group('умеет ли натив кормить распознаватель звуком записи', () {
+    const bridge = MethodChannelVoiceCaptureBridge();
+
+    tearDown(() => binding.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannelVoiceCaptureBridge.channel, null));
+
+    test('спрашивает натив методом supported', () async {
+      final calls = <MethodCall>[];
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannelVoiceCaptureBridge.channel, (call) async {
+        calls.add(call);
+        return call.method == 'supported' ? true : null;
+      });
+
+      expect(await bridge.supported(), isTrue);
+      expect(calls.single.method, 'supported');
+    });
+
+    test('натив не ответил — как «не умеет»', () async {
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannelVoiceCaptureBridge.channel, (call) async => null);
+
+      expect(await bridge.supported(), isFalse);
     });
   });
 }

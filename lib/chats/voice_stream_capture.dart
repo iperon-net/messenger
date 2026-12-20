@@ -41,6 +41,7 @@ class RecordStreamCapture implements TranscribingCapture {
     VoiceCaptureBridge? bridge,
     this.sampleRate = 44100,
     this.bitRate = 32000,
+    this.noiseSuppress = false,
     this.abandonTimeout = const Duration(seconds: 3),
   }) : _bridge = bridge ?? const MethodChannelVoiceCaptureBridge();
 
@@ -50,6 +51,11 @@ class RecordStreamCapture implements TranscribingCapture {
   final VoiceCaptureBridge _bridge;
   final int sampleRate;
   final int bitRate;
+
+  /// Шумоподавление плагина записи — как у обычного голосового на Android
+  /// (классическая запись там пишется с ним). На iOS запись с текстом
+  /// проверена без него и не меняется.
+  final bool noiseSuppress;
 
   /// Сколько ждать закрытия файла и отмены в [abandon]: натив завис — не виснем.
   final Duration abandonTimeout;
@@ -86,6 +92,7 @@ class RecordStreamCapture implements TranscribingCapture {
     encoder: AudioEncoder.pcm16bits,
     sampleRate: sampleRate,
     numChannels: 1,
+    noiseSuppress: noiseSuppress,
     iosConfig: const IosRecordConfig(categoryOptions: [IosAudioCategoryOption.defaultToSpeaker, IosAudioCategoryOption.allowBluetooth]),
   );
 

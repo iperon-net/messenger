@@ -85,6 +85,10 @@ class _Bridge implements VoiceCaptureBridge {
   /// Файл, открытый последним `openFile`: его путь мост и возвращает.
   String openedPath = '';
 
+  /// На устройстве это знает натив; в тестах мост всегда умеет.
+  @override
+  Future<bool> supported() async => true;
+
   @override
   Future<void> openFile(String path, {required int captureId, required int sampleRate, required int bitRate}) async {
     calls.add('openFile');

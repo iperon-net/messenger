@@ -250,7 +250,8 @@ class VoiceRecorder extends ChangeNotifier {
   VoicePreview? _preview;
   VoicePreview? get preview => _preview;
 
-  late final TranscribingCapture _streamCapture = capture ?? RecordStreamCapture(recorder: () => _recorder);
+  late final TranscribingCapture _streamCapture =
+      capture ?? RecordStreamCapture(recorder: () => _recorder, noiseSuppress: Platform.isAndroid);
 
   /// Отложенные колбэки (завершение `start` диктовки) после dispose мимо.
   bool _disposed = false;
