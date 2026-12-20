@@ -235,11 +235,19 @@ class VoiceDictation extends ChangeNotifier {
     this.maxEmptyRestarts = defaultMaxEmptyRestarts,
     this.finalDelay = defaultFinalDelay,
   }) : android = android ?? _hostIsAndroid,
-       _api = api ?? _PluginSpeechApi(android: android);
+       _api = api ?? _platformApi(android ?? _hostIsAndroid);
 
-  /// Настоящий плагин для тестов его Android-поведения (с подменой платформы).
+  /// Прослойка распознавателя — одна на процесс, а не на чат: плагин
+  /// регистрирует обработчики при первой инициализации и игнорирует
+  /// последующие, вторая прослойка не получала бы ни статусов, ни результатов —
+  /// во втором открытом чате диктовка не начиналась («Не удалось распознать
+  /// речь», 0.0.714).
+  static final Map<bool, SpeechApi> _platformApis = {};
+  static SpeechApi _platformApi(bool android) => _platformApis.putIfAbsent(android, () => _PluginSpeechApi(android: android));
+
+  /// Настоящая прослойка плагина для тестов его Android-поведения (с подменой платформы).
   @visibleForTesting
-  static SpeechApi pluginApi({required bool android}) => _PluginSpeechApi(android: android);
+  static SpeechApi platformApi({required bool android}) => _platformApi(android);
 
   /// Android-плагин: статус конца запроса — не конец (см. [_onStatus]), «занято»
   /// на старте лечится повтором, отмена — принудительная.

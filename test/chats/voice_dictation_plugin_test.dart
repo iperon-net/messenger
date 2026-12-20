@@ -116,7 +116,8 @@ class _AndroidPlugin extends SpeechToTextPlatform {
 }
 
 /// Движок с короткими таймаутами над настоящей прослойкой плагина.
-VoiceDictation _engine(SpeechApi api, {void Function(DictationFailure)? onFailure}) => VoiceDictation(
+/// Без [api] — как в приложении: прослойку движок выбирает сам.
+VoiceDictation _engine(SpeechApi? api, {void Function(DictationFailure)? onFailure}) => VoiceDictation(
   api: api,
   android: true,
   localesTimeout: const Duration(milliseconds: 40),
@@ -143,7 +144,7 @@ void main() {
     await getIt.reset();
     getIt.registerSingleton<Logger>(Logger());
     SpeechToTextPlatform.instance = plugin;
-    api = VoiceDictation.pluginApi(android: true);
+    api = VoiceDictation.platformApi(android: true);
   });
 
   setUp(plugin.reset);
@@ -239,6 +240,29 @@ void main() {
     await api.cancel();
 
     expect(statuses, isEmpty);
+    expect(plugin.liveSessions, 0);
+  });
+
+  test('второй чат: плагин уже инициализирован обработчиками первого — второй движок тоже его слышит', () async {
+    // 0.0.714: прослойка плагина заводилась на каждый чат, а плагин — синглтон
+    // и регистрирует обработчики только при первой инициализации. Во втором
+    // открытом чате диктовка не видела «listening» и через две секунды
+    // отвечала «Не удалось распознать речь».
+    final first = _engine(null);
+    await first.prepare(languageCode: 'ru');
+    first.dispose();
+
+    final failures = <DictationFailure>[];
+    final second = _engine(null, onFailure: failures.add);
+    await second.prepare(languageCode: 'ru');
+    expect(await second.start(), isTrue);
+    expect(second.listening, isTrue);
+
+    plugin.partial('При');
+    expect(second.text, 'При');
+
+    expect(await second.finish(), 'При');
+    expect(failures, isEmpty);
     expect(plugin.liveSessions, 0);
   });
 }
