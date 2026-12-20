@@ -3,6 +3,7 @@ package net.iperon.messenger
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -16,6 +17,7 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.speech.RecognitionListener
+import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.system.ErrnoException
@@ -62,6 +64,14 @@ private const val LOG_TAG = "IperonVoice"
  * эмуляторе API 36: сборщик мусора добил распознаватели прошлого запуска).
  * Поэтому и сам мост — один на процесс ([attach]): Activity пересоздаётся,
  * а движок с его слушателем канала событий остаётся прежним.
+ *
+ * Распознавателю звук уходит в его собственном формате — 16 кГц моно PCM16
+ * ([ASR_SAMPLE_RATE], пересчёт — [PcmResampler]), файл голосового пишется в
+ * частоте записи. Журнал приложения получает события `diagnostic` (Dart пишет
+ * их строками): старт сессии, первое доказанное чтение трубы и сводка — читал
+ * ли распознаватель трубу, что отвечал. Без них «слушаю, а текста нет»
+ * (0.0.717 на Pixel 9) в журнале выглядит как тишина: чтение трубы иначе
+ * видно только в logcat.
  */
 class VoiceSpeech(private val context: Context, private val messenger: BinaryMessenger) :
     MethodChannel.MethodCallHandler, EventChannel.StreamHandler {
@@ -96,6 +106,13 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
     /** Текст последнего сегмента сессии: `onResults` с ним — дубль, а не фраза. */
     private var lastSegment: String? = null
 
+    /** Номер сессии — в строках диагностики, чтобы собрать одну сессию в журнале. */
+    private var sessionNumber = 0
+
+    /** Счётчики событий распознавателя за сессию — только главный поток. */
+    private var events = SessionEvents()
+
+
     @Volatile
     private var sampleRate = DEFAULT_SAMPLE_RATE
 
@@ -103,7 +120,13 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
     private var file: AacVoiceFile? = null
     private var fileCaptureId = 0
     private var filePath: String? = null
-    private val pipe = RecognizerPipe()
+
+    /** Частота записи → [ASR_SAMPLE_RATE]; заведётся с первым звуком записи. */
+    private var resampler: PcmResampler? = null
+
+    private val pipe = RecognizerPipe { number, afterMs ->
+        emit(diagnostic("session $number: recognizer is reading the pipe, first bytes taken $afterMs ms after the start"))
+    }
     private var tickScheduled = false
 
     fun dispose() {
@@ -181,6 +204,14 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
 
     // --- Поддержка ---
 
+    /** Об устройстве и сервисах распознавания — строка в журнал перед первой
+     * сессией, один раз за процесс. Собирается на потоке worker при подготовке
+     * (`supported`): запросы к PackageManager на старте сессии, на главном
+     * потоке, задержали бы начало диктовки. */
+    @Volatile
+    private var deviceInfo: String? = null
+    private var deviceLogged = false
+
     private fun supported(): Boolean {
         val capable = !audioSourceUnsupported &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -188,6 +219,7 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
             SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
         // Заводим заранее: первый старт — позже, на нажатии, а сервис привязывается не мгновенно.
         if (capable) createRecognizer()
+        worker.post { if (deviceInfo == null) deviceInfo = describeDevice() }
         return capable
     }
 
@@ -210,6 +242,8 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
             // Прошлый файл не закрыт (запись оборвалась) — закрываем здесь; звук,
             // накопленный с той записи, в новое распознавание не попадает.
             abandonFile()
+            // Новый захват — свой пересчёт: частота записи могла измениться.
+            resampler = null
             pipe.startAccepting()
             try {
                 file = AacVoiceFile(path, sampleRate, bitRate)
@@ -260,7 +294,9 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
 
     private fun write(pcm: ByteArray) {
         file?.write(pcm)
-        afterPump(pipe.write(pcm, SystemClock.elapsedRealtimeNanos()))
+        // Распознавателю — в его формате (16 кГц), файл голосового — в частоте записи.
+        val converter = resampler ?: PcmResampler(sampleRate, ASR_SAMPLE_RATE).also { resampler = it }
+        afterPump(pipe.write(converter.feed(pcm), SystemClock.elapsedRealtimeNanos()))
     }
 
     /** Кодировщик или труба взяли не всё сразу — вернуться, когда подвинутся. */
@@ -280,31 +316,40 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
         when (state) {
             RecognizerPipe.State.BACKED_UP -> scheduleTick()
             RecognizerPipe.State.UNSUPPORTED -> {
-                // Распознаватель слушает микрофон, а не трубу: этому устройству запись
-                // с текстом недоступна до перезапуска приложения.
                 audioSourceUnsupported = true
-                main.post {
-                    // Сессия уже кончилась с ответом распознавателя (нет модели языка,
-                    // занято) — не про трубу: устройство в «не умеет» не записываем.
-                    if (!listening) return@post
-                    // Экземпляр больше не нужен: гасим до того, как движок вернётся к плагину со своими.
-                    finishRecognition()
-                    recognizer?.destroy()
-                    recognizer = null
-                    emit(error(UNSUPPORTED))
-                }
+                main.post { if (listening) refuseAudioSource() }
             }
             // Замолчал или закрыл трубу без ответа: для движка — конец фразы, запрос
             // начнётся заново и заберёт накопленный звук. Кончившуюся с ответом
             // сессию не трогаем — закрытая труба там ожидаема.
             RecognizerPipe.State.STALLED, RecognizerPipe.State.DEAD -> main.post {
                 if (listening) {
-                    sessionOver()
+                    sessionOver(if (state == RecognizerPipe.State.STALLED) "stalled" else "pipe closed by recognizer")
                     emit(error("error_speech_timeout"))
                 }
             }
             else -> if (file?.pending == true) scheduleTick()
         }
+    }
+
+    /** Распознаватель не читает трубу: этому устройству запись с текстом
+     * недоступна до перезапуска приложения. Главный поток; живую сессию гасим и
+     * объявляем движку отказ. [session] — номер сессии, по которой вынесен
+     * вердикт (правило 12 с): вердикт о конченной записи не рвёт новую, её
+     * пользователь успел начать, — та закончится сама, а следующий старт уже
+     * откажет; без номера — вердикт о живой сессии (полная труба 20 с). */
+    private fun refuseAudioSource(session: Int? = null) {
+        audioSourceUnsupported = true
+        // Вердикт о конченной записи, а уже слушает новая: её не рвём.
+        if (listening && session != null && session != sessionNumber) return
+        if (listening) {
+            finishRecognition()
+            emit(error(UNSUPPORTED))
+        }
+        // Экземпляр больше не нужен — гасим до того, как движок вернётся к плагину
+        // со своими; без сессии тоже: простаивающий держал бы сервис.
+        recognizer?.destroy()
+        recognizer = null
     }
 
     // --- Распознаватель (главный поток) ---
@@ -340,6 +385,8 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
     /** Сам запрос: своя труба — она и кончает сессию (конец трубы). */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun startSession(localeId: String, result: MethodChannel.Result) {
+        // Старт мог ждать «хвоста» прошлой отмены — за это время распознаватель мог отказаться от трубы.
+        if (audioSourceUnsupported) return result.error(UNSUPPORTED, "speech recognizer does not read the recording audio", null)
         val (read, write) = try {
             ParcelFileDescriptor.createPipe()
         } catch (e: IOException) {
@@ -360,7 +407,10 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, read)
-            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, sampleRate)
+            // Формат трубы — документированные значения по умолчанию: их ждёт и
+            // распознаватель, который эти экстра-параметры читает, и тот, что
+            // их игнорирует (16 кГц ему и так подаём — см. [PcmResampler]).
+            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, ASR_SAMPLE_RATE)
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
             // Одна сессия на всю запись: фраза — сегмент, конец трубы — конец сессии.
@@ -376,13 +426,40 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
         readEnd = read
         lastSegment = null
         listening = true
+        val number = ++sessionNumber
+        val startedAt = SystemClock.elapsedRealtimeNanos()
+        events = SessionEvents().also { it.startedAt = startedAt }
+        // Слушатель канала событий движка уже есть (через него идёт и старт), —
+        // при подготовке его ещё могло не быть, и строка потерялась бы.
+        val device = deviceInfo
+        if (!deviceLogged && device != null) {
+            deviceLogged = true
+            emit(diagnostic("device: $device"))
+        }
+        emit(diagnostic("session $number start: locale $localeId, audio $sampleRate Hz to the recognizer as $ASR_SAMPLE_RATE Hz mono PCM16"))
         // Распознаватель готовится до четверти секунды, а звук идёт сейчас: труба
-        // принимает его с запасом (64 КБ — почти секунда).
+        // принимает его с запасом (64 КБ — две секунды звука распознавателя).
         worker.post {
-            pipe.attach(write)
+            pipe.attach(write, number, startedAt)
             scheduleTick()
         }
         result.success(true)
+    }
+
+    /** Что за устройство и какие сервисы распознавания в нём: строка в журнале —
+     * по ней сравнивают телефон с эмулятором. Любой поток (см. [deviceInfo]). */
+    private fun describeDevice(): String {
+        val pm = context.packageManager
+        val services = runCatching {
+            @Suppress("DEPRECATION") // флаги числом — на любой версии, в отличие от ResolveInfoFlags
+            pm.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0)
+                .mapNotNull { info ->
+                    val version = runCatching { pm.getPackageInfo(info.serviceInfo.packageName, 0).versionName }.getOrNull()
+                    "${info.serviceInfo.packageName}/${info.serviceInfo.name} ${version ?: "?"}"
+                }
+        }.getOrDefault(emptyList())
+        return "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), " +
+            "recognition services ${services.joinToString(", ", "[", "]")}"
     }
 
     /** Конец распознавания: отменённого или закончившегося самого. Отложенный
@@ -397,16 +474,35 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
         if (wasListening) {
             cancelledAt = SystemClock.uptimeMillis()
             recognizer?.cancel()
+            summarize("cancelled")
         }
     }
 
     /** Сессия кончилась сама (конец трубы, сбой, предел сервиса): распознаватель
      * свой конец трубы закрыл — дальше звук копится до следующего запроса, иначе
      * порции упирались бы в закрытую трубу, а движок ждал бы их в новом запросе. */
-    private fun sessionOver() {
+    private fun sessionOver(reason: String) {
+        if (!listening) return
         listening = false
         closeReadEnd()
-        worker.post { pipe.sessionOver() }
+        summarize(reason)
+    }
+
+    /** Сессия кончилась ([reason]): строка в журнал — что распознаватель делал
+     * с трубой и что отвечал. Труба отпускается здесь же (поток worker): звук
+     * копится до следующего запроса. Распознаватель, который за несколько
+     * записей подряд не взял из трубы ни байта, — не читает её вовсе: устройство
+     * переходит к плагину ([RecognizerPipe.sessionOver]). */
+    private fun summarize(reason: String) {
+        val number = sessionNumber
+        val seen = events.toString()
+        worker.post {
+            val starved = pipe.sessionOver()
+            val ended = pipe.lastSession
+            val pipeSummary = if (ended?.number == number) ended.describe() else "no pipe"
+            emit(diagnostic("session $number over ($reason): $pipeSummary, $seen"))
+            if (starved) main.post { refuseAudioSource(number) }
+        }
     }
 
     private fun closeReadEnd() {
@@ -422,45 +518,60 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
     private val listener = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {
             if (!listening) return
+            events.readyAt = SystemClock.elapsedRealtimeNanos()
             // Своя копия читающего конца больше не нужна: закрытый распознавателем конец трубы теперь виден как ошибка записи.
             closeReadEnd()
             emit(status("listening"))
         }
 
-        override fun onBeginningOfSpeech() {}
+        override fun onBeginningOfSpeech() {
+            if (listening) events.speechStarts++
+        }
 
-        override fun onRmsChanged(rmsdB: Float) {}
+        override fun onRmsChanged(rmsdB: Float) {
+            if (listening && events.rms < 9_999) events.rms++
+        }
 
-        override fun onBufferReceived(buffer: ByteArray?) {}
+        override fun onBufferReceived(buffer: ByteArray?) {
+            if (listening) events.buffers++
+        }
 
-        override fun onEndOfSpeech() {}
+        override fun onEndOfSpeech() {
+            if (listening) events.speechEnds++
+        }
 
         override fun onError(error: Int) {
             if (!listening) return
-            sessionOver()
-            emit(this@VoiceSpeech.error(errorMessage(error)))
+            val message = errorMessage(error)
+            events.error = message
+            sessionOver("error $message")
+            emit(this@VoiceSpeech.error(message))
         }
 
         override fun onResults(results: Bundle?) {
             if (!listening) return
+            events.results++
             // Сегментная сессия отдаёт фразы сегментами и кончается сама; `onResults`
             // с текстом последнего сегмента — дубль. Другой текст — распознаватель
             // сессию сегментов не ведёт: фраза одна, дальше — новая сессия.
             val words = recognized(results)
             if (words == lastSegment) return
-            sessionOver()
+            sessionOver("results")
             emitResult(words, results, isFinal = true)
             emit(status("done"))
         }
 
         override fun onPartialResults(partialResults: Bundle?) {
-            if (listening) emitResult(partialResults, isFinal = false)
+            if (!listening) return
+            events.partials++
+            emitResult(partialResults, isFinal = false)
         }
 
         override fun onEvent(eventType: Int, params: Bundle?) {}
 
         override fun onSegmentResults(segmentResults: Bundle) {
             if (!listening) return
+            events.segments++
             val words = recognized(segmentResults)
             lastSegment = words
             if (words.isNotEmpty()) emitResult(segmentResults, isFinal = true) // пустой сегмент — тишина
@@ -468,7 +579,8 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
 
         override fun onEndOfSegmentedSession() {
             if (!listening) return
-            sessionOver()
+            events.segmentEnds++
+            sessionOver("end of segmented session")
             emit(status("done"))
         }
     }
@@ -484,6 +596,10 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
 
     private fun error(message: String): Map<String, Any> =
         mapOf("event" to "error", "message" to message, "permanent" to true)
+
+    /** Строка для журнала приложения (Dart пишет её как есть): не событие
+     * распознавания — движок его только записывает. */
+    private fun diagnostic(text: String): Map<String, Any> = mapOf("event" to "diagnostic", "text" to text)
 
     private fun emitResult(bundle: Bundle?, isFinal: Boolean) = emitResult(recognized(bundle), bundle, isFinal)
 
@@ -527,6 +643,11 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
         const val FILE_WRITE_FAILED = "file_write_failed"
         const val UNSUPPORTED = "audio_source_unsupported"
 
+        /** Частота звука, который уходит распознавателю в трубу: документированный
+         * формат `EXTRA_AUDIO_SOURCE` по умолчанию (звук записи пересчитывается —
+         * см. [PcmResampler]). */
+        const val ASR_SAMPLE_RATE = 16000
+
         /** Пауза между попытками дописать кодировщик и трубу. */
         const val TICK_MS = 100L
 
@@ -556,6 +677,30 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
             existing?.dispose()
             return VoiceSpeech(context.applicationContext, messenger).also { current = it }
         }
+    }
+}
+
+/** Счётчики событий распознавателя за сессию — только главный поток (`VoiceSpeech`):
+ * строка сводки в журнале показывает, слышал ли распознаватель речь и что отвечал. */
+private class SessionEvents {
+    var startedAt = 0L
+    var readyAt = 0L
+    var speechStarts = 0
+    var speechEnds = 0
+    var rms = 0
+    var buffers = 0
+    var partials = 0
+    var segments = 0
+    var results = 0
+    var segmentEnds = 0
+    var error: String? = null
+
+    override fun toString(): String = buildString {
+        if (readyAt == 0L) append("no ready") else append("ready ").append((readyAt - startedAt) / 1_000_000).append(" ms after the start")
+        append(", speech starts ").append(speechStarts).append(", rms ").append(rms).append(", buffers ").append(buffers)
+        append(", drafts ").append(partials).append(", final segments ").append(segments)
+        append(", results ").append(results).append(", segment ends ").append(segmentEnds)
+        append(", error ").append(error ?: "none")
     }
 }
 
@@ -744,8 +889,11 @@ private class AacVoiceFile(path: String, sampleRate: Int, bitRate: Int) {
  * Пишущий конец трубы распознавателя — без блокировки (`O_NONBLOCK`): кодировщик
  * файла никогда не ждёт распознавателя. Звук, который труба не приняла, копится и
  * дописывается, когда распознаватель его заберёт. Один поток.
+ *
+ * @param onReading распознаватель впервые доказанно забрал звук из трубы
+ * ([Session.consumed]): номер сессии и сколько миллисекунд прошло от её старта.
  */
-private class RecognizerPipe {
+private class RecognizerPipe(private val onReading: (number: Int, afterMs: Long) -> Unit) {
     enum class State {
         /** Трубы нет: звук (после `cancel` с `restarting`) копится до следующей сессии. */
         IDLE,
@@ -766,18 +914,63 @@ private class RecognizerPipe {
         DEAD,
     }
 
-    private class Session(val write: ParcelFileDescriptor) {
+    /** Одна сессия — своя труба; итоги ([describe]) уходят в журнал. */
+    class Session(val write: ParcelFileDescriptor, val number: Int, val startedAt: Long) {
         /** Труба была полна: распознаватель отстаёт. */
         var full = false
 
         /** Забрал ли распознаватель хоть байт. Успешная запись — не доказательство:
-         * она лишь заполняет буфер трубы (64 КБ — почти секунда звука).
+         * она лишь заполняет буфер трубы (64 КБ — две секунды звука распознавателя).
          * Доказательство одно: после полной трубы в неё снова влезло — место
          * освободил только читатель. */
         var taken = false
+
+        /** Байт, вошедших в трубу за сессию. */
+        var written = 0L
+
+        /** Труба впервые стала полной ([SystemClock.elapsedRealtimeNanos]); 0 — не была. */
+        var fullSince = 0L
+
+        /** Чтение доказано (см. [consumed]); 0 — не доказано. */
+        var readSince = 0L
+
+        /** Конец трубы доставлен: всё сказанное влезло, труба закрыта. */
+        var closed = false
+
+        /** Сессия кончилась ([SystemClock.elapsedRealtimeNanos]). */
+        var endedAt = 0L
+
+        /** Звук, который труба так и не приняла, на конец сессии; -1 — сессия ещё идёт. */
+        var pendingAtEnd = -1L
+
+        /** Учтена правилом «не читает» ([account]) — один раз. */
+        var accounted = false
+
+        /** В трубу вошло больше её объёма — место освобождал читатель (после
+         * полной трубы — см. [taken]). Объём меряем, а не предполагаем: страница
+         * 16 КБ даёт и 256 КБ. */
+        val consumed: Boolean get() = taken || written > pipeCapacity
+
+        /** Строка журнала: читал ли распознаватель трубу и сколько звука потерялось. */
+        fun describe(): String = buildString {
+            append((endedAt - startedAt) / 1_000_000).append(" ms, in pipe ").append(written).append(" B, waiting ").append(pendingAtEnd)
+            append(" B, pipe ").append(pipeCapacity).append(" B, ")
+            if (readSince == 0L) append("reading not proven") else append("reading proven ").append((readSince - startedAt) / 1_000_000).append(" ms after the start")
+            if (fullSince != 0L) append(", pipe full since ").append((fullSince - startedAt) / 1_000_000).append(" ms")
+            append(if (closed) ", audio closed" else ", audio not closed")
+        }
     }
 
     private var session: Session? = null
+
+    /** Последняя кончившаяся сессия — её итоги пишет [VoiceSpeech]. */
+    var lastSession: Session? = null
+        private set
+
+    /** Читал ли распознаватель трубу хоть в одной сессии процесса, и сколько
+     * полная труба ждала его в сессиях, где он не читал (см. [STARVED_NS]). */
+    private var everRead = false
+    private var unreadFullNs = 0L
 
     /** Звук сессии, не влезший в трубу. */
     private val waiting = ChunkQueue()
@@ -796,9 +989,9 @@ private class RecognizerPipe {
     }
 
     /** Труба уже без блокировки (см. `nonBlocking`): писатель не ждёт читателя. */
-    fun attach(write: ParcelFileDescriptor) {
+    fun attach(write: ParcelFileDescriptor, number: Int, startedAt: Long) {
         detach()
-        session = Session(write)
+        session = Session(write, number, startedAt)
         ended = false
         stalledSince = 0
         behind = false
@@ -839,19 +1032,41 @@ private class RecognizerPipe {
         if (!restarting) carry.clear()
     }
 
-    /** Сессия кончилась сама: трубу отпустить, звук копится до следующей. */
-    fun sessionOver() {
+    /** Сессия кончилась сама или отменена: трубу отпустить, звук копится до
+     * следующей. `true` — распознаватель за весь процесс не взял из трубы ни
+     * байта, хотя полная труба ждала его суммарно дольше [STARVED_NS]. */
+    fun sessionOver(): Boolean {
         detach()
         waiting.clear()
         ended = false
         accepting = true
+        return !everRead && unreadFullNs >= STARVED_NS
     }
 
-    fun detach() {
+    /** Учитываем сессию в правиле «не читает» (см. [STARVED_NS]): читавший —
+     * правило больше не действует; не читавший — прибавляем, сколько полная
+     * труба его ждала. */
+    private fun account(current: Session) {
+        if (current.consumed) {
+            everRead = true
+        } else if (current.fullSince != 0L) {
+            unreadFullNs += SystemClock.elapsedRealtimeNanos() - current.fullSince
+        }
+    }
+
+    private fun detach() {
         val current = session
         session = null
         stalledSince = 0
-        if (current != null) closeQuietly(current.write)
+        if (current == null) return
+        closeQuietly(current.write)
+        current.endedAt = SystemClock.elapsedRealtimeNanos()
+        if (!current.accounted) {
+            account(current)
+            current.accounted = true
+        }
+        if (current.pendingAtEnd < 0) current.pendingAtEnd = waiting.bytes
+        lastSession = current
     }
 
     fun pump(now: Long): State {
@@ -861,27 +1076,30 @@ private class RecognizerPipe {
                 val head = waiting.first()
                 val count = Os.write(current.write.fileDescriptor, head, waiting.offset, head.size - waiting.offset)
                 if (count <= 0) { // порция непуста: ноль байт — только как полная труба
-                    current.full = true
+                    markFull(current, now)
                     break
                 }
                 // После полной трубы место освободил только читатель.
                 if (current.full) current.taken = true
                 waiting.consume(count)
+                current.written += count
             }
         } catch (e: ErrnoException) {
             if (e.errno != OsConstants.EAGAIN) {
                 // Свой конец закрыт: сессии больше нет, звук копится до перезапуска.
-                Log.w(LOG_TAG, "voice: recognizer pipe write failed: errno ${e.errno}, taken ${current.taken}")
+                Log.w(LOG_TAG, "voice: recognizer pipe write failed: errno ${e.errno}, read ${current.consumed}")
                 sessionOver()
-                return if (current.taken) State.DEAD else State.UNSUPPORTED
+                return if (current.consumed) State.DEAD else State.UNSUPPORTED
             }
             // Полна: распознаватель отстаёт.
-            current.full = true
+            markFull(current, now)
         }
+        proveReading(current, now)
         if (waiting.isEmpty) {
             stalledSince = 0
             behind = false
             if (ended) {
+                current.closed = true
                 detach()
                 return State.IDLE
             }
@@ -899,13 +1117,27 @@ private class RecognizerPipe {
             waiting.clear()
             return State.IDLE
         }
-        if (now - stalledSince < (if (current.taken) STALL_NS else COLD_START_NS)) return State.BACKED_UP
-        Log.w(LOG_TAG, "voice: recognizer stopped reading the pipe: waiting ${waiting.bytes} bytes, taken ${current.taken}")
+        if (now - stalledSince < (if (current.consumed) STALL_NS else COLD_START_NS)) return State.BACKED_UP
+        Log.w(LOG_TAG, "voice: recognizer stopped reading the pipe: waiting ${waiting.bytes} bytes, read ${current.consumed}")
         detach()
         waiting.clear()
         accepting = true
         ended = false
-        return if (current.taken) State.STALLED else State.UNSUPPORTED
+        return if (current.consumed) State.STALLED else State.UNSUPPORTED
+    }
+
+    /** Труба впервые стала полной — с этого момента считаем, сколько распознаватель её не читает. */
+    private fun markFull(current: Session, now: Long) {
+        if (!current.full) current.fullSince = now
+        current.full = true
+    }
+
+    /** Доказательство чтения — одно на сессию: строка в журнал ([onReading]). */
+    private fun proveReading(current: Session, now: Long) {
+        if (current.readSince != 0L || !current.consumed) return
+        current.readSince = now
+        everRead = true
+        onReading(current.number, (now - current.startedAt) / 1_000_000)
     }
 
     private fun closeQuietly(write: ParcelFileDescriptor) {
@@ -930,12 +1162,66 @@ private class RecognizerPipe {
         const val END_NS = 1_000_000_000L
 
         /** Между сессиями копим до 1,5 с (как iOS): первый слог после перезапуска не теряется. */
-        const val CARRY_LIMIT = 44100L * 2 * 3 / 2
+        const val CARRY_LIMIT = VoiceSpeech.ASR_SAMPLE_RATE * 2L * 3 / 2
 
         /** В сессии трубе дают отстать не больше чем на 20 с — на старт распознавателя:
          * сказанное до его первого чтения копится целиком. Дальше старое выбрасывается,
          * файл пишется дальше. */
-        const val WAITING_LIMIT = 44100L * 2 * 20
+        const val WAITING_LIMIT = VoiceSpeech.ASR_SAMPLE_RATE * 2L * 20
+
+        /** Полная труба ждала распознавателя суммарно столько за процесс (сессии,
+         * где он не читал, складываются), и ни в одной он не взял ни байта — он
+         * трубу не читает, устройство переходит к плагину (см. `VoiceSpeech`).
+         * Одной записи не хватит: предел [COLD_START_NS] — 20 с — короткая запись
+         * не наберёт, и «слушаю, а текста нет» остаётся навсегда (0.0.717 на
+         * телефоне). Холодный старт сервиса (на эмуляторе — 9 с) в предел не попадает. */
+        const val STARVED_NS = 12_000_000_000L
+
+        /** Верхняя граница объёма трубы (`pipe-max-size` по умолчанию): не вышло
+         * измерить — считаем её: доказательство «вошло больше объёма» тогда лишь
+         * сработает позже, но не ошибётся. */
+        const val MAX_PIPE_BYTES = 1 shl 20
+
+        @Volatile
+        private var measuredCapacity = 0
+
+        /** Объём трубы в байтах: меряем один раз на процесс пустой трубой — по
+         * умолчанию 64 КБ, но страница бывает 16 КБ, тогда 256 КБ. */
+        val pipeCapacity: Int
+            get() {
+                val measured = measuredCapacity
+                if (measured > 0) return measured
+                return measurePipeCapacity().also { measuredCapacity = it }
+            }
+
+        private fun measurePipeCapacity(): Int {
+            // Сессии — только с API 33 (см. `VoiceSpeech.startRecognition`), ниже объём не нужен.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return MAX_PIPE_BYTES
+            return try {
+                val (read, write) = ParcelFileDescriptor.createPipe()
+                try {
+                    nonBlocking(write)
+                    val buffer = ByteArray(65536)
+                    var total = 0L
+                    while (total < MAX_PIPE_BYTES) {
+                        val count = try {
+                            Os.write(write.fileDescriptor, buffer, 0, buffer.size)
+                        } catch (e: ErrnoException) {
+                            if (e.errno != OsConstants.EAGAIN) throw e
+                            0
+                        }
+                        if (count <= 0) break
+                        total += count
+                    }
+                    total.toInt()
+                } finally {
+                    read.close()
+                    write.close()
+                }
+            } catch (e: Exception) {
+                MAX_PIPE_BYTES
+            }
+        }
     }
 }
 

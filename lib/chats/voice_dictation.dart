@@ -215,16 +215,19 @@ class _PluginSpeechApi implements SpeechApi {
 /// отличие от плагина, — обработчики просто перенаправляются в [attach].
 class _BridgeSpeechApi implements SpeechApi {
   /// [initialize], [locales] и [hasPermission] — как у плагина (для тестов
-  /// подменяются).
+  /// подменяются); [onDiagnostic] — куда писать диагностику моста (по
+  /// умолчанию — в журнал приложения).
   _BridgeSpeechApi({
     VoiceCaptureBridge? bridge,
     Future<bool> Function()? initialize,
     Future<List<LocaleName>> Function()? locales,
     Future<bool> Function()? hasPermission,
+    void Function(String text)? onDiagnostic,
   }) : _bridge = bridge ?? const MethodChannelVoiceCaptureBridge(),
        _initialize = initialize ?? SpeechToText().initialize,
        _locales = locales ?? SpeechToText().locales,
-       _hasPermission = hasPermission ?? (() => SpeechToText().hasPermission) {
+       _hasPermission = hasPermission ?? (() => SpeechToText().hasPermission),
+       onDiagnostic = onDiagnostic ?? _logDiagnostic {
     _bridge.events.listen(_onEvent);
   }
 
@@ -232,6 +235,12 @@ class _BridgeSpeechApi implements SpeechApi {
   void Function(SpeechRecognitionError error)? _onError;
   void Function(String status)? _onStatus;
   void Function(SpeechRecognitionResult result)? _onResult;
+
+  /// Диагностика моста ([SpeechBridgeDiagnostic]): строка в журнал — что
+  /// распознаватель делает со звуком записи.
+  void Function(String text) onDiagnostic;
+
+  static void _logDiagnostic(String text) => getIt.get<Logger>().info('voice dictation: bridge $text');
 
   /// Идущая отмена: старт не должен её обгонять.
   Future<void>? _cancelling;
@@ -293,6 +302,8 @@ class _BridgeSpeechApi implements SpeechApi {
             for (final alternate in alternates) SpeechRecognitionWords(alternate.words, null, alternate.confidence),
           ], (isFinal ? ResultType.finalResult : ResultType.partial).value),
         );
+      case SpeechBridgeDiagnostic(:final text):
+        onDiagnostic(text);
     }
   }
 }
@@ -413,14 +424,17 @@ class VoiceDictation extends ChangeNotifier {
   /// Мост Android — общий на процесс, как плагин: канал у моста один на всё.
   static final SpeechApi _androidBridgeApi = _BridgeSpeechApi();
 
-  /// Настоящий мост для тестов (с подменой канала).
+  /// Настоящий мост для тестов (с подменой канала; [onDiagnostic] — собрать
+  /// диагностику моста, без него она идёт в журнал, как в приложении).
   @visibleForTesting
   static SpeechApi bridgeApi(
     VoiceCaptureBridge bridge, {
     Future<bool> Function()? initialize,
     Future<List<LocaleName>> Function()? locales,
     Future<bool> Function()? hasPermission,
-  }) => _BridgeSpeechApi(bridge: bridge, initialize: initialize, locales: locales, hasPermission: hasPermission);
+    void Function(String text)? onDiagnostic,
+  }) =>
+      _BridgeSpeechApi(bridge: bridge, initialize: initialize, locales: locales, hasPermission: hasPermission, onDiagnostic: onDiagnostic);
 
   /// Android-плагин: статус конца запроса — не конец (см. [_onStatus]), «занято»
   /// на старте лечится повтором, отмена — принудительная.
@@ -577,6 +591,9 @@ class VoiceDictation extends ChangeNotifier {
   /// Сколько времени прошло с выдачи запроса плагину: «занято» различается по
   /// нему, а плагин Android отвечает ошибкой раньше, чем движок узнает старт.
   Stopwatch? _requestClock;
+
+  /// Первый черновик этой записи уже в журнале (следующие — не в счёт).
+  bool _draftLogged = false;
   String? _loggedLocale;
 
   /// Зону «Текст» можно показывать.
@@ -759,6 +776,7 @@ class VoiceDictation extends ChangeNotifier {
     _session++;
     _active = true;
     _busyRetried = false;
+    _draftLogged = false;
     _phrases
       ..clear()
       ..add('');
@@ -787,7 +805,10 @@ class VoiceDictation extends ChangeNotifier {
               if (session != _session || request != _request || _disposed || !_listening) return;
               _phrases[_phrases.length - 1] = result.recognizedWords;
               _notify();
+              // В журнал — длина, не текст: его выгружают целиком.
+              final chars = result.recognizedWords.trim().length;
               if (result.finalResult) {
+                _log.info('voice dictation: phrase, $chars chars');
                 _finalArrived?.complete();
                 if (segmented) {
                   // Сегментная сессия слушает дальше сама: новая фраза — в новую ячейку.
@@ -795,6 +816,11 @@ class VoiceDictation extends ChangeNotifier {
                 } else {
                   _phraseDone();
                 }
+              } else if (!_draftLogged) {
+                // Первая речь, которую распознаватель понял, — и через сколько:
+                // «слушаю, а текста нет» (0.0.717 на телефоне) видно в журнале сразу.
+                _draftLogged = true;
+                _log.info('voice dictation: first draft ${_listenClock?.elapsedMilliseconds ?? 0} ms after listening, $chars chars');
               }
             },
           )
@@ -889,6 +915,8 @@ class VoiceDictation extends ChangeNotifier {
     } finally {
       if (identical(_finalArrived, arrived)) _finalArrived = null;
     }
+    // Ни финала, ни конца сессии: распознаватель получил конец звука и молчит.
+    if (!arrived.isCompleted) _log.info('voice dictation: no result after the end of audio within ${finalWait.inMilliseconds} ms');
   }
 
   /// Запрос кончился статусом, а финальный результат летит следом, другим

@@ -48,7 +48,7 @@ abstract interface class VoiceCaptureBridge {
 
 /// Событие распознавателя моста — те же, что плагин `speech_to_text` шлёт
 /// из натива: по ним движок диктовки (`VoiceDictation`) перезапускает запросы
-/// и объясняет сбои.
+/// и объясняет сбои. Плюс диагностика моста — только в журнал.
 sealed class SpeechBridgeEvent {
   const SpeechBridgeEvent();
 }
@@ -80,6 +80,17 @@ class SpeechBridgeWords {
 
   final String words;
   final double confidence;
+}
+
+/// Диагностика моста (Android): что распознаватель делает со звуком записи —
+/// устройство и сервис, старт сессии, первое доказанное чтение трубы, сводка
+/// сессии. Строка для журнала приложения (без неё «слушаю, а текста нет» в
+/// журнале выглядит как тишина: чтение трубы видно только в logcat). На
+/// распознавание не влияет.
+class SpeechBridgeDiagnostic extends SpeechBridgeEvent {
+  const SpeechBridgeDiagnostic(this.text);
+
+  final String text;
 }
 
 /// Каналы `net.iperon.messenger/voice_speech` и `…/events`.
@@ -139,6 +150,8 @@ class SpeechBridgeEventCodec {
               ),
           ],
         );
+      case 'diagnostic':
+        return SpeechBridgeDiagnostic(map['text']! as String);
       default:
         return const SpeechBridgeError('error_unknown (bridge event)');
     }

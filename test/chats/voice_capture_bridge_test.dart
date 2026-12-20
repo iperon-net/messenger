@@ -6,6 +6,7 @@ import 'package:messenger/chats/voice_capture_bridge.dart';
 import 'package:messenger/chats/voice_dictation.dart';
 import 'package:messenger/di.dart';
 import 'package:messenger/logger.dart';
+import 'package:talker/talker.dart';
 
 import 'fake_speech_api.dart';
 
@@ -25,6 +26,9 @@ class _Bridge implements VoiceCaptureBridge {
 
   /// Бросает `end` (натив завис).
   Object? endError;
+
+  /// Финальный результат в ответ на конец звука, как у моста.
+  String? endResult;
 
   /// Событие моста — натив шлёт их сам.
   final _events = StreamController<SpeechBridgeEvent>.broadcast();
@@ -67,6 +71,7 @@ class _Bridge implements VoiceCaptureBridge {
     calls.add('end');
     ends++;
     if (endError != null) throw endError!;
+    if (endResult != null) scheduleMicrotask(() => _say(this, endResult!, isFinal: true));
   }
 
   @override
@@ -163,6 +168,17 @@ void main() {
       final result = partial as SpeechBridgeResult;
       expect(result.alternates.single.words, 'При');
       expect(result.alternates.single.confidence, 0.9);
+    });
+
+    test('диагностика моста — строка в журнал, не событие распознавания', () {
+      final diagnostic = SpeechBridgeEventCodec.parse({
+        'event': 'diagnostic',
+        'text': 'session 1 start: Google Pixel 9, Android 16 (API 36)',
+      });
+      expect(
+        diagnostic,
+        isA<SpeechBridgeDiagnostic>().having((e) => e.text, 'text', 'session 1 start: Google Pixel 9, Android 16 (API 36)'),
+      );
     });
 
     test('без уверенности — ноль, незнакомое событие — ошибка движку, не исключение', () {
@@ -521,6 +537,99 @@ void main() {
       expect(failures, [DictationFailure.notStarted]);
       expect(dictation.fed, isTrue);
       expect(dictation.ready, isTrue);
+    });
+  });
+
+  group('диагностика моста Android', () {
+    /// Движок на мосту, строки диагностики натива — в [diagnostics].
+    VoiceDictation engine(_Bridge bridge, List<String> diagnostics) => VoiceDictation(
+      api: VoiceDictation.bridgeApi(bridge, initialize: _setup.initialize, locales: _setup.locales, onDiagnostic: diagnostics.add),
+      android: true,
+      fed: true,
+      segmented: true,
+      localesTimeout: const Duration(milliseconds: 40),
+      startTimeout: const Duration(milliseconds: 200),
+      startGrace: const Duration(milliseconds: 40),
+      restartDelay: const Duration(milliseconds: 5),
+      restartBackoff: const Duration(milliseconds: 20),
+      maxEmptyRestarts: 3,
+      finalDelay: const Duration(milliseconds: 5),
+      finalWait: const Duration(milliseconds: 200),
+    );
+
+    // Журнал один на файл: строки прошлых тестов не мешают подсчётам.
+    setUp(logger.talker.history.clear);
+
+    /// Строки журнала приложения, содержащие [part].
+    Iterable<String> logged(String part) =>
+        logger.talker.history.whereType<TalkerLog>().map((entry) => entry.displayMessage).where((message) => message.contains(part));
+
+    test('строки натива — в журнал, слушание они не трогают', () async {
+      final bridge = _Bridge();
+      final diagnostics = <String>[];
+      final failures = <DictationFailure>[];
+      final dictation = engine(bridge, diagnostics)..onFailure = failures.add;
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+
+      bridge.emit(const SpeechBridgeDiagnostic('session 1 start: Google Pixel 9'));
+      bridge.emit(const SpeechBridgeDiagnostic('session 1: recognizer is reading the pipe'));
+      await _delivered();
+      expect(diagnostics, ['session 1 start: Google Pixel 9', 'session 1: recognizer is reading the pipe']);
+      // Диагностика — не сбой и не конец: слушание идёт, текст принимается.
+      expect(dictation.listening, isTrue);
+      expect(failures, isEmpty);
+      expect(bridge.cancels, 0);
+      _say(bridge, 'Привет');
+      await _delivered();
+      expect(dictation.text, 'Привет');
+      await dictation.finish();
+    });
+
+    test('без сборщика — в журнал приложения строкой «voice dictation: bridge …»', () async {
+      final bridge = _Bridge();
+      final dictation = _segmented(bridge);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+      bridge.emit(const SpeechBridgeDiagnostic('session 1 over (cancelled): 3 s, reading not proven'));
+      await _delivered();
+      expect(logged('voice dictation: bridge session 1 over (cancelled): 3 s, reading not proven'), isNotEmpty);
+      await dictation.finish();
+    });
+
+    test('журнал движка: первый черновик, фраза и молчание после конца звука', () async {
+      final bridge = _Bridge();
+      final dictation = _segmented(bridge);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+      // До речи — ни одной строки о тексте.
+      expect(logged('voice dictation: first draft'), isEmpty);
+
+      _say(bridge, 'При');
+      await _delivered();
+      _say(bridge, 'При вет');
+      await _delivered();
+      expect(logged('voice dictation: first draft'), hasLength(1)); // один на запись
+
+      _say(bridge, 'Привет как дела', isFinal: true);
+      await _delivered();
+      // Длина, не текст: журнал выгружают целиком.
+      expect(logged('voice dictation: phrase, 15 chars'), hasLength(1));
+      expect(logged('Привет как дела'), isEmpty);
+
+      // Конец звука, а распознаватель молчит (ни финала, ни конца сессии).
+      expect(await dictation.finish(), 'Привет как дела');
+      expect(logged('voice dictation: no result after the end of audio within 200 ms'), hasLength(1));
+    });
+
+    test('финал после конца звука — строки о молчании нет', () async {
+      final bridge = _Bridge();
+      final dictation = _segmented(bridge);
+      await dictation.prepare(languageCode: 'ru');
+      await dictation.start();
+      bridge.endResult = 'Последние слова';
+      expect(await dictation.finish(), 'Последние слова');
+      expect(logged('voice dictation: no result after the end of audio'), isEmpty);
     });
   });
 
