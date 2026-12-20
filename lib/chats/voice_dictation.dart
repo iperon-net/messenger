@@ -332,7 +332,8 @@ String? dictationLocaleId(String languageCode, Iterable<String> supported) {
 /// `VoiceDictation._skipLocales`): язык приложения с известным регионом
 /// (`ru` → `ru-RU`). Умеет ли устройство этот язык, подтвердит или отвергнет
 /// сам старт распознавания (`error_language_unavailable` и прочие — сбой
-/// устройства, как и по списку).
+/// устройства, как и по списку; на Android язык без модели на устройстве мост
+/// заменяет языком устройства — `VoiceSpeech.retryInDeviceLocale`).
 String? defaultDictationLocale(String languageCode) {
   final code = languageCode.toLowerCase();
   final region = _defaultRegions[code];

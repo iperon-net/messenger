@@ -1,6 +1,7 @@
 package net.iperon.messenger
 
 import android.annotation.SuppressLint
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.LocaleList
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -31,6 +33,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 import kotlin.math.min
 
 private const val LOG_TAG = "IperonVoice"
@@ -46,8 +49,8 @@ private const val LOG_TAG = "IperonVoice"
  *
  * Канал `net.iperon.messenger/voice_speech` — методы и события как на iOS, плюс:
  * - `supported` → этот Android умеет кормить распознаватель чужим звуком (API 33+,
- *   есть распознаватель и on-device-распознавание); `false` — запись с текстом
- *   недоступна, Android живёт по плану 28;
+ *   есть Speech Services by Google или on-device-распознавание); `false` — запись
+ *   с текстом недоступна, Android живёт по плану 28;
  * - `start` отказывает `audio_source_unsupported`, если распознаватель уже показал,
  *   что трубу не читает (см. [RecognizerPipe]): тогда же приходит одноимённое
  *   событие `error`, и движок возвращается к плагину и жесту плана 28.
@@ -64,6 +67,24 @@ private const val LOG_TAG = "IperonVoice"
  * эмуляторе API 36: сборщик мусора добил распознаватели прошлого запуска).
  * Поэтому и сам мост — один на процесс ([attach]): Activity пересоздаётся,
  * а движок с его слушателем канала событий остаётся прежним.
+ *
+ * Сервис — Speech Services by Google (`com.google.android.tts`), если он есть
+ * в устройстве, иначе on-device-распознаватель по умолчанию. Трубу читает
+ * первый, и сразу: холодный сервис — первый черновик через 2,4 с. Его же
+ * выбирает Chrome (`SpeechRecognitionImpl`). On-device-по-умолчанию сообщает
+ * `ready` почти сразу, а трубу не читает секундами: на Pixel 9 (Android 17,
+ * AiAi `C.10.playstore.pixel9`) — ни байта за всю запись в 6,7 с (0.0.718); на
+ * эмуляторе (API 36, AiAi `B.0.playstore.pixel6`) — 5 с после простоя и вся
+ * первая после загрузки (16 с).
+ *
+ * Speech Services получает `EXTRA_PREFER_OFFLINE` — предпочтение, а не гарантия
+ * API: общедоступного способа привязать on-device-распознаватель к конкретному
+ * сервису нет (`createOnDeviceSpeechRecognizer` выбирает только
+ * on-device-по-умолчанию). Проверено на эмуляторе (Speech Services 2026-08): сервис остаётся на
+ * устройстве и без сети распознаёт с установленной моделью языка, а без модели
+ * отвечает «язык недоступен» — в облако не уходит ни офлайн, ни с сетью. Без
+ * модели сессия один раз повторяется на языке устройства (см.
+ * [retryInDeviceLocale]).
  *
  * Распознавателю звук уходит в его собственном формате — 16 кГц моно PCM16
  * ([ASR_SAMPLE_RATE], пересчёт — [PcmResampler]), файл голосового пишется в
@@ -111,6 +132,36 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
 
     /** Счётчики событий распознавателя за сессию — только главный поток. */
     private var events = SessionEvents()
+
+    /** Язык текущей сессии (как получен от движка) и повторялась ли она уже на
+     * языке устройства ([retryInDeviceLocale]) — только главный поток. */
+    private var sessionLocale: String? = null
+    private var localeRetried = false
+
+    /** Языку приложения нет модели на устройстве, и сессия повторилась на языке
+     * устройства ([retryInDeviceLocale]): дальнейшие запросы этого языка сразу
+     * идут на языке устройства — неудачная сессия стоила бы записям первых
+     * десятков миллисекунд звука. Замена — сначала кандидат ([localeCandidateSession]);
+     * подтверждает её сессия-кандидат, не отказавшая языком. Главный поток. */
+    private var localeSubstitutedFor: String? = null
+    private var localeSubstitute: String? = null
+    private var localeSubstituteConfirmed = false
+    private var localeCandidateSession = 0
+    private var localeCandidateRefused = false
+
+    /** Сессия, в которой распознаватель ответил хотя бы раз (результат, ошибка):
+     * закрытая труба такой сессии — ожидаемый конец ([afterPump], `CLOSED`).
+     * Только главный поток. */
+    private var answeredSession = 0
+
+    /** Speech Services by Google найден (или его нет) — ответ PackageManager
+     * один раз за процесс. Главный поток (см. [speechService]). */
+    private var serviceResolved = false
+    private var speechService: ComponentName? = null
+
+    /** Куда уходит труба — строка в журнал (`device: …`). */
+    @Volatile
+    private var recognizerService: String? = null
 
 
     @Volatile
@@ -204,10 +255,10 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
 
     // --- Поддержка ---
 
-    /** Об устройстве и сервисах распознавания — строка в журнал перед первой
-     * сессией, один раз за процесс. Собирается на потоке worker при подготовке
-     * (`supported`): запросы к PackageManager на старте сессии, на главном
-     * потоке, задержали бы начало диктовки. */
+    /** Об устройстве, сервисах распознавания и том, куда уходят трубы — строка
+     * в журнал перед первой сессией, один раз за процесс. Собирается на потоке
+     * worker при подготовке (`supported`): запросы к PackageManager на старте
+     * сессии, на главном потоке, задержали бы начало диктовки. */
     @Volatile
     private var deviceInfo: String? = null
     private var deviceLogged = false
@@ -215,23 +266,44 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
     private fun supported(): Boolean {
         val capable = !audioSourceUnsupported &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            SpeechRecognizer.isRecognitionAvailable(context) &&
-            SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+            (speechService(context) != null || SpeechRecognizer.isOnDeviceRecognitionAvailable(context))
         // Заводим заранее: первый старт — позже, на нажатии, а сервис привязывается не мгновенно.
         if (capable) createRecognizer()
         worker.post { if (deviceInfo == null) deviceInfo = describeDevice() }
         return capable
     }
 
-    /** Как плагин: on-device-распознаватель, где он есть (API 31+), иначе системный по умолчанию. */
+    /** Speech Services by Google — его `RecognitionService`, если он есть в устройстве. */
+    private fun speechService(context: Context): ComponentName? {
+        if (serviceResolved) return speechService
+        val found = runCatching {
+            @Suppress("DEPRECATION") // флаги числом — на любой версии, в отличие от ResolveInfoFlags
+            context.packageManager.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0)
+                .firstOrNull { it.serviceInfo?.packageName == SPEECH_SERVICES_PACKAGE }
+                ?.serviceInfo?.let { ComponentName(it.packageName, it.name) }
+        }.getOrNull()
+        speechService = found
+        serviceResolved = true
+        return found
+    }
+
+    /**
+     * Сервис, которому достаётся труба: Speech Services by Google, если он есть
+     * в устройстве, — иначе on-device-распознаватель (API 31+), а без него —
+     * системный по умолчанию. Почему не on-device-по-умолчанию первым — см. класс.
+     */
     private fun createRecognizer(): SpeechRecognizer {
         recognizer?.let { return it }
-        val created = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
+        val services = speechService(context)
+        val created = if (services != null) {
+            SpeechRecognizer.createSpeechRecognizer(context, services)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
             SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         } else {
             SpeechRecognizer.createSpeechRecognizer(context)
         }
         created.setRecognitionListener(listener)
+        recognizerService = services?.let { "${it.packageName}/${it.className}" } ?: "on-device default"
         return created.also { recognizer = it }
     }
 
@@ -312,24 +384,57 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
         afterPump(pipe.pump(SystemClock.elapsedRealtimeNanos()))
     }
 
-    private fun afterPump(state: RecognizerPipe.State) {
-        when (state) {
+    /** Итог помпы трубы ([RecognizerPipe.Outcome]) — на потоке worker. Вердикты
+     * относятся к сессии трубы, а не к той, что слушает сейчас: ответ сервиса
+     * приходит через binder, и между ним и `pipe.sessionOver()` в старую трубу
+     * ещё пишут — закрытая труба кончившейся сессии ожидаема. */
+    private fun afterPump(outcome: RecognizerPipe.Outcome) {
+        val number = outcome.number
+        when (outcome.state) {
             RecognizerPipe.State.BACKED_UP -> scheduleTick()
-            RecognizerPipe.State.UNSUPPORTED -> {
-                audioSourceUnsupported = true
-                main.post { if (listening) refuseAudioSource() }
-            }
-            // Замолчал или закрыл трубу без ответа: для движка — конец фразы, запрос
+            // Полная труба не опустошалась 20 с — вердикт о живой сессии, чьей она и была.
+            RecognizerPipe.State.UNSUPPORTED -> main.post { if (listening && number == sessionNumber) refuseAudioSource() }
+            // Закрыл свой конец, ни байта не взяв. Вердикт — не сразу: следом придёт
+            // ответ сервиса (ошибка, результат) или наша отмена закроет её саму.
+            // Сессия через [CLOSED_VERDICT_MS] всё ещё наша и ответа не было —
+            // распознаватель трубу не читает. Отвечавший раньше (черновик, сегмент)
+            // и не кончивший сессию — ждём ещё [CLOSED_ANSWER_MS] ([closedAfterAnswer]).
+            RecognizerPipe.State.CLOSED -> main.postDelayed({
+                if (!listening || number != sessionNumber) return@postDelayed
+                if (answeredSession < number) refuseAudioSource() else closedAfterAnswer(number)
+            }, CLOSED_VERDICT_MS)
+            // Замолчал или закрыл трубу после чтения: для движка — конец фразы, запрос
             // начнётся заново и заберёт накопленный звук. Кончившуюся с ответом
             // сессию не трогаем — закрытая труба там ожидаема.
             RecognizerPipe.State.STALLED, RecognizerPipe.State.DEAD -> main.post {
-                if (listening) {
-                    sessionOver(if (state == RecognizerPipe.State.STALLED) "stalled" else "pipe closed by recognizer")
-                    emit(error("error_speech_timeout"))
+                if (listening && number == sessionNumber) {
+                    die(if (outcome.state == RecognizerPipe.State.STALLED) "stalled" else "pipe closed by recognizer")
                 }
             }
             else -> if (file?.pending == true) scheduleTick()
         }
+    }
+
+    /** Распознаватель закрыл свой конец трубы, уже ответив в этой сессии (черновик,
+     * сегмент), но сессию так и не кончил: финал за ним приходит миллисекундами.
+     * Ещё через [CLOSED_ANSWER_MS] сессия та же и слушает — она умерла без конца:
+     * кончаем её как умершую (конец фразы для движка, запрос начнётся заново и
+     * заберёт накопленный звук), мост не отказываем — трубу этот сервис читает.
+     * Главный поток. */
+    private fun closedAfterAnswer(number: Int) {
+        main.postDelayed({
+            if (listening && number == sessionNumber) die("pipe closed by recognizer after an answer")
+        }, CLOSED_ANSWER_MS)
+    }
+
+    /** Сессия умерла без конца (замолчала, закрыла трубу, не ответив): нативный
+     * запрос гасим, а не просто забываем о нём — сервис может считать его живым,
+     * и новый запрос получил бы «занято», а поздний ответ старого пришёл бы в новую
+     * сессию. Для движка это конец фразы: запрос начнётся заново и заберёт
+     * накопленный звук; старт ждёт «хвоста» отмены ([CANCEL_TAIL_MS]). Главный поток. */
+    private fun die(reason: String) {
+        finishRecognition(reason)
+        emit(error("error_speech_timeout"))
     }
 
     /** Распознаватель не читает трубу: этому устройству запись с текстом
@@ -337,7 +442,8 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
      * объявляем движку отказ. [session] — номер сессии, по которой вынесен
      * вердикт (правило 12 с): вердикт о конченной записи не рвёт новую, её
      * пользователь успел начать, — та закончится сама, а следующий старт уже
-     * откажет; без номера — вердикт о живой сессии (полная труба 20 с). */
+     * откажет; без номера — вердикт о живой сессии (полная труба 20 с или
+     * закрытая без ответа). */
     private fun refuseAudioSource(session: Int? = null) {
         audioSourceUnsupported = true
         // Вердикт о конченной записи, а уже слушает новая: её не рвём.
@@ -359,7 +465,17 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
             return result.error(UNSUPPORTED, "speech recognizer does not read the recording audio", null)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            startAfterTail(localeId, result)
+            // Новый запрос движка: повтор на языке устройства снова в запасе. Языку
+            // приложения модель уже отказывала, и язык устройства затем ответил —
+            // сразу на языке устройства.
+            localeRetried = false
+            settleLocaleCandidate()
+            val substitute = localeSubstitute
+            if (localeSubstituteConfirmed && substitute != null && localeSubstitutedFor == localeId) {
+                startAfterTail(substitute, result, localeId)
+            } else {
+                startAfterTail(localeId, result, null)
+            }
         } else {
             result.error(UNSUPPORTED, "Android below 13 gives the recognizer no audio source", null)
         }
@@ -371,20 +487,22 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
      * копится в мосту и достаётся новому запросу первым. Отмена или новый старт
      * за время ожидания делает отложенный старт чужим. */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun startAfterTail(localeId: String, result: MethodChannel.Result) {
+    private fun startAfterTail(localeId: String, result: MethodChannel.Result, forLocale: String?) {
         finishRecognition()
         val tail = CANCEL_TAIL_MS - (SystemClock.uptimeMillis() - cancelledAt)
         if (tail <= 0) {
-            startSession(localeId, result)
+            startSession(localeId, result, forLocale)
             return
         }
         val ticket = startTicket
-        main.postDelayed({ if (ticket == startTicket) startSession(localeId, result) else result.success(false) }, tail)
+        main.postDelayed({ if (ticket == startTicket) startSession(localeId, result, forLocale) else result.success(false) }, tail)
     }
 
     /** Сам запрос: своя труба — она и кончает сессию (конец трубы). */
+    /** [forLocale] — язык движка, которому на устройстве нет модели: сессия идёт
+     * на [localeId] вместо него (см. [retryInDeviceLocale]) — строка в журнале. */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun startSession(localeId: String, result: MethodChannel.Result) {
+    private fun startSession(localeId: String, result: MethodChannel.Result, forLocale: String?) {
         // Старт мог ждать «хвоста» прошлой отмены — за это время распознаватель мог отказаться от трубы.
         if (audioSourceUnsupported) return result.error(UNSUPPORTED, "speech recognizer does not read the recording audio", null)
         val (read, write) = try {
@@ -426,7 +544,10 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
         readEnd = read
         lastSegment = null
         listening = true
+        sessionLocale = localeId
         val number = ++sessionNumber
+        // Повтор на языке устройства — сессия-кандидат: подтвердит замену, если не откажет языком.
+        if (result is LocaleRetry && localeCandidateSession == -1) localeCandidateSession = number
         val startedAt = SystemClock.elapsedRealtimeNanos()
         events = SessionEvents().also { it.startedAt = startedAt }
         // Слушатель канала событий движка уже есть (через него идёт и старт), —
@@ -436,11 +557,13 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
             deviceLogged = true
             emit(diagnostic("device: $device"))
         }
-        emit(diagnostic("session $number start: locale $localeId, audio $sampleRate Hz to the recognizer as $ASR_SAMPLE_RATE Hz mono PCM16"))
+        val instead = if (forLocale == null) "" else " for $forLocale (no language model on the device)"
+        emit(diagnostic("session $number start: locale $localeId$instead, audio $sampleRate Hz to the recognizer as $ASR_SAMPLE_RATE Hz mono PCM16"))
         // Распознаватель готовится до четверти секунды, а звук идёт сейчас: труба
         // принимает его с запасом (64 КБ — две секунды звука распознавателя).
         worker.post {
-            pipe.attach(write, number, startedAt)
+            // Повтор на языке устройства продолжает ту же запись — и её конец, если он пришёлся на отказ.
+            pipe.attach(write, number, startedAt, keepEnd = result is LocaleRetry)
             scheduleTick()
         }
         result.success(true)
@@ -459,12 +582,97 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
                 }
         }.getOrDefault(emptyList())
         return "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), " +
-            "recognition services ${services.joinToString(", ", "[", "]")}"
+            "recognition services ${services.joinToString(", ", "[", "]")}, pipes to ${recognizerService ?: "none"}"
+    }
+
+    /**
+     * Сервис не знает языка сессии (`ERROR_LANGUAGE_UNAVAILABLE`,
+     * `ERROR_LANGUAGE_NOT_SUPPORTED`): модели языка на устройстве нет — Speech
+     * Services без скачанного пакета отвечает так сразу после `ready`. Один раз
+     * за запрос движка сессия повторяется на языке устройства: при приложении
+     * на другом языке говорят чаще всего на языке системы, и дальнейшие запросы
+     * этого языка идут на нём сразу, как только повтор подтвердит замену
+     * ([settleLocaleCandidate]). Повтор — тоже с ошибкой, её получит движок.
+     * Звук записи с начала сессии возвращается повтору (`RecognizerPipe.replayFailed`):
+     * первая запись процесса не теряет первых слов, конец звука (`end`) переживает
+     * отказавшую сессию. `true` — ошибку движку пересылать не нужно. Главный поток.
+     */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun retryInDeviceLocale(error: Int): Boolean {
+        if (!isLanguageError(error) || localeRetried) return false
+        val current = sessionLocale ?: return false
+        val device = LocaleList.getDefault().get(0).toLanguageTag()
+        if (Locale.forLanguageTag(current).language.equals(Locale.forLanguageTag(device).language, ignoreCase = true)) return false
+        localeRetried = true
+        localeSubstitutedFor = current
+        localeSubstitute = device
+        localeSubstituteConfirmed = false
+        localeCandidateSession = -1
+        localeCandidateRefused = false
+        // Раньше сводки: прочитанное отказавшей сессией возвращается повтору. К этому
+        // моменту труба могла уже отпустить сессию — сервис закрыл свой конец раньше,
+        // чем его отказ дошёл до нас, — поэтому повтор ищет её по номеру.
+        val failed = sessionNumber
+        worker.post { pipe.replayFailed(failed) }
+        sessionOver("error ${errorMessage(error)}, retrying in $device")
+        startAfterTail(device, LocaleRetry(), current)
+        return true
+    }
+
+    /** Кандидат на замену языка отжил свою сессию (новый запрос движка приходит,
+     * когда прошлая кончилась): отказал языком — замены не будет, иначе — язык
+     * устройства работает, запоминаем. Кандидат, так и не начавшийся (его старт
+     * ждал «хвоста» отмены и был отменён), не считается. Главный поток. */
+    private fun settleLocaleCandidate() {
+        val candidate = localeCandidateSession
+        if (candidate == 0) return
+        if (candidate > 0 && !localeCandidateRefused) localeSubstituteConfirmed = true else forgetLocaleSubstitute()
+        localeCandidateSession = 0
+    }
+
+    /** Сессия на языке устройства отказала языком: кандидат не подтвердится,
+     * подтверждённая замена больше не работает — забываем. Главный поток. */
+    private fun refuseLocaleSubstitute() {
+        if (localeCandidateSession == sessionNumber) localeCandidateRefused = true
+        if (localeSubstituteConfirmed) forgetLocaleSubstitute()
+    }
+
+    private fun forgetLocaleSubstitute() {
+        localeSubstitutedFor = null
+        localeSubstitute = null
+        localeSubstituteConfirmed = false
+        localeCandidateSession = 0
+        localeCandidateRefused = false
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun isLanguageError(error: Int): Boolean =
+        error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE || error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
+
+    /** Повтор на языке устройства ([retryInDeviceLocale]): движку достаточно
+     * первой сессии («слушаю» уже ушло), отказы повтора движок получает как есть. */
+    private inner class LocaleRetry : MethodChannel.Result {
+        /** `false` — старт ждал «хвоста» отмены и был отменён: кандидат не состоялся. */
+        override fun success(result: Any?) {
+            if (result == false && localeCandidateSession == -1) forgetLocaleSubstitute()
+        }
+
+        override fun error(code: String, message: String?, details: Any?) {
+            // Повтор не начался. Отказ моста («не читает трубу») движок узнаёт по коду
+            // и уходит к плагину; прочее (не завелась труба, старт бросил) — как сбой
+            // старта: у движка одна повторная попытка, дальше тост.
+            forgetLocaleSubstitute()
+            emit(this@VoiceSpeech.error(if (code == UNSUPPORTED) UNSUPPORTED else "error_client"))
+        }
+
+        override fun notImplemented() {
+            error("", null, null)
+        }
     }
 
     /** Конец распознавания: отменённого или закончившегося самого. Отложенный
      * старт ([startAfterTail]) тоже гасим — его запрос уже отменён или сменён. */
-    private fun finishRecognition() {
+    private fun finishRecognition(reason: String = "cancelled") {
         startTicket++
         val wasListening = listening
         listening = false
@@ -474,7 +682,7 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
         if (wasListening) {
             cancelledAt = SystemClock.uptimeMillis()
             recognizer?.cancel()
-            summarize("cancelled")
+            summarize(reason)
         }
     }
 
@@ -544,12 +752,21 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
             if (!listening) return
             val message = errorMessage(error)
             events.error = message
+            answeredSession = sessionNumber
+            // Сессии — только с API 33. Модели языка сессии на устройстве нет:
+            // замена языка не работает, а запрос повторится на языке устройства —
+            // без ошибки движку.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && isLanguageError(error)) {
+                refuseLocaleSubstitute()
+                if (retryInDeviceLocale(error)) return
+            }
             sessionOver("error $message")
             emit(this@VoiceSpeech.error(message))
         }
 
         override fun onResults(results: Bundle?) {
             if (!listening) return
+            answeredSession = sessionNumber
             events.results++
             // Сегментная сессия отдаёт фразы сегментами и кончается сама; `onResults`
             // с текстом последнего сегмента — дубль. Другой текст — распознаватель
@@ -563,6 +780,7 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
 
         override fun onPartialResults(partialResults: Bundle?) {
             if (!listening) return
+            answeredSession = sessionNumber
             events.partials++
             emitResult(partialResults, isFinal = false)
         }
@@ -571,6 +789,7 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
 
         override fun onSegmentResults(segmentResults: Bundle) {
             if (!listening) return
+            answeredSession = sessionNumber
             events.segments++
             val words = recognized(segmentResults)
             lastSegment = words
@@ -579,6 +798,7 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
 
         override fun onEndOfSegmentedSession() {
             if (!listening) return
+            answeredSession = sessionNumber
             events.segmentEnds++
             sessionOver("end of segmented session")
             emit(status("done"))
@@ -648,6 +868,9 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
          * см. [PcmResampler]). */
         const val ASR_SAMPLE_RATE = 16000
 
+        /** Пакет Speech Services by Google — его распознаватель читает трубу (см. класс). */
+        const val SPEECH_SERVICES_PACKAGE = "com.google.android.tts"
+
         /** Пауза между попытками дописать кодировщик и трубу. */
         const val TICK_MS = 100L
 
@@ -656,6 +879,16 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
          * API 36 приходит через 2–30 мс; пришёлся бы на уже новый запрос, поэтому
          * тот стартует не раньше. */
         const val CANCEL_TAIL_MS = 100L
+
+        /** Распознаватель закрыл свой конец трубы, ни байта не взяв: столько ждём
+         * его ответа (ошибка, результат) или нашей отмены, прежде чем решить, что
+         * трубу он не читает. */
+        const val CLOSED_VERDICT_MS = 200L
+
+        /** Закрыл свой конец, уже ответив в сессии (черновик, сегмент), и не кончил
+         * её: столько ещё ждём финала — он приходит миллисекундами (конец трубы —
+         * сегмент и конец сессии за 17–30 мс). Тишина — сессия умерла без конца. */
+        const val CLOSED_ANSWER_MS = 1000L
 
         /** Распознаватель показал, что не читает трубу: на этом процессе запись с
          * текстом больше не предлагают. */
@@ -910,9 +1143,19 @@ private class RecognizerPipe(private val onReading: (number: Int, afterMs: Long)
         /** Забирал звук и замолчал на [STALL_NS]: сессия умерла без ответа. */
         STALLED,
 
-        /** Закрыл свой конец трубы, не сообщив о конце сессии. */
+        /** Забирал звук и закрыл свой конец трубы, не сообщив о конце сессии. */
         DEAD,
+
+        /** Закрыл свой конец трубы, ни байта не взяв: ответит ошибкой или
+         * результатом — конец ожидаем; молчит — не читает трубу. Вердикт — в
+         * `VoiceSpeech.afterPump`, с отсрочкой на ответ; ответившему раньше, но
+         * не кончившему сессию, — ещё отсрочка (`VoiceSpeech.closedAfterAnswer`). */
+        CLOSED,
     }
+
+    /** Итог помпы: состояние и номер сессии трубы, к которой оно относится, —
+     * на главном потоке сверяют с той, что слушает сейчас. */
+    class Outcome(val state: State, val number: Int)
 
     /** Одна сессия — своя труба; итоги ([describe]) уходят в журнал. */
     class Session(val write: ParcelFileDescriptor, val number: Int, val startedAt: Long) {
@@ -946,6 +1189,12 @@ private class RecognizerPipe(private val onReading: (number: Int, afterMs: Long)
         /** Учтена правилом «не читает» ([account]) — один раз. */
         var accounted = false
 
+        /** Звук, поданный в трубу этой сессии с её первого байта, — те же массивы,
+         * до [REPLAY_LIMIT]: сессия откажет языком — прочитанное вернётся повтору
+         * (см. [replayFailed]). Держится до следующего старта или отмены: отказ
+         * приходит и на уже отпущенную сессию. */
+        val fed = ChunkQueue()
+
         /** В трубу вошло больше её объёма — место освобождал читатель (после
          * полной трубы — см. [taken]). Объём меряем, а не предполагаем: страница
          * 16 КБ даёт и 256 КБ. */
@@ -977,6 +1226,15 @@ private class RecognizerPipe(private val onReading: (number: Int, afterMs: Long)
 
     /** Звук между сессиями (перезапуск после сбоя): достанется следующей. */
     private val carry = ChunkQueue()
+
+    /** Звук, возвращённый повтору после отказа языка (см. [replayFailed]): не в
+     * [carry] — та укорачивается до [CARRY_LIMIT] каждой новой порцией, а это
+     * начало записи. Достанется следующей сессии первым. */
+    private val replay = ChunkQueue()
+
+    /** Из [carry] выбрасывалось старое с прошлой сессии: её хвост уцелел не целиком,
+     * начало записи с ним не склеить (см. [replayFailed]). */
+    private var carryDropped = false
     private var accepting = false
     private var ended = false
     private var stalledSince = 0L
@@ -984,36 +1242,52 @@ private class RecognizerPipe(private val onReading: (number: Int, afterMs: Long)
 
     fun startAccepting() {
         carry.clear()
+        carryDropped = false
+        replay.clear()
+        forgetFed(lastSession)
         accepting = true
         ended = false
     }
 
-    /** Труба уже без блокировки (см. `nonBlocking`): писатель не ждёт читателя. */
-    fun attach(write: ParcelFileDescriptor, number: Int, startedAt: Long) {
+    /** Труба уже без блокировки (см. `nonBlocking`): писатель не ждёт читателя.
+     * [keepEnd] — сессия повторяет запись, чей звук уже кончился (`end` пришёлся
+     * на отказавшую языком сессию): конец звука не снимается, повтор заберёт
+     * накопленное и закроет трубу; обычный запрос начинает запись заново. */
+    fun attach(write: ParcelFileDescriptor, number: Int, startedAt: Long, keepEnd: Boolean) {
         detach()
-        session = Session(write, number, startedAt)
-        ended = false
+        // Решение о повторе прошлая сессия уже получила (`replayFailed` приходит раньше).
+        forgetFed(lastSession)
+        val current = Session(write, number, startedAt)
+        session = current
+        if (!keepEnd) ended = false
         stalledSince = 0
         behind = false
-        // Сказанное до старта сессии — первым.
+        // Сказанное до старта сессии — первым: с начала записи (повтор), потом остальное.
+        replay.transferTo(waiting)
         carry.transferTo(waiting)
+        carryDropped = false
+        // Вошедшее до старта сессии — такой же её звук, как и поданное после:
+        // отказ языком вернёт повтору запись с начала, а не с середины.
+        waiting.copyTo(current.fed, REPLAY_LIMIT)
     }
 
     /** Труба полна с прошлого вызова: распознаватель отстаёт (лог — один раз за отставание). */
     private var behind = false
 
-    fun write(pcm: ByteArray, now: Long): State {
+    fun write(pcm: ByteArray, now: Long): Outcome {
         val current = session
         if (current == null) {
             if (accepting) {
                 carry.add(pcm)
-                carry.trimTo(CARRY_LIMIT)
+                carryDropped = carryDropped or carry.trimTo(CARRY_LIMIT)
             }
-            return State.IDLE
+            return Outcome(State.IDLE, 0)
         }
         if (!ended) {
             waiting.add(pcm)
             waiting.trimTo(WAITING_LIMIT)
+            // Первые секунды записи — с запасом: повтор после отказа языка получит её с начала.
+            if (current.fed.bytes <= REPLAY_LIMIT) current.fed.add(pcm)
         }
         return pump(now)
     }
@@ -1029,18 +1303,78 @@ private class RecognizerPipe(private val onReading: (number: Int, afterMs: Long)
         waiting.clear()
         ended = false
         accepting = restarting
-        if (!restarting) carry.clear()
+        if (!restarting) {
+            carry.clear()
+            carryDropped = false
+            replay.clear()
+            forgetFed(lastSession)
+        }
     }
 
     /** Сессия кончилась сама или отменена: трубу отпустить, звук копится до
-     * следующей. `true` — распознаватель за весь процесс не взял из трубы ни
-     * байта, хотя полная труба ждала его суммарно дольше [STARVED_NS]. */
+     * следующей; конец звука ([ended]) не снимается здесь — его забирает
+     * [attach] повтора или [cancel]. Не успевшее в трубу — звуку между сессий:
+     * эту трубу закрыл сервис, сказанного в ней он не слышал (отказ языка,
+     * закрывший трубу раньше своего ответа, — повтор получит и этот хвост).
+     * `true` — распознаватель за весь процесс не взял из трубы ни байта, хотя
+     * полная труба ждала его суммарно дольше [STARVED_NS]. */
     fun sessionOver(): Boolean {
         detach()
-        waiting.clear()
-        ended = false
+        waiting.transferTo(carry)
+        carryDropped = carryDropped or carry.trimTo(CARRY_LIMIT)
         accepting = true
         return !everRead && unreadFullNs >= STARVED_NS
+    }
+
+    /** Сессия [number] отказала языком (см. `VoiceSpeech.retryInDeviceLocale`):
+     * звук, ушедший в её трубу, и не успевший в неё возвращаются повтору на языке
+     * устройства — он получит запись с начала, а не с места отказа. Отказ
+     * приходит и на уже отпущенную сессию (сервис закрыл свой конец раньше), поэтому
+     * ищется и среди кончившихся; живую отпускает здесь. Прочитанного нет целиком
+     * (звука с начала сессии было больше [REPLAY_LIMIT]) или не успевший в трубу
+     * хвост между сессиями уцелел не целиком — повтор остаётся без начала:
+     * склеивать начало с концом нельзя, середины у нас нет. Поток worker;
+     * приходит до старта повтора. */
+    fun replayFailed(number: Int) {
+        val failed = session?.takeIf { it.number == number } ?: lastSession?.takeIf { it.number == number } ?: return
+        val live = failed === session
+        val restored = ChunkQueue()
+        // Сводка сессии покажет, сколько ждало на момент отказа.
+        if (live && failed.pendingAtEnd < 0) failed.pendingAtEnd = waiting.bytes
+        // Отказавшую уже отпустили, а не успевшее в неё между сессиями уцелело не
+        // целиком (укорачивалось до [CARRY_LIMIT]): начало с этим хвостом не склеить.
+        val contiguous = live || !carryDropped
+        if (failed.written <= failed.fed.bytes && contiguous) {
+            var rest = failed.written
+            while (rest > 0 && !failed.fed.isEmpty) {
+                val head = failed.fed.first()
+                val from = failed.fed.offset
+                val count = min(rest, (head.size - from).toLong()).toInt()
+                restored.add(if (from == 0 && count == head.size) head else head.copyOfRange(from, from + count))
+                failed.fed.consume(count)
+                rest -= count
+            }
+            // Не успело в трубу — следом за прочитанным.
+            if (live) waiting.transferTo(restored)
+        } else {
+            Log.i(LOG_TAG, "voice: recognizer locale retry without the start: ${failed.written} B went into the pipe, ${failed.fed.bytes} B kept" + if (contiguous) "" else ", the tail between sessions was trimmed")
+        }
+        failed.fed.clear()
+        replay.prepend(restored)
+        // Отказавшая сессия кончилась здесь, не на главном потоке: не успевшее в неё
+        // и пришедшее до старта повтора копится между сессиями, а не теряется с её очередью.
+        if (live) {
+            detach()
+            waiting.transferTo(carry)
+            carryDropped = carryDropped or carry.trimTo(CARRY_LIMIT)
+            accepting = true
+        }
+    }
+
+    /** Звук кончившейся сессии больше не нужен: повтора не будет ([attach], `cancel`
+     * приходят после [replayFailed], если он был). */
+    private fun forgetFed(finished: Session?) {
+        finished?.fed?.clear()
     }
 
     /** Учитываем сессию в правиле «не читает» (см. [STARVED_NS]): читавший —
@@ -1069,8 +1403,8 @@ private class RecognizerPipe(private val onReading: (number: Int, afterMs: Long)
         lastSession = current
     }
 
-    fun pump(now: Long): State {
-        val current = session ?: return State.IDLE
+    fun pump(now: Long): Outcome {
+        val current = session ?: return Outcome(State.IDLE, 0)
         try {
             while (!waiting.isEmpty) {
                 val head = waiting.first()
@@ -1089,7 +1423,7 @@ private class RecognizerPipe(private val onReading: (number: Int, afterMs: Long)
                 // Свой конец закрыт: сессии больше нет, звук копится до перезапуска.
                 Log.w(LOG_TAG, "voice: recognizer pipe write failed: errno ${e.errno}, read ${current.consumed}")
                 sessionOver()
-                return if (current.consumed) State.DEAD else State.UNSUPPORTED
+                return Outcome(if (current.consumed) State.DEAD else State.CLOSED, current.number)
             }
             // Полна: распознаватель отстаёт.
             markFull(current, now)
@@ -1101,9 +1435,9 @@ private class RecognizerPipe(private val onReading: (number: Int, afterMs: Long)
             if (ended) {
                 current.closed = true
                 detach()
-                return State.IDLE
+                return Outcome(State.IDLE, current.number)
             }
-            return State.FLOWING
+            return Outcome(State.FLOWING, current.number)
         }
         if (stalledSince == 0L) stalledSince = now
         if (!behind) {
@@ -1115,15 +1449,15 @@ private class RecognizerPipe(private val onReading: (number: Int, afterMs: Long)
         if (ended && now >= endDeadline) {
             detach()
             waiting.clear()
-            return State.IDLE
+            return Outcome(State.IDLE, current.number)
         }
-        if (now - stalledSince < (if (current.consumed) STALL_NS else COLD_START_NS)) return State.BACKED_UP
+        if (now - stalledSince < (if (current.consumed) STALL_NS else COLD_START_NS)) return Outcome(State.BACKED_UP, current.number)
         Log.w(LOG_TAG, "voice: recognizer stopped reading the pipe: waiting ${waiting.bytes} bytes, read ${current.consumed}")
         detach()
         waiting.clear()
         accepting = true
         ended = false
-        return if (current.consumed) State.STALLED else State.UNSUPPORTED
+        return Outcome(if (current.consumed) State.STALLED else State.UNSUPPORTED, current.number)
     }
 
     /** Труба впервые стала полной — с этого момента считаем, сколько распознаватель её не читает. */
@@ -1163,6 +1497,13 @@ private class RecognizerPipe(private val onReading: (number: Int, afterMs: Long)
 
         /** Между сессиями копим до 1,5 с (как iOS): первый слог после перезапуска не теряется. */
         const val CARRY_LIMIT = VoiceSpeech.ASR_SAMPLE_RATE * 2L * 3 / 2
+
+        /** Столько звука с начала сессии держим для повтора после отказа языка
+         * ([replayFailed]): сервис отвечает «язык недоступен» сразу после
+         * готовности — холодный через 0,4 с. Сюда же входит звук, принесённый
+         * повтору и между сессиями, так что с отказом позже повтор остаётся без
+         * начала (см. [replayFailed]). */
+        const val REPLAY_LIMIT = VoiceSpeech.ASR_SAMPLE_RATE * 2L * 3
 
         /** В сессии трубе дают отстать не больше чем на 20 с — на старт распознавателя:
          * сказанное до его первого чтения копится целиком. Дальше старое выбрасывается,
@@ -1253,18 +1594,55 @@ private class ChunkQueue {
         }
     }
 
-    /** Не длиннее [limit] байтов: старое выбрасывается целыми порциями. */
-    fun trimTo(limit: Long) {
+    /** Не длиннее [limit] байтов: старое выбрасывается целыми порциями. `true` —
+     * что-то выброшено (звук уже не непрерывен с тем, что был раньше). */
+    fun trimTo(limit: Long): Boolean {
+        var dropped = false
         while (bytes > limit && chunks.size > 1) {
             bytes -= chunks.removeFirst().size - offset
             offset = 0
+            dropped = true
         }
+        return dropped
     }
 
+    /** Начатую порцию делает целым остатком; [bytes] не меняется — взятая часть
+     * уже вычтена ([consume]). */
+    private fun normalizeHead() {
+        if (offset == 0) return
+        val head = chunks.removeFirst()
+        chunks.addFirst(head.copyOfRange(offset, head.size))
+        offset = 0
+    }
+
+    /** Все порции переносит в конец [other]; начатую — остатком. */
     fun transferTo(other: ChunkQueue) {
+        normalizeHead()
         other.chunks.addAll(chunks)
         other.bytes += bytes
         clear()
+    }
+
+    /** Порции [other] — впереди этих (они старше); [other] опустевает. */
+    fun prepend(other: ChunkQueue) {
+        normalizeHead()
+        other.normalizeHead()
+        while (!other.chunks.isEmpty()) {
+            chunks.addFirst(other.chunks.removeLast())
+        }
+        bytes += other.bytes
+        other.clear()
+    }
+
+    /** Те же порции — в конец [other], с начала и пока та не переросла [limit]
+     * (последняя порция может перевалить); эта очередь не меняется. */
+    fun copyTo(other: ChunkQueue, limit: Long) {
+        var skip = offset
+        for (chunk in chunks) {
+            if (other.bytes >= limit) break
+            other.add(if (skip == 0) chunk else chunk.copyOfRange(skip, chunk.size))
+            skip = 0
+        }
     }
 
     fun clear() {
