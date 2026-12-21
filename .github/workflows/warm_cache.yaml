@@ -197,9 +197,16 @@ jobs:
             dd-macos-${{ runner.os }}-
 
       - name: Build macOS app
+        env:
+          # flutter build macos не умеет --no-codesign (в отличие от flutter
+          # build ios). FLUTTER_XCODE_* тулчейн пробрасывает в xcodebuild как
+          # build settings — на CI без сертификата сборка подписи требует,
+          # для прогрева артефактов она не нужна: подпись идёт после линковки
+          # и на компиляцию не влияет, релизная сборка подписывает заново.
+          FLUTTER_XCODE_CODE_SIGNING_ALLOWED: "NO"
         run: |
           set -euo pipefail
-          flutter build macos --release --no-codesign
+          flutter build macos --release
 
   # Кэш Gradle для Android: та же сборка, что по тегу (_deploy_android.yaml),
   # без публикации — на main setup-gradle сохраняет кэш, сборки по тегу его читают.
