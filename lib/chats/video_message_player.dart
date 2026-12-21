@@ -24,12 +24,18 @@ typedef VideoErrorReporter = void Function(Object error, StackTrace stackTrace, 
 typedef VideoFileLoader = Future<String?> Function(models.Message message);
 
 /// Движок воспроизведения одного файла — всё, что плееру нужно от
-/// `VideoPlayerController`.
+/// `VideoPlayerController`. Играет один раз: цикла нет, конец сообщает
+/// [onEnded].
 abstract class VideoEngine {
+  /// Вызывается один раз, когда файл доиграл до конца.
+  VoidCallback? onEnded;
+
   Future<void> initialize();
   Future<void> play();
   Future<void> pause();
-  Future<void> setLooping(bool looping);
+
+  /// Позиция воспроизведения; [resume] доигравшего начинается с неё.
+  Future<void> seek(Duration position);
   Future<void> setVolume(double volume);
   Future<void> dispose();
 
@@ -47,26 +53,54 @@ abstract class VideoEngine {
 class VideoPlayerEngine implements VideoEngine {
   final VideoPlayerController _controller;
 
+  @override
+  VoidCallback? onEnded;
+
+  /// Конец уже доложен [onEnded]: уведомления контроллера после конца
+  /// продолжают приходить (позиция стоит на длительности).
+  bool _reportedEnd = false;
+
   VideoPlayerEngine(String path)
-    : _controller = VideoPlayerController.file(File(path), videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
+    : _controller = VideoPlayerController.file(File(path), videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true)) {
+    _controller.addListener(_listenEnd);
+  }
+
+  void _listenEnd() {
+    if (_reportedEnd || onEnded == null) return;
+    final value = _controller.value;
+    if (!value.isInitialized || value.isPlaying || value.isBuffering || value.duration <= Duration.zero) return;
+    if (value.position < value.duration) return;
+    _reportedEnd = true;
+    onEnded!();
+  }
 
   @override
   Future<void> initialize() => _controller.initialize();
 
   @override
-  Future<void> play() => _controller.play();
+  Future<void> play() {
+    // Повтор доигравшего — конец считаем заново.
+    _reportedEnd = false;
+    return _controller.play();
+  }
 
   @override
   Future<void> pause() => _controller.pause();
 
   @override
-  Future<void> setLooping(bool looping) => _controller.setLooping(looping);
+  Future<void> seek(Duration position) {
+    _reportedEnd = false;
+    return _controller.seekTo(position);
+  }
 
   @override
   Future<void> setVolume(double volume) => _controller.setVolume(volume);
 
   @override
-  Future<void> dispose() => _controller.dispose();
+  Future<void> dispose() {
+    _controller.removeListener(_listenEnd);
+    return _controller.dispose();
+  }
 
   @override
   Widget get view =>
@@ -151,6 +185,10 @@ class VideoMessagePlayer extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Файл текущего ещё качается (тап раньше автозагрузки).
   bool _loading = false;
+
+  /// Текущее доиграло до конца (цикла нет): стоит на последнем кадре, тап —
+  /// повтор (беззвучное — сначала и со звуком).
+  bool _ended = false;
 
   /// Выбранное нажатием: играет, пока на экране, беззвучная смена его не
   /// трогает.
@@ -279,12 +317,18 @@ class VideoMessagePlayer extends ChangeNotifier with WidgetsBindingObserver {
     final id = message.id;
     if (id == currentID) {
       if (_loading) return true;
-      if (_paused) {
-        await resume();
-      } else if (!_sound) {
-        await _enableSound();
+      if (_sound) {
+        // Со звуком: играет — пауза, стоит — продолжить (доигравшее — сначала).
+        if (_paused) {
+          await resume();
+        } else {
+          await pause();
+        }
       } else {
-        await pause();
+        // Беззвучное (авто-проигрывание, возможно доигравшее): включить звук,
+        // доигравшее — повторить с начала.
+        await _enableSound();
+        if (_paused) await resume();
       }
       return true;
     }
@@ -311,13 +355,13 @@ class VideoMessagePlayer extends ChangeNotifier with WidgetsBindingObserver {
     await previous?.dispose();
     if (ticket != _ticket) return false;
     final engine = _createEngine(path);
+    engine.onEnded = () => _onEnded(id, ticket);
     try {
       await engine.initialize();
       if (ticket != _ticket) {
         await engine.dispose();
         return false;
       }
-      await engine.setLooping(true);
       // Стартует молча: звук включается ниже, когда нажатия уже видят движок.
       await engine.setVolume(0);
     } catch (e, s) {
@@ -357,8 +401,18 @@ class VideoMessagePlayer extends ChangeNotifier with WidgetsBindingObserver {
     currentID = id;
     _ready = false;
     _paused = false;
+    _ended = false;
     _sound = sound;
     _loading = loading;
+    notifyListeners();
+  }
+
+  /// Текущее доиграло: стоит на последнем кадре в паузе, у беззвучного тап
+  /// включает звук и повторяет.
+  void _onEnded(String id, int ticket) {
+    if (_disposed || ticket != _ticket || id != currentID || _loading) return;
+    _paused = true;
+    _ended = true;
     notifyListeners();
   }
 
@@ -412,8 +466,13 @@ class VideoMessagePlayer extends ChangeNotifier with WidgetsBindingObserver {
     return _engine?.pause() ?? Future.value();
   }
 
-  Future<void> resume() {
+  Future<void> resume() async {
     _paused = false;
+    if (_ended) {
+      // Доигравшее — повтор с начала.
+      _ended = false;
+      await _engine?.seek(Duration.zero);
+    }
     notifyListeners();
     return _engine?.play() ?? Future.value();
   }
@@ -426,6 +485,7 @@ class VideoMessagePlayer extends ChangeNotifier with WidgetsBindingObserver {
     _ready = false;
     _sound = false;
     _paused = false;
+    _ended = false;
     _loading = false;
     final engine = _engine;
     _engine = null;

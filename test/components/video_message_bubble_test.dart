@@ -23,9 +23,11 @@ class FakeEngine implements VideoEngine {
 
   final String path;
   bool playing = false;
-  bool looping = false;
   bool disposed = false;
   double volume = -1;
+
+  @override
+  VoidCallback? onEnded;
 
   @override
   Future<void> initialize() async {}
@@ -37,7 +39,7 @@ class FakeEngine implements VideoEngine {
   Future<void> pause() async => playing = false;
 
   @override
-  Future<void> setLooping(bool value) async => looping = value;
+  Future<void> seek(Duration value) async {}
 
   @override
   Future<void> setVolume(double value) async => volume = value;
@@ -277,34 +279,32 @@ void main() {
     tester.view.physicalSize = const Size(320, 568);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    // Крупный шрифт — как в настройках системы.
-    await tester.pumpWidget(
-      TranslationProvider(
-        child: MaterialApp(
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.5)),
-            child: child!,
+    // Крупный шрифт — как в настройках системы. Пузыри по одному: в узком
+    // списке дальние формы ленивый список не строит.
+    for (final shape in models.VideoMessageShape.values) {
+      await tester.pumpWidget(
+        TranslationProvider(
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.5)),
+              child: child!,
+            ),
+            home: bubble(video(shape.name, shape: shape)),
           ),
-          home: list([for (final shape in models.VideoMessageShape.values) video(shape.name, shape: shape)]),
         ),
-      ),
-    );
-    await settle(tester);
-    expect(tester.takeException(), isNull);
+      );
+      await settle(tester);
+      expect(tester.takeException(), isNull);
 
-    final clips = find.byType(VideoMessageShapeClip);
-    expect(clips, findsNWidgets(3));
-    expect(timeText, findsNWidgets(3));
-    for (var i = 0; i < 3; i++) {
-      final clip = clips.at(i);
-      final bubble = tester.widget<MessageBubble>(find.ancestor(of: clip, matching: find.byType(MessageBubble)));
+      final clip = find.byType(VideoMessageShapeClip);
+      expect(clip, findsOneWidget);
       final origin = tester.getTopLeft(clip);
-      final path = videoMessageShapeClip(bubble.message.media.single.shape!, tester.getSize(clip));
+      final path = videoMessageShapeClip(shape, tester.getSize(clip));
       // Плашка времени — ближайший к тексту полупрозрачный тёмный фон.
       final pill = tester.getRect(
         find
             .ancestor(
-              of: timeText.at(i),
+              of: timeText,
               matching: find.byWidgetPredicate(
                 (w) =>
                     w is DecoratedBox && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).color == const Color(0x99000000),
@@ -313,7 +313,7 @@ void main() {
             .first,
       );
       for (final corner in [pill.topLeft, pill.topRight, pill.bottomLeft, pill.bottomRight]) {
-        expect(path.contains(corner - origin), isTrue, reason: '${bubble.message.id}: $corner вне формы');
+        expect(path.contains(corner - origin), isTrue, reason: '${shape.name}: $corner вне формы');
       }
     }
   });

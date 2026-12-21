@@ -50,9 +50,12 @@ class FakeEngine implements VideoEngine {
   late final bool fail;
   bool initialized = false;
   bool playing = false;
-  bool looping = false;
+  Duration position = Duration.zero;
   bool disposed = false;
   double volume = -1;
+
+  @override
+  VoidCallback? onEnded;
 
   @override
   Future<void> initialize() async {
@@ -68,7 +71,10 @@ class FakeEngine implements VideoEngine {
   Future<void> pause() async => playing = false;
 
   @override
-  Future<void> setLooping(bool value) async => looping = value;
+  Future<void> seek(Duration value) async => position = value;
+
+  /// Файл доиграл до конца.
+  void end() => onEnded?.call();
 
   @override
   Future<void> setVolume(double value) async => volume = value;
@@ -166,13 +172,65 @@ void main() {
     final engine = FakeEngine.all.single;
     expect(engine.path, '/cache/b.mp4');
     expect(engine.initialized, isTrue);
-    expect(engine.looping, isTrue);
     expect(engine.playing, isTrue);
     expect(engine.volume, 0);
     expect(player.sound, isFalse);
     expect(player.paused, isFalse);
     expect(player.viewOf('b'), isA<SizedBox>());
     expect(player.viewOf('a'), isNull);
+  });
+
+  test('доиграло до конца — пауза на последнем кадре; тап беззвучного — звук и сначала', () async {
+    final a = Anchor(message('a'), distance: 10);
+    player.register(a);
+    player.select();
+    await settle();
+    final engine = FakeEngine.all.single;
+    expect(player.paused, isFalse);
+
+    engine.end();
+    expect(player.paused, isTrue);
+    expect(player.sound, isFalse);
+
+    await player.toggle(a.message);
+    expect(player.sound, isTrue);
+    expect(player.paused, isFalse);
+    expect(engine.position, Duration.zero);
+    expect(engine.playing, isTrue);
+    expect(engine.volume, 1);
+  });
+
+  test('доигравшее со звуком: тап — повтор с начала, ещё тап — пауза', () async {
+    final a = Anchor(message('a'), distance: 10);
+    player.register(a);
+    player.select();
+    await settle();
+    final engine = FakeEngine.all.single;
+    await player.toggle(a.message); // звук
+    expect(player.sound, isTrue);
+
+    engine.end();
+    expect(player.paused, isTrue);
+    await player.toggle(a.message);
+    expect(engine.position, Duration.zero);
+    expect(player.paused, isFalse);
+    await player.toggle(a.message);
+    expect(player.paused, isTrue);
+  });
+
+  test('конец устаревшего движка и после остановки — мимо', () async {
+    final a = Anchor(message('a'), distance: 10);
+    final b = Anchor(message('b'), distance: 5);
+    player
+      ..register(a)
+      ..register(b);
+    player.select();
+    await settle();
+    final engine = FakeEngine.all.first;
+    await player.stop();
+    engine.end();
+    expect(player.currentID, isNull);
+    expect(player.paused, isFalse);
   });
 
   test('по одному за раз: ближайшее сменилось — прежний движок освобождён', () async {
