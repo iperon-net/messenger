@@ -73,9 +73,9 @@ jobs:
           echo "CURRENT_TAG=$CURRENT_TAG" >> "$GITHUB_ENV"
           echo "BUILD_NAME=$BUILD_NAME" >> "$GITHUB_ENV"
 
-      # Кэши (Flutter SDK, pub, гемы, Swift-пакеты) греет warm_cache.yaml на
-      # main: кэш, сохранённый на теге v*, следующему тегу не виден, а с main —
-      # виден. Ключи здесь и там должны совпадать.
+      # Кэши (Flutter SDK, pub, гемы, Swift-пакеты, DerivedData) греет
+      # warm_cache.yaml на main: кэш, сохранённый на теге v*, следующему тегу
+      # не виден, а с main — виден. Ключи здесь и там должны совпадать.
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -281,6 +281,24 @@ jobs:
           restore-keys: |
             spm-${{ runner.os }}-${{ inputs.flutter_version }}-
             spm-${{ runner.os }}-
+
+      - name: Restore Xcode DerivedData
+        # Скомпилированные артефакты SPM-пакетов в DerivedData — основная часть
+        # ~8.5 мин xcodebuild archive; в чекаутах выше лежат только исходники,
+        # поэтому без этого каждый релиз собирает firebase-ios-sdk,
+        # flutter_webrtc и прочие заново, даже когда нативные зависимости не
+        # менялись. flutter build ipa не задаёт -derivedDataPath, поэтому
+        # артефакты живут в ~/Library/Developer/Xcode/DerivedData/Runner-<hash
+        # от пути проекта> — на CI путь стабилен, кэшим каталог целиком (на
+        # раннере он пуст, кроме этого проекта). Только чтение: сохраняет
+        # warm_cache — кэш, сохранённый на теге, следующим тегам не виден.
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData
+          key: dd-${{ runner.os }}-${{ inputs.flutter_version }}-${{ hashFiles('pubspec.lock', 'ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: |
+            dd-${{ runner.os }}-${{ inputs.flutter_version }}-
+            dd-${{ runner.os }}-
 
       - name: Build IPA
         id: build

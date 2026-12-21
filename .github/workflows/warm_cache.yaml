@@ -2,9 +2,10 @@ name: Warm CI cache
 
 # Кэш GitHub Actions привязан к ref: сохранённый в сборке по тегу v* следующему
 # тегу не виден, а сохранённый на main — виден всем. Поэтому кэши для сборки
-# TestFlight (_deploy_testflight.yaml) — Flutter SDK, pub, гемы fastlane,
-# Swift-пакеты — греем здесь, на main. Ключи и версия Flutter должны совпадать
-# с _deploy_testflight.yaml / build_and_deploy.yaml.
+# TestFlight (_deploy_testflight.yaml) и macOS (_deploy_macos.yaml) — Flutter SDK,
+# pub, гемы fastlane, чекауты Swift-пакетов, скомпилированные артефакты
+# DerivedData — греем здесь, на main. Ключи и версия Flutter должны совпадать с
+# _deploy_testflight.yaml / _deploy_macos.yaml / build_and_deploy.yaml.
 
 on:
   push:
@@ -14,17 +15,25 @@ on:
       - pubspec.lock
       - ios/Gemfile
       - ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+      - macos/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
       - .github/workflows/warm_cache.yaml
       - .github/workflows/_deploy_testflight.yaml
       - .github/workflows/build_and_deploy.yaml
+      - .github/workflows/macos.yaml
+      - .github/workflows/_deploy_macos.yaml
       - .github/workflows/_deploy_android.yaml
       - android/gradle.properties
       - android/settings.gradle.kts
       - android/app/build.gradle.kts
       - android/gradle/wrapper/gradle-wrapper.properties
   schedule:
-    # Неиспользуемый 7 дней кэш GitHub удаляет — раз в неделю освежаем.
-    - cron: "0 3 * * 1"
+    # Неиспользуемый 7 дней кэш GitHub удаляет. Два раза в неделю вместо
+    # одного: пуски по cron могут не получить раннер (ёмкость macos-26 arm64 —
+    # оба запуска декабря 2026 умерли на «not acquired by Runner»), и при
+    # недельном интервале один фейл оставлял кэши на грани eviction до
+    # следующего пуша. Пропущенный запуск можно перезапустить вручную
+    # (workflow_dispatch).
+    - cron: "0 3 * * 1,4"
   workflow_dispatch:
 
 concurrency:
@@ -39,10 +48,15 @@ env:
   BUNDLE_GEMFILE: ${{ github.workspace }}/ios/Gemfile
 
 jobs:
-  warm:
-    name: Warm caches
+  # iOS — полный build без подписи: компилирует SPM-пакеты (firebase-ios-sdk,
+  # flutter_webrtc и др.) в DerivedData, которые сборка TestFlight дальше
+  # доиспользует инкрементально. Без этого каждый релиз собирает пакеты с нуля
+  # (~8 из 12 мин Build IPA), даже когда нативные зависимости не менялись —
+  # релиз по коммиту docs собирал их так же, как релиз по фиче.
+  ios:
+    name: Warm caches (iOS)
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -54,6 +68,7 @@ jobs:
           channel: stable
           cache: true
 
+      # Греет кэш гемов fastlane для TestFlight.
       - name: Setup Ruby (fastlane)
         uses: ruby/setup-ruby@v1
         with:
@@ -62,6 +77,38 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+
+      # Full-сборка выполняет build-фазу FlutterFire: она вызывает `flutterfire`,
+      # которому нужны firebase_options.dart, GoogleService-Info.plist и
+      # firebase.json (файлы gitignored; в firebase.json секретов нет — только
+      # projectId и appId). Те же шаги в _deploy_testflight.yaml.
+      - name: Restore Firebase config files
+        env:
+          FIREBASE_OPTIONS_DART_BASE64: ${{ secrets.FIREBASE_OPTIONS_DART_BASE64 }}
+          IOS_GOOGLE_SERVICE_INFO_PLIST_BASE64: ${{ secrets.IOS_GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
+        run: |
+          set -euo pipefail
+          echo "$FIREBASE_OPTIONS_DART_BASE64" | base64 --decode > lib/firebase_options.dart
+          echo "$IOS_GOOGLE_SERVICE_INFO_PLIST_BASE64" | base64 --decode > ios/Runner/GoogleService-Info.plist
+
+      - name: Restore firebase.json
+        run: |
+          set -euo pipefail
+          cat > firebase.json <<'EOF'
+          {"flutter":{"platforms":{"android":{"default":{"projectId":"iperon","appId":"1:434986283436:android:4f866c85c25982c9950a09","fileOutput":"android/app/google-services.json"}},"ios":{"default":{"projectId":"iperon","appId":"1:434986283436:ios:06524099437889e9950a09","uploadDebugSymbols":false,"fileOutput":"ios/Runner/GoogleService-Info.plist"}},"dart":{"lib/firebase_options.dart":{"projectId":"iperon","configurations":{"android":"1:434986283436:android:4f866c85c25982c9950a09","ios":"1:434986283436:ios:06524099437889e9950a09"}}}}}}
+          EOF
+
+      - name: Install FlutterFire CLI
+        run: |
+          set -euo pipefail
+          dart pub global activate flutterfire_cli
+          echo "$HOME/.pub-cache/bin" >> "$GITHUB_PATH"
+
+      - name: Create .env asset files
+        run: |
+          set -euo pipefail
+          # .env-файлы объявлены ассетами — без них flutter не соберёт конфиг.
+          touch .env .env.development
 
       - name: Cache Swift packages
         uses: actions/cache@v5
@@ -72,18 +119,87 @@ jobs:
             spm-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-
             spm-${{ runner.os }}-
 
-      - name: Resolve Swift packages
+      - name: Cache Xcode DerivedData
+        # Тот же ключ, что restore в _deploy_testflight.yaml. flutter build ipa
+        # не задаёт -derivedDataPath, поэтому скомпилированные артефакты живут в
+        # ~/Library/Developer/Xcode/DerivedData/Runner-<hash от пути проекта> —
+        # на CI путь стабилен, кэшим каталог целиком (на раннере он пуст, кроме
+        # этого проекта). actions/cache сохраняет артефакты только если
+        # конкретный ключ ещё не сохранён, то есть когда lock-файлы поменялись.
+        uses: actions/cache@v5
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData
+          key: dd-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: |
+            dd-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-
+            dd-${{ runner.os }}-
+
+      - name: Build iOS app
+        env:
+          # Как в Build IPA (_deploy_testflight.yaml): артефакты и объём работы
+          # совпадают с релизной сборкой.
+          COMPILER_INDEX_STORE_ENABLE: "NO"
         run: |
           set -euo pipefail
-          # .env-файлы объявлены ассетами — без них flutter не соберёт конфиг.
+          flutter build ios --release --no-codesign
+
+      - name: Trim Xcode logs
+        run: |
+          set -euo pipefail
+          # Логи сборки копятся в DerivedData (десятки МБ на сборку) и для
+          # инкремента не нужны — срезаем до сохранения кэша (post-step кэша
+          # идёт после всех шагов job).
+          rm -rf ~/Library/Developer/Xcode/DerivedData/Runner-*/Logs
+
+  # macOS — то же для _deploy_macos.yaml. flutter build macos задаёт
+  # -derivedDataPath build/macos, поэтому артефакты лежат внутри проекта:
+  # чекауты — build/macos/SourcePackages, объектники — build/macos/Build.
+  # macOS-релиз их вообще не кэшировал: каждый раз клонировал и собирал пакеты
+  # заново.
+  macos:
+    name: Warm caches (macOS)
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Restore config files
+        env:
+          FIREBASE_OPTIONS_DART_BASE64: ${{ secrets.FIREBASE_OPTIONS_DART_BASE64 }}
+        run: |
+          set -euo pipefail
+          # На десктопе Firebase нет, но firebase_options.dart импортируется
+          # общим кодом. .env-файлы объявлены ассетами — без них сборка падает.
+          echo "$FIREBASE_OPTIONS_DART_BASE64" | base64 --decode > lib/firebase_options.dart
           touch .env .env.development
-          # Генерирует Xcode-конфиг и пакет плагинов (SPM) без компиляции, затем
-          # Xcode клонирует пакеты туда же, куда их кладёт flutter build ipa.
-          flutter build ios --config-only --release --no-codesign
-          xcodebuild -resolvePackageDependencies \
-            -project ios/Runner.xcodeproj \
-            -scheme Runner \
-            -clonedSourcePackagesDirPath build/ios/SourcePackages
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Cache macOS build artifacts
+        # Тот же ключ, что restore в _deploy_macos.yaml.
+        uses: actions/cache@v5
+        with:
+          path: |
+            build/macos/Build
+            build/macos/SourcePackages
+          key: dd-macos-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'macos/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: |
+            dd-macos-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-
+            dd-macos-${{ runner.os }}-
+
+      - name: Build macOS app
+        run: |
+          set -euo pipefail
+          flutter build macos --release --no-codesign
 
   # Кэш Gradle для Android: та же сборка, что по тегу (_deploy_android.yaml),
   # без публикации — на main setup-gradle сохраняет кэш, сборки по тегу его читают.

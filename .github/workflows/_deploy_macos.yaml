@@ -89,6 +89,23 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Restore Xcode build cache
+        # Скомпилированные SPM-пакеты (build/macos/Build) и чекауты
+        # (build/macos/SourcePackages): flutter build macos задаёт
+        # -derivedDataPath build/macos, поэтому артефакты лежат внутри проекта —
+        # в отличие от iOS, чей DerivedData живёт вне репо. Без этого каждый
+        # релиз клонирует и собирает пакеты заново. Только чтение: сохраняет
+        # warm_cache — кэш, сохранённый на теге, следующим тегам не виден.
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            build/macos/Build
+            build/macos/SourcePackages
+          key: dd-macos-${{ runner.os }}-${{ inputs.flutter_version }}-${{ hashFiles('pubspec.lock', 'macos/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: |
+            dd-macos-${{ runner.os }}-${{ inputs.flutter_version }}-
+            dd-macos-${{ runner.os }}-
+
       - name: Import Developer ID certificate
         if: env.HAS_DEVELOPER_ID == 'true'
         uses: apple-actions/import-codesign-certs@v7
