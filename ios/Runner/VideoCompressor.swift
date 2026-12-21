@@ -18,13 +18,15 @@ import AppKit
 /// - `frames` {path, count, side, prefix} → пути JPEG `<prefix>_<i>.jpg` —
 ///   кадры, равномерно по длине видео (лента редактора; не вышло — пустая строка);
 /// - `compress` {id, path, out, shortSide, bitrate, codec, maxFps, startMs?,
-///   endMs?, mute?, crop?, rotation?} → путь к MP4 (`codec`: `hevc` | `h264`, + AAC).
+///   endMs?, mute?, crop?, rotation?, mirror?, join?} → путь к MP4 (`codec`: `hevc` | `h264`, + AAC).
 ///   AVAssetReader/AVAssetWriter, а не AVAssetExportSession: у пресетов
 ///   экспорта нельзя задать битрейт. Кадры чаще `maxFps` прореживаются;
 ///   `startMs`..`endMs` — обрезка (`endMs` 0 — до конца), `mute` — без звука,
-///   `crop` [left, top, width, height] долями показываемого кадра и `rotation`
-///   (по часовой, 0/90/180/270) — кадрирование и поворот, «запекаются» в кадр
-///   через AVVideoComposition.
+///   `crop` [left, top, width, height] долями показываемого кадра, `rotation`
+///   (по часовой, 0/90/180/270) и `mirror` (зеркально по горизонтали готового
+///   кадра) — кадрирование, поворот и отражение, «запекаются» в кадр
+///   через AVVideoComposition. `join` — пути клипов после `path`: склеиваются
+///   с ним в одно видео до правок.
 ///   Прогресс — вызовом `progress` {id, progress} обратно в Dart. Кодек не
 ///   поддерживается — ошибка `unsupported` (Dart откатится на H.264);
 /// - `cancel` {id}.
@@ -79,7 +81,7 @@ final class VideoCompressor {
         return result(FlutterError(code: "args", message: "id/path/out", details: nil))
       }
       let job = Job(
-        source: URL(fileURLWithPath: path),
+        sources: [URL(fileURLWithPath: path)] + (args["join"] as? [String] ?? []).map { URL(fileURLWithPath: $0) },
         output: URL(fileURLWithPath: out),
         shortSide: args["shortSide"] as? Int ?? 0,
         bitrate: args["bitrate"] as? Int ?? 2_500_000,
@@ -89,7 +91,8 @@ final class VideoCompressor {
         endMs: args["endMs"] as? Int ?? 0,
         mute: args["mute"] as? Bool ?? false,
         crop: (args["crop"] as? [NSNumber])?.map { CGFloat(truncating: $0) },
-        rotation: args["rotation"] as? Int ?? 0
+        rotation: args["rotation"] as? Int ?? 0,
+        mirror: args["mirror"] as? Bool ?? false
       )
       jobs[id] = job
       job.onProgress = { [weak self] progress in
@@ -124,7 +127,8 @@ final class VideoCompressor {
   /// `preferredTransform` / … устарели (macOS 13, iOS 16) — они блокируют поток
   /// до загрузки. `load` — с iOS 15 / macOS 12.
   struct Video {
-    let asset: AVURLAsset
+    /// Актив: файл записи или композиция из склеенных клипов.
+    let asset: AVAsset
     let track: AVAssetTrack
     /// Первая звуковая дорожка (только если просили).
     let audio: AVAssetTrack?
@@ -149,6 +153,53 @@ final class VideoCompressor {
       return Video(
         asset: asset, track: track, audio: audioTrack, duration: duration, naturalSize: size,
         preferredTransform: transform, nominalFrameRate: fps, estimatedDataRate: rate, segments: segments)
+    }
+
+    /// Несколько клипов подряд — один актив: дорожки вклеиваются друг за другом
+    /// (`join` канала; запись видео-сообщения со сменой камеры или звука). У
+    /// клипов одной записи одинаковые размер и ориентация; клип без звука
+    /// оставляет в звуковой дорожке пустой отрезок, чтобы следующие не съехали.
+    static func load(_ urls: [URL], audio: Bool = false) async throws -> Video {
+      if urls.count == 1 { return try await load(urls[0], audio: audio) }
+      var clips: [(track: AVAssetTrack, sound: AVAssetTrack?, duration: CMTime)] = []
+      for url in urls {
+        let asset = AVURLAsset(url: url)
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw Job.Failure.noVideo }
+        clips.append((track, try await asset.loadTracks(withMediaType: .audio).first, try await asset.load(.duration)))
+      }
+      let composition = AVMutableComposition()
+      guard let videoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+        throw Job.Failure.join
+      }
+      var audioTrack: AVMutableCompositionTrack?
+      if clips.contains(where: { $0.sound != nil }) {
+        guard let track = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+          throw Job.Failure.join
+        }
+        audioTrack = track
+      }
+      var cursor = CMTime.zero
+      for clip in clips {
+        let range = CMTimeRange(start: .zero, duration: clip.duration)
+        try videoTrack.insertTimeRange(range, of: clip.track, at: cursor)
+        if let sound = clip.sound {
+          try audioTrack?.insertTimeRange(range, of: sound, at: cursor)
+        } else {
+          audioTrack?.insertEmptyTimeRange(CMTimeRange(start: cursor, duration: clip.duration))
+        }
+        cursor = cursor + clip.duration
+      }
+      // Вставка не переносит ориентацию дорожки: без этого книжная запись
+      // читалась бы лежащей на боку (кадрирование считается по показываемому
+      // кадру). Ориентация склейки — первого клипа.
+      videoTrack.preferredTransform = try await clips[0].track.load(.preferredTransform)
+      guard let joined = composition.tracks(withMediaType: .video).first else { throw Job.Failure.noVideo }
+      let (size, transform, fps, rate, segments) = try await joined.load(
+        .naturalSize, .preferredTransform, .nominalFrameRate, .estimatedDataRate, .segments)
+      return Video(
+        asset: composition, track: joined, audio: audio ? composition.tracks(withMediaType: .audio).first : nil,
+        duration: cursor, naturalSize: size, preferredTransform: transform, nominalFrameRate: fps,
+        estimatedDataRate: rate, segments: segments)
     }
   }
 
@@ -218,9 +269,10 @@ final class VideoCompressor {
 
   /// Одно сжатие: чтение исходника и запись H.264 нужного размера/битрейта.
   final class Job {
-    enum Failure: Error, Equatable { case noVideo, cancelled, reader, writer, unsupported }
+    enum Failure: Error, Equatable { case noVideo, cancelled, reader, writer, unsupported, join }
 
-    let source: URL
+    /// Исходник — один или несколько клипов подряд (последние — из `join`).
+    let sources: [URL]
     let output: URL
     let shortSide: Int
     let bitrate: Int
@@ -233,6 +285,8 @@ final class VideoCompressor {
     let crop: [CGFloat]?
     /// По часовой после кадрирования.
     let rotation: Int
+    /// Зеркально по горизонтали готового кадра (после кадрирования и поворота).
+    let mirror: Bool
     var onProgress: ((Double) -> Void)?
 
     private let lock = NSLock()
@@ -240,8 +294,8 @@ final class VideoCompressor {
     private var reader: AVAssetReader?
     private var writer: AVAssetWriter?
 
-    init(source: URL, output: URL, shortSide: Int, bitrate: Int, hevc: Bool, maxFps: Int, startMs: Int, endMs: Int, mute: Bool, crop: [CGFloat]?, rotation: Int) {
-      self.source = source
+    init(sources: [URL], output: URL, shortSide: Int, bitrate: Int, hevc: Bool, maxFps: Int, startMs: Int, endMs: Int, mute: Bool, crop: [CGFloat]?, rotation: Int, mirror: Bool) {
+      self.sources = sources
       self.output = output
       self.shortSide = shortSide
       self.bitrate = bitrate
@@ -252,6 +306,7 @@ final class VideoCompressor {
       self.mute = mute
       self.crop = crop?.count == 4 ? crop : nil
       self.rotation = ((rotation % 360) + 360) % 360
+      self.mirror = mirror
     }
 
     var isCancelled: Bool {
@@ -269,15 +324,17 @@ final class VideoCompressor {
     /// Чётная сторона для кодека, не меньше 2.
     static func even(_ v: CGFloat) -> Int { max(2, Int(v.rounded()) & ~1) }
 
-    /// Композиция для кадрирования [crop] показываемого кадра и поворота на
-    /// [rotation] по часовой; короткая сторона результата — не больше
-    /// [shortSide] (0 — без уменьшения). Возвращает и размер кадра.
+    /// Композиция для кадрирования [crop] показываемого кадра, поворота на
+    /// [rotation] по часовой и отражения [mirror]; короткая сторона
+    /// результата — не больше [shortSide] (0 — без уменьшения). Возвращает и
+    /// размер кадра.
     static func reframe(
       _ video: Video,
       crop: [CGFloat]?,
       rotation: Int,
       shortSide: Int,
-      maxFps: Int
+      maxFps: Int,
+      mirror: Bool
     ) -> (AVVideoComposition, (width: Int, height: Int)) {
       // Показываемый кадр: исходный с поворотом из метаданных, от (0, 0).
       let preferred = video.preferredTransform
@@ -299,10 +356,14 @@ final class VideoCompressor {
       // Координаты композиции — от левого верхнего угла, y вниз: положительный
       // угол поворачивает по часовой.
       let rotate = CGAffineTransform(rotationAngle: CGFloat(rotation) * .pi / 180)
-      let rotated = CGRect(x: 0, y: 0, width: cropW, height: cropH).applying(rotate)
+      // Отражение применяется к кадру после поворота: в цепочке оно стоит
+      // до поворота (к точке кадра применяется первым).
+      let flip = CGAffineTransform(scaleX: mirror ? -1 : 1, y: 1)
+      let rotated = CGRect(x: 0, y: 0, width: cropW, height: cropH).applying(flip).applying(rotate)
       let transform = preferred
         .concatenating(CGAffineTransform(translationX: -shown.minX - cropRect.minX, y: -shown.minY - cropRect.minY))
         .concatenating(CGAffineTransform(scaleX: CGFloat(cropW) / cropRect.width, y: CGFloat(cropH) / cropRect.height))
+        .concatenating(flip)
         .concatenating(rotate)
         .concatenating(CGAffineTransform(translationX: -rotated.minX, y: -rotated.minY))
 
@@ -326,7 +387,7 @@ final class VideoCompressor {
     func run(completion: @escaping (Error?) -> Void) {
       Task {
         do {
-          let video = try await Video.load(source, audio: !mute)
+          let video = try await Video.load(sources, audio: !mute)
           try start(video, completion: completion)
         } catch {
           completion(error)
@@ -340,7 +401,7 @@ final class VideoCompressor {
       let audioTrack = video.audio
       // Обрезка: читаем только [start, end); запись начинается со start —
       // в файле видео идёт с нуля.
-      let reframe = crop != nil || rotation != 0
+      let reframe = crop != nil || rotation != 0 || mirror
       var start = CMTime(value: CMTimeValue(startMs), timescale: 1000)
       // Изображение в дорожке может начинаться не с нуля (пустой участок в
       // начале — у видео из галереи бывает). AVVideoComposition рисует там
@@ -361,7 +422,7 @@ final class VideoCompressor {
       if reframe {
         // Кадрирование и поворот — через AVVideoComposition: кадр
         // «запекается» уже повёрнутым, transform у дорожки не нужен.
-        let (composition, size) = Self.reframe(video, crop: crop, rotation: rotation, shortSide: shortSide, maxFps: maxFps)
+        let (composition, size) = Self.reframe(video, crop: crop, rotation: rotation, shortSide: shortSide, maxFps: maxFps, mirror: mirror)
         width = size.width
         height = size.height
         let output = AVAssetReaderVideoCompositionOutput(videoTracks: [videoTrack], videoSettings: pixelFormat)

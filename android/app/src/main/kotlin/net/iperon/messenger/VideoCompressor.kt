@@ -21,6 +21,7 @@ import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
@@ -47,11 +48,13 @@ import kotlin.math.roundToInt
  *  - `frames` {path, count, side, prefix} → пути JPEG `<prefix>_<i>.jpg` —
  *    кадры равномерно по длине видео (лента редактора; не вышло — пустая строка);
  *  - `compress` {id, path, out, shortSide, bitrate, codec, maxFps, startMs?,
- *    endMs?, mute?, crop?, rotation?} → путь к MP4 (`codec`: `hevc` | `h264`,
+ *    endMs?, mute?, crop?, rotation?, mirror?, join?} → путь к MP4 (`codec`: `hevc` | `h264`,
  *    + AAC) через Media3 Transformer (аппаратный кодек, кадры чаще `maxFps`
  *    прореживаются; `startMs`..`endMs` — обрезка, `endMs` 0 — до конца; `mute` —
- *    без звука; `crop` [left, top, width, height] долями показываемого кадра и
- *    `rotation` по часовой — кадрирование и поворот);
+ *    без звука; `crop` [left, top, width, height] долями показываемого кадра,
+ *    `rotation` по часовой и `mirror` — зеркально по горизонтали готового
+ *    кадра: кадрирование, поворот и отражение; `join` — пути клипов после
+ *    `path`, склеиваются с ним в одно видео);
  *    прогресс — вызовом `progress` {id, progress} обратно в Dart. Нет
  *    аппаратного кодировщика — ошибка `unsupported` (Dart откатится на H.264);
  *  - `cancel` {id}.
@@ -194,6 +197,9 @@ class VideoCompressor(
         val mute = call.argument<Boolean>("mute") ?: false
         val crop = call.argument<List<Number>>("crop")?.map { it.toFloat() }?.takeIf { it.size == 4 }
         val rotation = ((call.argument<Int>("rotation") ?: 0) % 360 + 360) % 360
+        val mirror = call.argument<Boolean>("mirror") ?: false
+        // Клипы после первого — той же записи (смена камеры или звука).
+        val join = call.argument<List<String>>("join")?.filter { it.isNotBlank() } ?: emptyList()
         val videoMime = if (call.argument<String>("codec") == "hevc") MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264
         // Программный HEVC-кодировщик есть почти везде, но он медленный и
         // слабый — HEVC только при аппаратном, иначе Dart возьмёт H.264.
@@ -246,7 +252,7 @@ class VideoCompressor(
 
         // Короткая сторона → shortSide (0 — без масштабирования, только
         // битрейт); чаще maxFps — прореживаем (реже — кадры не трогает).
-        val reframe = if (crop != null || rotation != 0) reframeEffects(path, crop, rotation, shortSide) else null
+        val reframe = if (crop != null || rotation != 0 || mirror) reframeEffects(path, crop, rotation, shortSide, mirror) else null
         val videoEffects = buildList<Effect> {
             if (maxFps > 0) add(FrameDropEffect.createDefaultFrameDropEffect(maxFps.toFloat()))
             if (reframe != null) {
@@ -262,9 +268,25 @@ class VideoCompressor(
             .build()
         val media = MediaItem.Builder().setUri(Uri.fromFile(File(path))).setClippingConfiguration(clipping).build()
         val item = EditedMediaItem.Builder(media).setEffects(effects).setRemoveAudio(mute).build()
+        // Несколько клипов подряд (`join`: запись видео-сообщения со сменой камеры
+        // или звука) — последовательность Transformer: клипы идут друг за
+        // другом с теми же эффектами, у клипа без звуковой дорожки — тишина.
+        val composition = if (join.isEmpty()) {
+            null
+        } else {
+            val clips = listOf(path) + join
+            val items = clips.map { clip ->
+                EditedMediaItem.Builder(MediaItem.Builder().setUri(Uri.fromFile(File(clip))).build())
+                    .setEffects(effects)
+                    .setRemoveAudio(mute)
+                    .build()
+            }
+            val sequence = if (mute) EditedMediaItemSequence.withVideoFrom(items) else EditedMediaItemSequence.withAudioAndVideoFrom(items)
+            Composition.Builder(listOf(sequence)).build()
+        }
         jobs[id] = transformer
         try {
-            transformer.start(item, out)
+            if (composition != null) transformer.start(composition, out) else transformer.start(item, out)
         } catch (e: Exception) {
             finished = true
             jobs.remove(id)
@@ -284,12 +306,15 @@ class VideoCompressor(
     private val cancelCallbacks = mutableMapOf<String, () -> Unit>()
 
     /**
-     * Кадрирование [crop] (доли показываемого кадра) и поворот на [rotation] по
-     * часовой; короткая сторона результата — не больше [shortSide] (0 — без
-     * уменьшения). Эффекты Media3 работают с кадром уже в показываемой
-     * ориентации; Crop — в NDC (-1..1, y вверх), поворот — против часовой.
+     * Кадрирование [crop] (доли показываемого кадра), поворот на [rotation] по
+     * часовой и отражение [mirror] по горизонтали готового кадра; короткая
+     * сторона результата — не больше [shortSide] (0 — без уменьшения).
+     * Эффекты Media3 работают с кадром уже в показываемой ориентации; Crop — в
+     * NDC (-1..1, y вверх), поворот — против часовой. Отражение — отрицательный
+     * масштаб по x (`ScaleAndRotateTransformation` не проверяет знак: матрица
+     * уходит в шейдер как есть).
      */
-    private fun reframeEffects(path: String, crop: List<Float>?, rotation: Int, shortSide: Int): List<Effect> {
+    private fun reframeEffects(path: String, crop: List<Float>?, rotation: Int, shortSide: Int, mirror: Boolean): List<Effect> {
         val retriever = MediaMetadataRetriever()
         var width: Int
         var height: Int
@@ -315,6 +340,8 @@ class VideoCompressor(
         return buildList {
             if (crop != null) add(Crop(-1 + 2 * left, -1 + 2 * (left + w), 1 - 2 * (top + h), 1 - 2 * top))
             if (rotation != 0) add(ScaleAndRotateTransformation.Builder().setRotationDegrees((360 - rotation).toFloat()).build())
+            // После поворота: отражается показываемый кадр, как на iOS и в обложке.
+            if (mirror) add(ScaleAndRotateTransformation.Builder().setScale(-1f, 1f).build())
             add(Presentation.createForWidthAndHeight(outW, outH, Presentation.LAYOUT_STRETCH_TO_FIT))
         }
     }

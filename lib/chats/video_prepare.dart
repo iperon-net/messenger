@@ -52,7 +52,12 @@ enum ChatVideoQuality {
   standard(shortSide: 720, bitrate: 1600000, h264Bitrate: 2500000, keepBitrate: 2200000),
 
   /// 1080p, ~24 МБ/мин.
-  hd(shortSide: 1080, bitrate: 3000000, h264Bitrate: 4500000, keepBitrate: 4000000);
+  hd(shortSide: 1080, bitrate: 3000000, h264Bitrate: 4500000, keepBitrate: 4000000),
+
+  /// Видео-сообщение (план 32): квадрат 480×480, ~8 МБ/мин. Запись камеры
+  /// всегда пережимается в центральный квадрат ([prepareVideoMessage]), так
+  /// что порог «отправить как есть» не используется.
+  videoMessage(shortSide: 480, bitrate: 1100000, h264Bitrate: 1600000, keepBitrate: 0);
 
   /// Короткая сторона кадра (больше — уменьшаем).
   final int shortSide;
@@ -73,7 +78,7 @@ abstract final class ChatVideoCompression {
 }
 
 /// Правки видео из редактора перед отправкой: обрезка, без звука, обложка,
-/// кадрирование и поворот.
+/// кадрирование, поворот и отражение.
 class ChatVideoEdit {
   /// Обрезка, мс от начала исходника; [endMs] 0 — до конца.
   final int startMs;
@@ -91,12 +96,25 @@ class ChatVideoEdit {
   /// Поворот по часовой стрелке после кадрирования: 0 / 90 / 180 / 270.
   final int rotation;
 
-  const ChatVideoEdit({this.startMs = 0, this.endMs = 0, this.mute = false, this.coverMs, this.crop, this.rotation = 0});
+  /// Зеркально по горизонтали — готового кадра (после кадрирования и
+  /// поворота). Видео-сообщение с фронтальной камеры на Android: запись
+  /// выходит не зеркальной, а превью и снимок — зеркальные.
+  final bool mirror;
+
+  const ChatVideoEdit({
+    this.startMs = 0,
+    this.endMs = 0,
+    this.mute = false,
+    this.coverMs,
+    this.crop,
+    this.rotation = 0,
+    this.mirror = false,
+  });
 
   bool get trimmed => startMs > 0 || endMs > 0;
 
-  /// Меняется кадр: кадрирование или поворот.
-  bool get changesFrame => crop != null || rotation != 0;
+  /// Меняется кадр: кадрирование, поворот или отражение.
+  bool get changesFrame => crop != null || rotation != 0 || mirror;
 
   /// Есть, что перекодировать (обложка — только кадр-превью, видео не трогает).
   bool get changesVideo => trimmed || mute || changesFrame;
@@ -205,8 +223,8 @@ Future<List<String>> chatVideoFrames(String path, {int count = 10, int side = 16
   }
 }
 
-/// Кадрирует и поворачивает кадр-превью [path] (кадр исходника, как он
-/// показывается) по [edit] и перезаписывает его JPEG не больше
+/// Кадрирует, поворачивает и отражает кадр-превью [path] (кадр исходника,
+/// как он показывается) по [edit] и перезаписывает его JPEG не больше
 /// [ChatVideoCompression.thumbSide] по стороне. `false` — не вышло.
 Future<bool> _reframeThumb(String path, ChatVideoEdit edit) async {
   ui.Codec? codec;
@@ -226,9 +244,11 @@ Future<bool> _reframeThumb(String path, ChatVideoEdit edit) async {
 
     final recorder = ui.PictureRecorder();
     // Поворот вокруг центра; в координатах Flutter (y вниз) положительный
-    // угол — по часовой.
+    // угол — по часовой. Отражение применяется к повёрнутому кадру, как в
+    // нативной части.
     ui.Canvas(recorder)
       ..translate(outWidth / 2, outHeight / 2)
+      ..scale(edit.mirror ? -1.0 : 1.0, 1.0)
       ..rotate(edit.rotation * math.pi / 180)
       ..drawImageRect(
         image,
@@ -280,12 +300,17 @@ bool _needsCompression(_VideoInfo info, ChatVideoQuality quality) {
 /// из редактора; [onProgress] — доля 0..1 сжатия.
 /// `null` — не удалось прочитать видео (тогда отправляем исходник как есть);
 /// [ChatVideoCancelled] — пользователь отменил.
+///
+/// [join] — ещё клипы той же записи после [source] (запись видео-сообщения со
+/// сменой камеры): нативная часть склеивает их перед правками; размер и
+/// обложка — по первому.
 Future<PreparedVideo?> prepareChatVideo(
   String source, {
   ChatVideoQuality quality = ChatVideoQuality.standard,
   ChatVideoEdit? edit,
   ChatVideoJob? job,
   void Function(double)? onProgress,
+  List<String> join = const [],
 }) async {
   _ensureHandler();
   job ??= ChatVideoJob();
@@ -308,7 +333,8 @@ Future<PreparedVideo?> prepareChatVideo(
     if (original == null) return null;
 
     // Обрезка и «без звука» — только перекодированием, даже небольшого видео.
-    final edited = edit?.changesVideo ?? false;
+    // Склейка клипов — тоже: результат не исходник.
+    final edited = (edit?.changesVideo ?? false) || join.isNotEmpty;
     var thumb = original.thumb;
     if (reframed && thumb.isNotEmpty && !await _reframeThumb(thumb, edit)) thumb = '';
     var path = source;
@@ -323,6 +349,8 @@ Future<PreparedVideo?> prepareChatVideo(
       Future<void> compress({required bool hevc}) => _channel.invokeMethod<String>('compress', {
         'id': job!.id,
         'path': source,
+        // Клипы после первого — той же записи, другого размера не бывает.
+        if (join.isNotEmpty) 'join': join,
         'out': out,
         // Меньше нужного не растягиваем — только снижаем битрейт.
         'shortSide': short > quality.shortSide ? quality.shortSide : 0,
@@ -332,7 +360,7 @@ Future<PreparedVideo?> prepareChatVideo(
         'codec': hevc ? 'hevc' : 'h264',
         'maxFps': ChatVideoCompression.maxFps,
         if (edit != null && edited) ...{'startMs': edit.startMs, 'endMs': edit.endMs, 'mute': edit.mute},
-        if (edit != null && edit.changesFrame) ...{'crop': _cropOf(edit), 'rotation': edit.rotation},
+        if (edit != null && edit.changesFrame) ...{'crop': _cropOf(edit), 'rotation': edit.rotation, 'mirror': edit.mirror},
       });
       try {
         try {
@@ -374,6 +402,60 @@ Future<PreparedVideo?> prepareChatVideo(
     rethrow;
   } catch (e, s) {
     getIt.get<Logger>().handle(e, s, 'prepareChatVideo: $source');
+    return null;
+  }
+}
+
+/// Центральный квадрат кадра [width]×[height] (как он показывается) долями
+/// показываемого кадра — кадрирование видео-сообщения для нативной части.
+/// Квадратный кадр не кадрируется; непрочитанные размеры (0) — весь кадр.
+Rect videoMessageCrop(num width, num height) {
+  if (width <= 0 || height <= 0) return const Rect.fromLTWH(0, 0, 1, 1);
+  final ratio = math.min(width, height) / math.max(width, height);
+  return width < height ? Rect.fromLTWH(0, (1 - ratio) / 2, 1, ratio) : Rect.fromLTWH((1 - ratio) / 2, 0, ratio, 1);
+}
+
+/// Готовит видео-сообщение (план 32) из записи камеры — клипов [clips] по
+/// порядку (несколько — запись со сменой камеры или звука: плагин камеры не
+/// переключается на лету, запись режется, а нативная часть клипы склеивает):
+/// центральный квадрат 480×480 (`ChatVideoQuality.videoMessage`), 30 к/с,
+/// обложка и ThumbHash — как у обычного видео ([prepareChatVideo]). Всегда
+/// перекодируется: запись камеры 4:3 (iOS 640×480, Android 720×480), а экран
+/// записи показывает тот же центральный квадрат (`BoxFit.cover`) — в чате
+/// видно то, что было в превью.
+///
+/// [mirror] — зеркально по горизонтали всё сообщение (фронтальная камера на
+/// Android, где запись не зеркальна; на iOS плагин пишет уже зеркально) —
+/// только когда запись целиком с фронталки: у склейки один эффект на все
+/// клипы, запись со сменой камеры уходит неотражённой, как в Telegram.
+/// [mute] — без звука. `null` — не удалось прочитать запись (пустой [clips] —
+/// тоже); [ChatVideoCancelled] — пользователь отменил.
+Future<PreparedVideo?> prepareVideoMessage(
+  List<String> clips, {
+  bool mirror = false,
+  bool mute = false,
+  ChatVideoJob? job,
+  void Function(double)? onProgress,
+}) async {
+  if (clips.isEmpty) return null;
+  _ensureHandler();
+  try {
+    // Размеры записи — для долей кадрирования; `prepareChatVideo` читает
+    // их ещё раз вместе с обложкой.
+    final recording = await _info(clips.first);
+    if (recording == null) return null;
+    return await prepareChatVideo(
+      clips.first,
+      join: clips.skip(1).toList(),
+      quality: ChatVideoQuality.videoMessage,
+      edit: ChatVideoEdit(crop: videoMessageCrop(recording.width, recording.height), mute: mute, mirror: mirror),
+      job: job,
+      onProgress: onProgress,
+    );
+  } on ChatVideoCancelled {
+    rethrow;
+  } catch (e, s) {
+    getIt.get<Logger>().handle(e, s, 'prepareVideoMessage: ${clips.first}');
     return null;
   }
 }
