@@ -188,6 +188,19 @@ void main() {
     expect(tester.getRect(find.byType(VideoMessageShapeClip)).contains(tester.getRect(timeText).center), isTrue);
   });
 
+  testWidgets('с реакцией — фигура остаётся голой, чипы строкой под ней по её ширине', (tester) async {
+    await tester.pumpWidget(app(bubble(video('a', path: file('a')).copyWith(reactions: const [models.MessageReaction(emoji: '👍')]))));
+    await settle(tester);
+
+    // Подложки пузыря нет — реакция не заворачивает фигуру (0.0.723).
+    expect(bubbleBackground, findsNothing);
+    final shape = tester.getRect(find.byType(VideoMessageShapeClip));
+    final chip = tester.getRect(find.text('👍'));
+    expect(chip.top, greaterThanOrEqualTo(shape.bottom));
+    expect(chip.left, greaterThanOrEqualTo(shape.left - 0.01));
+    expect(chip.right, lessThanOrEqualTo(shape.right + 0.01));
+  });
+
   testWidgets('демо без файла: заглушка и «play», нажатие ничего не делает', (tester) async {
     await tester.pumpWidget(app(list([video('a')])));
     await settle(tester);

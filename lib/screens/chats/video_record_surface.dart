@@ -100,14 +100,16 @@ class VideoRecordSurface extends StatelessWidget {
                   if (live == null || preparing)
                     ColoredBox(
                       color: const Color(0x66000000),
-                      child: preparing
-                          // Готовится файл: прогресс и «Обработка видео…».
-                          ? _progress(context)
-                          : Center(
-                              child: cupertino
-                                  ? const c.CupertinoActivityIndicator(color: Color(0xFFFFFFFF))
-                                  : const m.CircularProgressIndicator(color: Color(0xFFFFFFFF)),
-                            ),
+                      // Прогресс — по центру формы (0.0.723: Column без
+                      // Center прилипал к верху).
+                      child: Center(
+                        child: preparing
+                            // Готовится файл: прогресс и «Обработка видео…».
+                            ? _progress(context)
+                            : cupertino
+                            ? const c.CupertinoActivityIndicator(color: Color(0xFFFFFFFF))
+                            : const m.CircularProgressIndicator(color: Color(0xFFFFFFFF)),
+                      ),
                     ),
                 ],
               ),

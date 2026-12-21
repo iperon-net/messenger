@@ -920,14 +920,15 @@ class MessageBubble extends StatelessWidget {
     final time = DateFormat.Hm().format(m.date.toLocal());
     final metaText = '${m.edited ? '${t.screenChat.edited} ' : ''}$time';
     // Видео-сообщение (план 32): время и статус — внутри формы. Без текста,
-    // ответа, пересылки, реакций и имени — само по себе, без пузыря вокруг.
+    // ответа, пересылки и имени — само по себе, без пузыря вокруг; реакции
+    // не заворачивают фигуру в пузырь — идут строкой под ней (0.0.723:
+    // подложка вокруг всей фигуры выглядела выделенной областью).
     final videoMessage = m.kind == models.MessageKind.videoMessage;
     final bare =
         videoMessage &&
         m.text.isEmpty &&
         m.reply == null &&
         m.forward == null &&
-        m.reactions.isEmpty &&
         onCommentsTap == null &&
         actions.isEmpty &&
         !(showSender && m.senderName.isNotEmpty);
@@ -1159,46 +1160,51 @@ class MessageBubble extends StatelessWidget {
         );
       }
       if (hasReactions) {
-        content.add(
-          Padding(
-            padding: EdgeInsets.fromLTRB(captionInset, 6, captionInset, 0),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                // Expanded: реакции слева, время прижато к правому краю пузыря.
-                Expanded(
-                  child: Wrap(
-                    spacing: 4,
-                    runSpacing: 4,
-                    children: [
-                      for (final r in m.reactions)
-                        _ReactionChip(
-                          messageID: m.id,
-                          reaction: r,
-                          colors: colors,
-                          chosenText: iconColor,
-                          textStyle: metaStyle,
-                          onTap: onReaction == null
-                              ? null
-                              : () {
-                                  HapticFeedback.selectionClick();
-                                  onReaction!(r.emoji);
-                                },
-                          onLongPress: onReactionLongPress == null
-                              ? null
-                              : () {
-                                  HapticFeedback.mediumImpact();
-                                  onReactionLongPress!(r.emoji);
-                                },
-                        ),
-                    ],
-                  ),
-                ),
-                // У видео-сообщения время внутри формы.
-                if (!videoMessage) ...[const SizedBox(width: 8), meta],
-              ],
+        // У видео-сообщения пузыря нет: чипы — строкой под самой фигурой, по
+        // её ширине (время уже внутри формы). У остальных — строка внутри
+        // пузыря: реакции слева, время прижато к правому краю.
+        final row = Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                children: [
+                  for (final r in m.reactions)
+                    _ReactionChip(
+                      messageID: m.id,
+                      reaction: r,
+                      colors: colors,
+                      chosenText: iconColor,
+                      textStyle: metaStyle,
+                      onTap: onReaction == null
+                          ? null
+                          : () {
+                              HapticFeedback.selectionClick();
+                              onReaction!(r.emoji);
+                            },
+                      onLongPress: onReactionLongPress == null
+                          ? null
+                          : () {
+                              HapticFeedback.mediumImpact();
+                              onReactionLongPress!(r.emoji);
+                            },
+                    ),
+                ],
+              ),
             ),
-          ),
+            // У видео-сообщения время внутри формы.
+            if (!videoMessage) ...[const SizedBox(width: 8), meta],
+          ],
+        );
+        content.add(
+          videoMessage
+              ? SizedBox(
+                  width: _VideoMessageRow.side,
+                  child: Padding(padding: const EdgeInsets.only(top: 4), child: row),
+                )
+              : Padding(padding: EdgeInsets.fromLTRB(captionInset, 6, captionInset, 0), child: row),
         );
       } else if ((!showText || preview != null || bigEmoji > 0) && !videoMessage) {
         content.add(
