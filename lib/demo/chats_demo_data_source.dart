@@ -2828,6 +2828,9 @@ class ChatsDemoDataSource implements ChatsDataSource {
       models.MessagePoll? poll,
       bool mention = false,
       Duration step = const Duration(minutes: 7),
+
+      /// Форма видео-сообщения (план 32); `null` — не видео-сообщение.
+      models.VideoMessageShape? shape,
     }) {
       date = date.add(step);
       final (text, entities) = poll != null ? (poll.question, const <models.MessageEntity>[]) : parseMarkdownShortcuts(raw);
@@ -2851,6 +2854,7 @@ class ChatsDemoDataSource implements ChatsDataSource {
             for (var i = 0; i < album; i++)
               models.MessageMedia(kind: i == 2 ? models.MessageKind.video : models.MessageKind.photo, spoiler: spoiler),
             if (album == 0 && spoiler) models.MessageMedia(kind: kind, spoiler: true),
+            if (shape != null) models.MessageMedia(kind: models.MessageKind.video, shape: shape, duration: duration),
           ],
           reactions: reactions,
           mentionUnread: mention,
@@ -2894,6 +2898,11 @@ class ChatsDemoDataSource implements ChatsDataSource {
           out: true,
           reply: models.MessageReply(messageID: quoted.id, senderName: chat.title, text: quoted.text),
         );
+        // Видео-сообщения — по примеру каждой формы (план 32): смотреть дизайн
+        // без записи. Файла в демо-истории нет — пузыри показывают заглушку.
+        for (final (i, shape) in models.VideoMessageShape.values.indexed) {
+          add('', out: i == 1, kind: models.MessageKind.videoMessage, shape: shape, duration: 5 + i * 3);
+        }
       case models.ChatType.group || models.ChatType.community:
         add('Анна добавила Ивана', service: true);
         for (final (i, text) in _groupDialog.indexed) {

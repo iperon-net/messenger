@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show Platform;
+import 'dart:io' show File, Platform;
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
@@ -16,6 +16,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../platform.dart';
 import '../../chats/chats_mapping.dart' show idBytes;
+import '../../chats/video_message_player.dart';
+import '../../chats/video_message_shape.dart';
 import '../../chats/voice_player.dart';
 import '../../extensions.dart';
 import '../../i18n/translations.g.dart';
@@ -498,18 +500,27 @@ class ChatMessagesView extends StatelessWidget {
       }
     }
 
-    return NotificationListener<ScrollStartNotification>(
-      onNotification: (notification) {
-        if (notification.dragDetails != null) onDrag?.call();
+    // Видео-сообщения: список перестроился — пузыри могли сдвинуться, пересчитать, что играет.
+    VideoMessagePlayer.instance.update();
+    return NotificationListener<ScrollEndNotification>(
+      // Прокрутка закончилась — беззвучно играет ближайшее к центру.
+      onNotification: (_) {
+        VideoMessagePlayer.instance.update();
         return false;
       },
-      child: ListView.builder(
-        controller: controller,
-        reverse: true,
-        padding: padding,
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        itemCount: items.length,
-        itemBuilder: (context, index) => items[index],
+      child: NotificationListener<ScrollStartNotification>(
+        onNotification: (notification) {
+          if (notification.dragDetails != null) onDrag?.call();
+          return false;
+        },
+        child: ListView.builder(
+          controller: controller,
+          reverse: true,
+          padding: padding,
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          itemCount: items.length,
+          itemBuilder: (context, index) => items[index],
+        ),
       ),
     );
   }
@@ -908,6 +919,18 @@ class MessageBubble extends StatelessWidget {
     final iconColor = out ? style.outgoing : style.incomingOnLink;
     final time = DateFormat.Hm().format(m.date.toLocal());
     final metaText = '${m.edited ? '${t.screenChat.edited} ' : ''}$time';
+    // Видео-сообщение (план 32): время и статус — внутри формы. Без текста,
+    // ответа, пересылки, реакций и имени — само по себе, без пузыря вокруг.
+    final videoMessage = m.kind == models.MessageKind.videoMessage;
+    final bare =
+        videoMessage &&
+        m.text.isEmpty &&
+        m.reply == null &&
+        m.forward == null &&
+        m.reactions.isEmpty &&
+        onCommentsTap == null &&
+        actions.isEmpty &&
+        !(showSender && m.senderName.isNotEmpty);
 
     // Крупные эмодзи (1–3 без текста, вложений, ответа, пересылки) — без
     // пузыря, время — в плашке, как у дат.
@@ -972,11 +995,10 @@ class MessageBubble extends StatelessWidget {
 
     // Пока вложения грузятся — тап по медиа не открывает просмотр.
     final mediaTap = m.isUploading ? null : onMediaTap;
-    final Widget? media = switch (m.kind) {
+    Widget? mediaFor(bool forMenu) => switch (m.kind) {
       _ when m.isAlbum => _uploadOverlay(context, m, _AlbumGrid(message: m, onTap: mediaTap)),
-      models.MessageKind.photo ||
-      models.MessageKind.video ||
-      models.MessageKind.videoMessage => _uploadOverlay(context, m, _MediaPreview(message: m, onTap: mediaTap)),
+      models.MessageKind.photo || models.MessageKind.video => _uploadOverlay(context, m, _MediaPreview(message: m, onTap: mediaTap)),
+      models.MessageKind.videoMessage => _uploadOverlay(context, m, _VideoMessageRow(message: m, style: style, preview: forMenu)),
       models.MessageKind.file => _FileRow(
         message: m,
         colors: colors,
@@ -1012,7 +1034,7 @@ class MessageBubble extends StatelessWidget {
         m.kind == models.MessageKind.photo || m.kind == models.MessageKind.video || m.kind == models.MessageKind.videoMessage || m.isAlbum;
     final captionInset = visual ? 7.0 : 0.0;
     // [selectableText] (превью меню) — текст живой, остальное без жестов.
-    List<Widget> buildContent(Widget Function(Widget text)? selectableText) {
+    List<Widget> buildContent(Widget Function(Widget text)? selectableText, {bool forMenu = false}) {
       final content = <Widget>[];
       Widget? textBlock;
       if (showSender && m.senderName.isNotEmpty) {
@@ -1084,13 +1106,14 @@ class MessageBubble extends StatelessWidget {
       if (m.reply case final reply?) {
         content.add(_ReplyQuote(reply: reply, colors: colors, style: style, onTap: onReplyTap));
       }
+      final media = mediaFor(forMenu);
       if (media != null) content.add(media);
 
       // С реакциями время уезжает в их строку (справа), как в Telegram; с
       // превью ссылки — под карточку.
       final hasReactions = m.reactions.isNotEmpty;
       final preview = m.linkPreview;
-      final metaInText = !hasReactions && preview == null && bigEmoji == 0;
+      final metaInText = !hasReactions && preview == null && bigEmoji == 0 && !videoMessage;
       // У опроса текст (= вопрос) рисует сам опрос.
       final showText = m.text.isNotEmpty && m.kind != models.MessageKind.poll;
       if (showText && bigEmoji > 0) {
@@ -1171,13 +1194,13 @@ class MessageBubble extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                meta,
+                // У видео-сообщения время внутри формы.
+                if (!videoMessage) ...[const SizedBox(width: 8), meta],
               ],
             ),
           ),
         );
-      } else if (!showText || preview != null || bigEmoji > 0) {
+      } else if ((!showText || preview != null || bigEmoji > 0) && !videoMessage) {
         content.add(
           Align(
             alignment: Alignment.centerRight,
@@ -1233,7 +1256,7 @@ class MessageBubble extends StatelessWidget {
             onLongPress: menuWrapper == null && !preview ? onLongPress : null,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: bigEmoji > 0 ? null : (out ? style.outgoing : style.incoming),
+                color: bigEmoji > 0 || bare ? null : (out ? style.outgoing : style.incoming),
                 borderRadius: BorderRadius.only(
                   topLeft: _radius,
                   topRight: _radius,
@@ -1242,14 +1265,16 @@ class MessageBubble extends StatelessWidget {
                 ),
               ),
               child: Padding(
-                padding: bigEmoji > 0
+                padding: bare
+                    ? EdgeInsets.zero
+                    : bigEmoji > 0
                     ? const EdgeInsets.fromLTRB(2, 0, 2, 2)
                     : EdgeInsets.fromLTRB(visual ? 4 : 11, visual ? 4 : 7, visual ? 4 : 11, 7),
                 child: IntrinsicWidth(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisSize: MainAxisSize.min,
-                    children: buildContent(selectableText),
+                    children: buildContent(selectableText, forMenu: preview),
                   ),
                 ),
               ),
@@ -1928,6 +1953,254 @@ class _VoiceLoading extends StatelessWidget {
   Widget build(BuildContext context) => Platform.isIOS
       ? c.CupertinoActivityIndicator(radius: 9, color: color)
       : SizedBox.square(dimension: 18, child: mi.CircularProgressIndicator(strokeWidth: 2, color: color));
+}
+
+/// Видео-сообщение (план 32): квадрат [_VideoMessageRow.side] в форме записи.
+/// Слои — ThumbHash → обложка → кадры ([VideoMessagePlayer]); время и статус —
+/// внутри формы. Общий для обеих платформ, как [_VoiceRow]. Нажатие — звук,
+/// повторное — пауза; беззвучно играет ближайшее к центру списка.
+///
+/// Копия для превью контекстного меню ([preview]): только обложка, без
+/// регистрации в плеере.
+class _VideoMessageRow extends StatefulWidget {
+  final models.Message message;
+  final MessageBubbleStyle style;
+  final bool preview;
+
+  const _VideoMessageRow({required this.message, required this.style, this.preview = false});
+
+  static const side = 160.0;
+
+  @override
+  State<_VideoMessageRow> createState() => _VideoMessageRowState();
+}
+
+class _VideoMessageRowState extends State<_VideoMessageRow> implements VideoMessageAnchor {
+  /// Плеер на момент постройки: экземпляр подменяют тесты.
+  late final _player = VideoMessagePlayer.instance;
+  ModalRoute<dynamic>? _route;
+  ScrollableState? _scrollable;
+  models.VideoMessageShape? _pathShape;
+  late Path _path;
+
+  static const _metaTextStyle = TextStyle(fontSize: 12, height: 1.2, color: Color(0xFFFFFFFF), fontWeight: FontWeight.w500);
+
+  /// Качается файл (тап раньше автозагрузки): ожидание вместо «play».
+  static const _loading = DecoratedBox(
+    decoration: BoxDecoration(color: Color(0x80000000), shape: BoxShape.circle),
+    child: SizedBox.square(
+      dimension: 44,
+      child: Center(child: _VoiceLoading(color: Color(0xFFFFFFFF))),
+    ),
+  );
+
+  @override
+  models.Message get message => widget.message;
+
+  @override
+  String? get localPath {
+    final path = message.localPath;
+    return path.isNotEmpty && File(path).existsSync() ? path : null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.preview) _player.register(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+    _scrollable = Scrollable.maybeOf(context);
+  }
+
+  @override
+  void dispose() {
+    if (!widget.preview) _player.unregister(this);
+    super.dispose();
+  }
+
+  /// Хотя бы половина пузыря на экране своего списка и чат не перекрыт другим
+  /// экраном.
+  @override
+  double? viewportDistance() {
+    if (_route != null && !_route!.isCurrent) return null;
+    final box = context.findRenderObject();
+    final viewport = _scrollable?.context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    if (viewport is! RenderBox || !viewport.attached || !viewport.hasSize) return null;
+    final rect = box.localToGlobal(Offset.zero) & box.size;
+    final visible = viewport.localToGlobal(Offset.zero) & viewport.size;
+    final overlap = rect.intersect(visible);
+    if (overlap.isEmpty || overlap.width * overlap.height < rect.width * rect.height / 2) return null;
+    return (rect.center - visible.center).distance;
+  }
+
+  /// Обложка: файл кадра (под ним — превью из ThumbHash, пока декодируется);
+  /// файла нет (демо-история) — цветная заглушка.
+  Widget _cover(models.Message m) {
+    final meta = m.media.firstOrNull;
+    final thumb = meta?.thumbPath ?? '';
+    if (thumb.isNotEmpty) return ChatMediaImage(path: thumb, thumbhash: meta?.thumbhash ?? '', cacheWidth: 320);
+    return chatMediaPlaceholder('${m.id}-video', video: false, iconSize: 0, thumbhash: meta?.thumbhash ?? '');
+  }
+
+  /// Время и статус — на тёмной плашке внутри формы. Плашка не шире половины
+  /// стороны: у звезды в центре только столько и помещается, а крупный шрифт
+  /// иначе высовывался бы из впадин — плашка сжимается целиком.
+  static const _metaMaxWidth = _VideoMessageRow.side / 2;
+
+  Widget _timePill(models.Message m) => ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: _metaMaxWidth),
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      child: DecoratedBox(
+        decoration: BoxDecoration(color: const Color(0x99000000), borderRadius: BorderRadius.circular(8)),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (m.edited) ...[Text(context.t.screenChat.edited, style: _metaTextStyle), const SizedBox(width: 3)],
+              Text(DateFormat.Hm().format(m.date.toLocal()), style: _metaTextStyle),
+              if (m.outgoing) ...[
+                const SizedBox(width: 3),
+                FaIcon(
+                  switch (m.status) {
+                    models.MessageStatus.pending => FontAwesomeIcons.clock,
+                    models.MessageStatus.sent => FontAwesomeIcons.check,
+                    models.MessageStatus.read => FontAwesomeIcons.checkDouble,
+                    models.MessageStatus.failed => FontAwesomeIcons.circleExclamation,
+                  },
+                  size: 11,
+                  color: m.status == models.MessageStatus.failed ? failedStatusColor : const Color(0xFFFFFFFF),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final m = message;
+    final t = context.t;
+    final shape = m.media.firstOrNull?.shape ?? models.VideoMessageShape.circle;
+    if (_pathShape != shape) {
+      _pathShape = shape;
+      _path = shape.path(_VideoMessageRow.side);
+    }
+    return ListenableBuilder(
+      listenable: _player,
+      builder: (context, _) {
+        final onScreen = !widget.preview;
+        final current = onScreen && _player.isCurrent(m.id);
+        // По центру: не играет или на паузе — «play» (нажатие включит), качается — ожидание.
+        final Widget? badge = !current || _player.paused
+            ? const ChatVideoPlayBadge(size: 44)
+            : _player.loading
+            ? _loading
+            : null;
+        final muted = current && !_player.paused && !_player.loading && !_player.sound;
+        final frames = current && _player.ready ? _player.viewOf(m.id) : null;
+        return Semantics(
+          button: true,
+          label: t.screenChat.videoMessage,
+          child: GestureDetector(
+            onTap: !onScreen
+                ? null
+                : () async {
+                    // Не скачалось (нет сети) — как у остальных вложений.
+                    if (!await _player.toggle(m) && context.mounted) showChatToast(context, t.screenChat.mediaNotReady);
+                  },
+            child: SizedBox.square(
+              dimension: _VideoMessageRow.side,
+              child: VideoMessageShapeClip(
+                shape: shape,
+                child: ColoredBox(
+                  color: const Color(0x33000000),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      _cover(m),
+                      // Кадры: файл квадратный, «cover» — на случай иного.
+                      if (frames != null) FittedBox(fit: BoxFit.cover, clipBehavior: Clip.hardEdge, child: frames),
+                      if (badge != null) Center(child: badge),
+                      // Играет без звука: значок «звук выключен» — нажатие включит.
+                      if (muted)
+                        Positioned.fill(
+                          child: CustomSingleChildLayout(
+                            delegate: _InsideCornerLayout(_path, right: false),
+                            child: const DecoratedBox(
+                              decoration: BoxDecoration(color: Color(0x99000000), shape: BoxShape.circle),
+                              child: SizedBox.square(
+                                dimension: 22,
+                                child: Center(child: FaIcon(FontAwesomeIcons.volumeXmark, size: 11, color: Color(0xFFFFFFFF))),
+                              ),
+                            ),
+                          ),
+                        ),
+                      Positioned.fill(
+                        child: CustomSingleChildLayout(delegate: _InsideCornerLayout(_path), child: _timePill(m)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Ставит плашку у правого нижнего угла формы ([right]) или левого нижнего:
+/// от угла к центру шагами по 4, пока она не поместится целиком (с отступом
+/// 3) — кругу хватает угла, звезде нужно ближе к центру. Путь — из общего
+/// реестра форм, о новой форме пузырь не знает.
+class _InsideCornerLayout extends SingleChildLayoutDelegate {
+  final Path path;
+  final bool right;
+
+  const _InsideCornerLayout(this.path, {this.right = true});
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) => BoxConstraints.loose(constraints.biggest);
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    bool inside(Offset at) {
+      final rect = (at & childSize).inflate(3);
+      final c = rect.center;
+      // Углы, центр и середины сторон: звезда не выпуклая.
+      return [
+        rect.topLeft,
+        rect.topRight,
+        rect.bottomLeft,
+        rect.bottomRight,
+        c,
+        Offset(c.dx, rect.top),
+        Offset(c.dx, rect.bottom),
+        Offset(rect.left, c.dy),
+        Offset(rect.right, c.dy),
+      ].every(path.contains);
+    }
+
+    for (var inset = 14.0; inset * 2 < size.shortestSide; inset += 4) {
+      final at = Offset(right ? size.width - inset - childSize.width : inset, size.height - inset - childSize.height);
+      if (inside(at)) return at;
+    }
+    // Не поместилась у края (крупный шрифт) — по центру.
+    return Offset(((size.width - childSize.width) / 2).clamp(0, size.width), ((size.height - childSize.height) / 2).clamp(0, size.height));
+  }
+
+  @override
+  bool shouldRelayout(_InsideCornerLayout oldDelegate) => oldDelegate.path != path || oldDelegate.right != right;
 }
 
 /// Размер файла по-человечески: «340 КБ», «3,4 МБ», «1,2 ГБ» (дробная часть —
