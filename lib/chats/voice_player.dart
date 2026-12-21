@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show PlatformException;
 import '../di.dart';
 import '../logger.dart';
 import '../models.dart' as models;
+import 'video_message_player.dart';
 
 /// Фабрика движка воспроизведения (в тестах — фейк вместо [AudioPlayer]).
 typedef AudioPlayerFactory = AudioPlayer Function();
@@ -132,6 +133,8 @@ class VoicePlayer extends ChangeNotifier {
       return true;
     }
     await stop();
+    // Звук только у одного: видео-сообщение в пузыре замолкает (план 32).
+    await VideoMessagePlayer.instance.stop();
     currentID = message.id;
     total = Duration(seconds: message.duration);
     position = Duration.zero;

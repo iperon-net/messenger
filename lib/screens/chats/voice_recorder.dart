@@ -13,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:record/record.dart';
 
+import '../../chats/video_message_player.dart';
 import '../../chats/voice_dictation.dart';
 import '../../chats/voice_player.dart';
 import '../../chats/voice_stream_capture.dart';
@@ -25,6 +26,8 @@ import '../../themes.dart';
 import '../../platform.dart';
 import '../../repositories.dart';
 import '../../models.dart' as models;
+import 'video_message_recorder.dart';
+import 'video_record_surface.dart';
 
 /// Запись голосового (как в Telegram): удерживаешь микрофон — пишется,
 /// отпустил — отправилось; влево — отмена, вверх — «замок» (пишется без
@@ -106,6 +109,15 @@ class VoiceRecorder extends ChangeNotifier {
   /// — текст в поле — больше не нужен: экран его убирает.
   final VoidCallback? onPreviewSent;
 
+  /// Видео-сообщения (план 32): короткий тап по микрофону переключает его в
+  /// видеорежим ([videoMode]), удержание в нём пишет видео сюда, а не голосовое.
+  /// `null` — видео-сообщений нет (десктоп, секретный чат).
+  final VideoMessageRecorder? video;
+
+  /// Доступны ли видео-сообщения сейчас (серверный флаг); `null` — доступны,
+  /// раз рекордер есть.
+  final bool Function()? videoAvailable;
+
   VoiceRecorder({
     required this.onSend,
     required this.onDenied,
@@ -120,9 +132,12 @@ class VoiceRecorder extends ChangeNotifier {
     this.capture,
     this.canSend,
     this.onPreviewSent,
+    this.video,
+    this.videoAvailable,
   }) {
     dictation?.addListener(notifyListeners);
     dictation?.onFailure = _dictationFailed;
+    video?.addListener(notifyListeners);
   }
 
   static const cancelDistance = 110.0;
@@ -168,6 +183,13 @@ class VoiceRecorder extends ChangeNotifier {
   /// Не const: тесты укорачивают.
   @visibleForTesting
   static Duration dictationSwitchDelay = const Duration(milliseconds: 150);
+
+  /// Короткий тап по микрофону (план 32): палец отпущен раньше — переключает
+  /// микрофон ↔ камера, не спрашивая прав; дольше — запись (голосовое или, в
+  /// видеорежиме, видео). Окно ждёт каждое нажатие, где есть видео-сообщения.
+  /// Не const: тесты укорачивают.
+  @visibleForTesting
+  static Duration tapWindow = const Duration(milliseconds: 150);
 
   /// Плагин записи. Не final: рекордер, который не поддался ни cancel, ни
   /// stop, освобождается сразу и заменяется новым.
@@ -241,6 +263,16 @@ class VoiceRecorder extends ChangeNotifier {
   /// повторный тап по кругу, отпускание и «Отмена» до его конца — мимо:
   /// второй stop поверх первого портит файл и превью.
   bool _finishing = false;
+
+  /// Выбран видеорежим кнопки (план 32): тап переключает, удержание пишет видео.
+  bool _videoMode = false;
+
+  /// Видео-сообщения доступны: есть рекордер и серверный флаг включён.
+  bool get _videoOn => video != null && (videoAvailable?.call() ?? true);
+
+  /// Видеорежим кнопки: значок камеры, удержание пишет видео-сообщение. Без
+  /// доступных видео-сообщений (флаг выключили, пока режим был выбран) — `false`.
+  bool get videoMode => _videoMode && _videoOn;
 
   /// Превью в полёте — `onSend` идёт: файл принадлежит сообщению, стереть
   /// его или начать новую запись поверх нельзя.
@@ -316,13 +348,40 @@ class VoiceRecorder extends ChangeNotifier {
 
   /// Палец лёг на микрофон.
   Future<void> press() async {
-    if (active || _starting || _sending != null) return;
+    if (active || _starting || _sending != null || (this.video?.busy ?? false)) return;
     if (canStart?.call() == false) return;
     // Синхронно, до первого await: проверка разрешения асинхронная, и вторым
     // пальцем по микрофону стартовали бы две записи.
     _starting = true;
     _releasedWhileStarting = false;
     _cancelledWhileStarting = false;
+    final video = this.video;
+    if (video != null && _videoOn) {
+      // Видео-сообщения (план 32): ждём окно тапа. Отпущен раньше — тап:
+      // переключить микрофон ↔ камера без записи и без вопроса о правах.
+      await Future<void>.delayed(tapWindow);
+      if (_disposed || _cancelledWhileStarting) {
+        _starting = false;
+        return;
+      }
+      if (_releasedWhileStarting) {
+        _starting = false;
+        _switchVideoMode();
+        return;
+      }
+      if (_videoMode) {
+        await video.press();
+        // Отпущен или отменён в промежутке, пока камера ещё не открылась:
+        // закончит запись видео.
+        if (_cancelledWhileStarting) {
+          await video.cancel();
+        } else if (_releasedWhileStarting) {
+          await video.release();
+        }
+        _starting = false;
+        return;
+      }
+    }
     var allowed = false;
     var failed = false;
     try {
@@ -343,6 +402,8 @@ class VoiceRecorder extends ChangeNotifier {
     // тактильный отклик) — и микрофон чата молчал бы до его закрытия.
     try {
       await VoicePlayer.instance.stop();
+      // Видео-сообщение в ленте (без звука или со звуком) замолкает.
+      await VideoMessagePlayer.instance.stop();
       HapticFeedback.mediumImpact();
       // Диктовку готовим при открытии чата ([prepareDictation]); здесь —
       // страховка, если тогда разрешений ещё не было (на iOS первый вызов
@@ -515,6 +576,8 @@ class VoiceRecorder extends ChangeNotifier {
   /// Палец двигается: вбок влево — к отмене, вверх — к замку, по диагонали
   /// вверх-влево — к «Тексту» (диктовка).
   void move(Offset delta) {
+    final video = this.video;
+    if (video != null && video.active) return video.move(delta);
     if (state != VoiceRecordState.recording) return;
     drag = Offset(math.min(0, drag.dx + delta.dx), math.min(0, drag.dy + delta.dy));
     // В диктовке жест уже сделан: палец болтается, пока говорим.
@@ -646,6 +709,10 @@ class VoiceRecorder extends ChangeNotifier {
   /// Палец отпущен: диктовка — текст (голосовое уже стёрто); запись —
   /// отправить; «замок» — продолжаем писать.
   Future<void> release() async {
+    // Запись видео: жесты — те же, ведёт её видеорекордер (пока камера
+    // запускается, — через флаг, как у голосового).
+    final video = this.video;
+    if (video != null && video.onScreen) return video.release();
     if (_starting) {
       _releasedWhileStarting = true;
       return;
@@ -858,6 +925,8 @@ class VoiceRecorder extends ChangeNotifier {
   }
 
   Future<void> send() async {
+    final video = this.video;
+    if (video != null && video.active) return video.send();
     if (!active || !_voiceRunning || _finishing) return;
     // Запись с текстом: круг на «замке» заканчивает запись превью, а не
     // отправляет — отправить голосовое можно и текстом, и голосовым.
@@ -913,6 +982,8 @@ class VoiceRecorder extends ChangeNotifier {
   }
 
   Future<void> cancel() async {
+    final video = this.video;
+    if (video != null && video.onScreen) return video.cancel();
     if (_finishing) return;
     // Старт ещё идёт (натив отвечает), а жест уже отменён: запись, которая
     // всё-таки начнётся, сразу выбросить — иначе она осталась бы без пальца.
@@ -1000,6 +1071,12 @@ class VoiceRecorder extends ChangeNotifier {
     _notify();
   }
 
+  void _switchVideoMode() {
+    _videoMode = !_videoMode;
+    HapticFeedback.selectionClick();
+    _notify();
+  }
+
   void _showHint() {
     holdHint = true;
     _notify();
@@ -1043,6 +1120,7 @@ class VoiceRecorder extends ChangeNotifier {
     _hintTimer?.cancel();
     dictation?.removeListener(notifyListeners);
     dictation?.onFailure = null;
+    video?.removeListener(notifyListeners);
     final voice = _voiceRunning;
     final transcribing = _transcribing;
     final preview = _preview;
@@ -1115,15 +1193,27 @@ class VoiceRecorderStyle {
 }
 
 /// Кнопка-микрофон справа в поле ввода (когда текста нет); размер — от
-/// родителя (слот [ComposeActionSlot]). Пока пишется —
+/// родителя (слот [ComposeActionSlot]). Пока пишется голосовое —
 /// над ней большой круг за пальцем (пульсирует от громкости) и плашка
 /// «замка» сверху; по диагонали вверх-влево — цель «Текст» и пилюля диктовки
-/// с живым текстом; в режиме «замка» тап по кругу — отправить.
+/// с живым текстом; в режиме «замка» тап по кругу — отправить. Тап по кнопке
+/// переключает микрофон ↔ камеру (план 32); в видеорежиме удержание пишет
+/// видео-сообщение на полноэкранной поверхности ([VideoRecordSurface]).
 class VoiceRecordButton extends StatefulWidget {
   final VoiceRecorder recorder;
   final VoiceRecorderStyle style;
 
-  const VoiceRecordButton({super.key, required this.recorder, required this.style});
+  /// Экран записи видео (план 32): меню форм — `CupertinoMenuAnchor`, иначе
+  /// `PopupMenuButton` (macOS — Material).
+  final bool cupertino;
+
+  /// Верх строки поля ввода (глобальная координата) или `null`, пока она не
+  /// разметилась: под записью видео чат размыт до неё — на самой строке
+  /// остаётся чёткой панель записи и кнопка под пальцем.
+  final double? Function()? panelTop;
+
+  VoiceRecordButton({super.key, required this.recorder, required this.style, bool? cupertino, this.panelTop})
+    : cupertino = cupertino ?? Platform.isIOS;
 
   @override
   State<VoiceRecordButton> createState() => _VoiceRecordButtonState();
@@ -1188,7 +1278,23 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
             },
             // Заполняет слот кнопки в поле ввода (размер задаёт он) — вся
             // площадь слота нажимается.
-            child: Center(child: FaIcon(FontAwesomeIcons.microphone, size: 22, color: style.secondary)),
+            child: Center(
+              // Микрофон ↔ камера: тап переключает (план 32). Перерисовывается
+              // по рекордеру: значок верен и без перестройки родителя.
+              child: ListenableBuilder(
+                listenable: recorder,
+                builder: (context, _) => AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 160),
+                  transitionBuilder: _slotTransition,
+                  child: FaIcon(
+                    recorder.videoMode ? FontAwesomeIcons.video : FontAwesomeIcons.microphone,
+                    key: ValueKey(recorder.videoMode),
+                    size: 22,
+                    color: style.secondary,
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -1198,8 +1304,13 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
   Widget _overlay(BuildContext context) {
     final recorder = widget.recorder;
     final style = widget.style;
+    final video = recorder.video;
+    if (video != null && video.onScreen) return _videoOverlay(context, video);
     if (!recorder.active) {
-      if (!recorder.holdHint) return const SizedBox.shrink();
+      // Слишком короткая запись — подсказка «Удерживайте» (видео-сообщения —
+      // своя, план 32).
+      final videoHint = video?.holdHint ?? false;
+      if (!recorder.holdHint && !videoHint) return const SizedBox.shrink();
       // Подсказка над кнопкой, правым краем к её правому краю (кнопка у
       // правого края экрана) — позиция по реальному месту кнопки на экране и
       // не дальше 8 px от краёв экрана.
@@ -1216,7 +1327,10 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
               constraints: BoxConstraints(maxWidth: screen.width - 16),
               child: _Bubble(
                 color: style.surface,
-                child: Text(context.t.screenChat.voiceHoldHint, style: TextStyle(fontSize: 14, color: style.text)),
+                child: Text(
+                  videoHint ? context.t.screenChat.videoHoldHint : context.t.screenChat.voiceHoldHint,
+                  style: TextStyle(fontSize: 14, color: style.text),
+                ),
               ),
             ),
           ),
@@ -1228,7 +1342,6 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
     // Жест «Текст» — только где распознаватель слушает сам (см. VoiceRecorder._canDictate).
     final canDictate = !locked && !recorder.dictating && recorder._canDictate;
     final dictating = recorder.dictating;
-    final pulse = _circle * (1 + 0.45 * recorder.level);
     // В диктовке круг не выше места, где над ним ещё целиком помещается
     // пилюля: иначе на предельном подъёме она упиралась бы в край экрана, а
     // круг закрывал бы её текст.
@@ -1237,21 +1350,7 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
       children: [
         // Плашка «замка»: тянешь вверх — подъезжает к кругу. В диктовке
         // прячем — вверх-влево занято целью «Текст».
-        if (!locked && !dictating)
-          _follow(
-            offset: Offset(0, -110 + recorder.drag.dy * 0.5),
-            child: _Bubble(
-              color: style.surface,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  FaIcon(FontAwesomeIcons.lockOpen, size: 15, color: style.secondary),
-                  const SizedBox(height: 6),
-                  FaIcon(FontAwesomeIcons.chevronUp, size: 11, color: style.secondary),
-                ],
-              ),
-            ),
-          ),
+        if (!locked && !dictating) _lockBubble(recorder.drag),
         // Цель «Текст»: подписана словами — значок «→A» без подсказки никто
         // не понимал. Тянешь по диагонали вверх-влево — подъезжает под палец,
         // в момент срабатывания зоны оказывается под кругом.
@@ -1328,37 +1427,88 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
           ),
         _follow(
           offset: finger,
-          child: IgnorePointer(
-            // Пока палец на экране, жесты идут в Listener кнопки.
-            ignoring: !locked,
-            child: GestureDetector(
-              onTap: recorder.send,
-              child: SizedBox(
-                width: _circle * 1.5,
-                height: _circle * 1.5,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 90),
-                      width: pulse,
-                      height: pulse,
-                      decoration: BoxDecoration(color: style.primary.withValues(alpha: 0.25), shape: BoxShape.circle),
-                    ),
-                    Container(
-                      width: _circle,
-                      height: _circle,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(color: style.primary, shape: BoxShape.circle),
-                      child: FaIcon(locked ? FontAwesomeIcons.arrowUp : FontAwesomeIcons.microphone, size: 28, color: style.onPrimary),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          child: _fingerCircle(
+            level: recorder.level,
+            // На «замке» тап по кругу — отправить; иначе жесты идут в Listener кнопки.
+            tappable: locked,
+            onTap: recorder.send,
+            icon: locked ? FontAwesomeIcons.arrowUp : FontAwesomeIcons.microphone,
           ),
         ),
       ],
+    );
+  }
+
+  /// Экран записи видео-сообщения (план 32): полноэкранная поверхность под
+  /// теми же кружком у пальца и плашкой «замка» — жесты видеорекордера те же.
+  Widget _videoOverlay(BuildContext context, VideoMessageRecorder video) {
+    final locked = video.state == VideoRecordState.locked;
+    return Stack(
+      children: [
+        VideoRecordSurface(recorder: video, style: widget.style, cupertino: widget.cupertino, panelTop: () => widget.panelTop?.call()),
+        if (!locked) _lockBubble(video.drag),
+        _follow(
+          offset: video.drag,
+          child: _fingerCircle(
+            level: 0,
+            // На «замке» тап по кругу — закончить и отправить.
+            tappable: locked,
+            onTap: video.send,
+            icon: locked ? FontAwesomeIcons.arrowUp : FontAwesomeIcons.video,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Плашка «замка»: тянешь вверх — подъезжает к кругу.
+  Widget _lockBubble(Offset drag) => _follow(
+    offset: Offset(0, -110 + drag.dy * 0.5),
+    child: _Bubble(
+      color: widget.style.surface,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FaIcon(FontAwesomeIcons.lockOpen, size: 15, color: widget.style.secondary),
+          const SizedBox(height: 6),
+          FaIcon(FontAwesomeIcons.chevronUp, size: 11, color: widget.style.secondary),
+        ],
+      ),
+    ),
+  );
+
+  /// Круг под пальцем (пульсирует от громкости [level]); [tappable] — принимает
+  /// тап ([onTap]), иначе жесты идут в Listener кнопки.
+  Widget _fingerCircle({required double level, required bool tappable, required VoidCallback onTap, required FaIconData icon}) {
+    final style = widget.style;
+    final pulse = _circle * (1 + 0.45 * level);
+    return IgnorePointer(
+      ignoring: !tappable,
+      child: GestureDetector(
+        onTap: onTap,
+        child: SizedBox(
+          width: _circle * 1.5,
+          height: _circle * 1.5,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 90),
+                width: pulse,
+                height: pulse,
+                decoration: BoxDecoration(color: style.primary.withValues(alpha: 0.25), shape: BoxShape.circle),
+              ),
+              Container(
+                width: _circle,
+                height: _circle,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: style.primary, shape: BoxShape.circle),
+                child: FaIcon(icon, size: 28, color: style.onPrimary),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -1476,75 +1626,98 @@ class VoiceRecordingPanel extends StatelessWidget {
 
   const VoiceRecordingPanel({super.key, required this.recorder, required this.style});
 
-  String _time(BuildContext context) {
-    final ms = recorder.elapsed.inMilliseconds;
-    final separator = Localizations.localeOf(context).languageCode == 'ru' ? ',' : '.';
-    final seconds = (ms ~/ 1000 % 60).toString().padLeft(2, '0');
-    return '${ms ~/ 60000}:$seconds$separator${ms % 1000 ~/ 100}';
-  }
-
   @override
   Widget build(BuildContext context) {
-    final t = context.t.screenChat;
-    final locked = recorder.state == VoiceRecordState.locked;
-    final fade = (1 + recorder.drag.dx / VoiceRecorder.cancelDistance).clamp(0.15, 1.0);
-    return SizedBox(
-      height: 36,
-      child: Row(
-        children: [
-          const SizedBox(width: 12),
-          _BlinkingDot(color: style.danger),
-          const SizedBox(width: 8),
-          Text(
-            _time(context),
-            style: TextStyle(fontSize: 16, color: style.text, fontFeatures: const [FontFeature.tabularFigures()]),
-          ),
-          // На узком экране при крупном шрифте подсказка ужимается до места —
-          // без зазора она прилипала бы к таймеру.
-          const SizedBox(width: 8),
-          Expanded(
-            child: Center(
-              child: locked
-                  ? GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: recorder.cancel,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                        child: Text(
-                          context.t.common.cancel,
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: style.primary),
-                        ),
+    // В диктовке — «Отпустите — текст» вместо подсказки отмены.
+    final dictating = _FitLine(
+      Text(
+        context.t.screenChat.voiceDictateRelease,
+        style: TextStyle(fontSize: AppFontSizes.body, fontWeight: FontWeight.w600, color: style.primary),
+      ),
+    );
+    return recordingPanel(
+      context,
+      style: style,
+      elapsed: recorder.elapsed,
+      drag: recorder.drag,
+      locked: recorder.state == VoiceRecordState.locked,
+      onCancel: recorder.cancel,
+      hint: recorder.dictating ? dictating : null,
+    );
+  }
+}
+
+/// Строка панели записи (голосового и видео-сообщения): мигающая точка и
+/// [elapsed], «‹ Влево — отмена» (уезжает за пальцем на [drag]); [locked] —
+/// «Отмена» ([onCancel]); [hint] — вместо подсказки отмены (диктовка).
+Widget recordingPanel(
+  BuildContext context, {
+  required VoiceRecorderStyle style,
+  required Duration elapsed,
+  required Offset drag,
+  required bool locked,
+  required VoidCallback onCancel,
+  Widget? hint,
+}) {
+  final fade = (1 + drag.dx / VoiceRecorder.cancelDistance).clamp(0.15, 1.0);
+  return SizedBox(
+    height: 36,
+    child: Row(
+      children: [
+        const SizedBox(width: 12),
+        _BlinkingDot(color: style.danger),
+        const SizedBox(width: 8),
+        Text(
+          _recordingTime(context, elapsed),
+          style: TextStyle(fontSize: 16, color: style.text, fontFeatures: const [FontFeature.tabularFigures()]),
+        ),
+        // На узком экране при крупном шрифте подсказка ужимается до места —
+        // без зазора она прилипала бы к таймеру.
+        const SizedBox(width: 8),
+        Expanded(
+          child: Center(
+            child: locked
+                ? GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onCancel,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      child: Text(
+                        context.t.common.cancel,
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: style.primary),
                       ),
-                    )
-                  : recorder.dictating
-                  ? _FitLine(
-                      Text(
-                        t.voiceDictateRelease,
-                        style: TextStyle(fontSize: AppFontSizes.body, fontWeight: FontWeight.w600, color: style.primary),
-                      ),
-                    )
-                  : Opacity(
-                      opacity: fade,
-                      child: Transform.translate(
-                        offset: Offset(recorder.drag.dx * 0.6, 0),
-                        child: _FitLine(
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              FaIcon(FontAwesomeIcons.chevronLeft, size: 12, color: style.secondary),
-                              const SizedBox(width: 6),
-                              Text(t.voiceSlideToCancel, style: TextStyle(fontSize: 15, color: style.secondary)),
-                            ],
+                    ),
+                  )
+                : hint ??
+                      Opacity(
+                        opacity: fade,
+                        child: Transform.translate(
+                          offset: Offset(drag.dx * 0.6, 0),
+                          child: _FitLine(
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                FaIcon(FontAwesomeIcons.chevronLeft, size: 12, color: style.secondary),
+                                const SizedBox(width: 6),
+                                Text(context.t.screenChat.voiceSlideToCancel, style: TextStyle(fontSize: 15, color: style.secondary)),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-            ),
           ),
-        ],
-      ),
-    );
-  }
+        ),
+      ],
+    ),
+  );
+}
+
+/// Время записи «м:сс,д» (разделитель — по языку).
+String _recordingTime(BuildContext context, Duration elapsed) {
+  final ms = elapsed.inMilliseconds;
+  final separator = Localizations.localeOf(context).languageCode == 'ru' ? ',' : '.';
+  final seconds = (ms ~/ 1000 % 60).toString().padLeft(2, '0');
+  return '${ms ~/ 60000}:$seconds$separator${ms % 1000 ~/ 100}';
 }
 
 /// Строка-подсказка панели: не переносится — на узком экране или при крупном
@@ -1605,10 +1778,7 @@ class ComposeActionSlot extends StatelessWidget {
       size: size,
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 160),
-        transitionBuilder: (child, animation) => FadeTransition(
-          opacity: animation,
-          child: ScaleTransition(scale: Tween<double>(begin: 0.6, end: 1).animate(animation), child: child),
-        ),
+        transitionBuilder: _slotTransition,
         // Оба ребёнка — во весь слот, по центру.
         layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [...previous, ?current]),
         child: child,
@@ -1616,6 +1786,13 @@ class ComposeActionSlot extends StatelessWidget {
     );
   }
 }
+
+/// Смена значка в слоте кнопки поля ввода (микрофон ↔ отправка, микрофон ↔
+/// камера): растворение с лёгким увеличением.
+Widget _slotTransition(Widget child, Animation<double> animation) => FadeTransition(
+  opacity: animation,
+  child: ScaleTransition(scale: Tween<double>(begin: 0.6, end: 1).animate(animation), child: child),
+);
 
 /// Поле ввода при записи с текстом (план 29). Пока идёт запись, живой текст
 /// показывается в копии поля ([live], только чтение): частичные обрывки не
@@ -1760,7 +1937,7 @@ class VoicePreviewRow extends StatelessWidget {
         final progress = player.progressOf(message.id);
         return Row(
           children: [
-            _PreviewAction(
+            RecordActionButton(
               cupertino: cupertino,
               icon: FontAwesomeIcons.trashCan,
               label: t.voicePreviewDelete,
@@ -1771,7 +1948,7 @@ class VoicePreviewRow extends StatelessWidget {
               },
             ),
             const SizedBox(width: 8),
-            _PreviewAction(
+            RecordActionButton(
               cupertino: cupertino,
               icon: playing ? FontAwesomeIcons.pause : FontAwesomeIcons.play,
               label: playing ? t.voicePreviewPause : t.voicePreviewPlay,
@@ -1808,7 +1985,7 @@ class VoicePreviewRow extends StatelessWidget {
               style: TextStyle(fontSize: 14, color: style.secondary, fontFeatures: const [FontFeature.tabularFigures()]),
             ),
             const SizedBox(width: 8),
-            _PreviewAction(
+            RecordActionButton(
               cupertino: cupertino,
               icon: FontAwesomeIcons.arrowUp,
               label: t.voicePreviewSend,
@@ -1823,36 +2000,59 @@ class VoicePreviewRow extends StatelessWidget {
   }
 }
 
-/// Кружок-действие строки превью: iOS — кнопка с подписью для скринридера,
-/// Android — `IconButton` со всплывающей подсказкой.
-class _PreviewAction extends StatelessWidget {
-  const _PreviewAction({
+/// Кружок-значок действия записи: фон [background] (без него — прозрачный) и
+/// значок [icon] или [child] (образец формы) внутри.
+class RecordActionMark extends StatelessWidget {
+  const RecordActionMark({super.key, this.color, this.icon, this.background, this.size = 36, this.child})
+    : assert(icon != null || child != null);
+
+  /// Цвет значка (для [child] задаёт он сам).
+  final Color? color;
+  final FaIconData? icon;
+  final Widget? child;
+  final Color? background;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(color: background, shape: BoxShape.circle),
+    child: child ?? FaIcon(icon, size: size * 16 / 36, color: color),
+  );
+}
+
+/// Кружок-действие записи (строки превью, экрана записи видео): iOS — кнопка
+/// с подписью для скринридера, Android — `IconButton` со всплывающей
+/// подсказкой. Внутри — значок [icon] или [child] (образец формы).
+class RecordActionButton extends StatelessWidget {
+  const RecordActionButton({
+    super.key,
     required this.cupertino,
-    required this.icon,
     required this.label,
     required this.color,
     required this.onTap,
+    this.icon,
+    this.child,
     this.background,
-  });
+    this.size = 36,
+  }) : assert(icon != null || child != null);
 
   final bool cupertino;
-  final FaIconData icon;
   final String label;
   final Color color;
+  final FaIconData? icon;
+  final Widget? child;
   final Color? background;
+  final double size;
 
   /// `null` — действие недоступно (отправка в slow mode).
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final mark = Container(
-      width: 36,
-      height: 36,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(color: background, shape: BoxShape.circle),
-      child: FaIcon(icon, size: 16, color: color),
-    );
+    final mark = RecordActionMark(color: color, icon: icon, background: background, size: size, child: child);
     if (cupertino) {
       return Semantics(
         button: true,
