@@ -11,6 +11,7 @@ import '../../chats/secret/secret_chats_list.dart';
 import '../../chats/secret/secret_chats_media.dart';
 import '../../chats/secret/secret_chats_sync.dart';
 import '../../chats/voice_file.dart';
+import '../../chats/video_message_player.dart';
 import '../../chats/voice_player.dart';
 import '../../constants.dart';
 import '../../crypto.dart';
@@ -57,6 +58,7 @@ class SecretChatCubit extends Cubit<SecretChatState> with MessageDust<SecretChat
     // Голосовое, тап по которому раньше автозагрузки: файл качает вне очереди
     // ([SecretChatsMedia]); обычный чат, если открыт рядом, — через источник чатов.
     VoicePlayer.instance.loadFile = voiceFileLoader(chatsDataSource(demo: false));
+    VideoMessagePlayer.instance.loadFile = VoicePlayer.instance.loadFile;
     _changes = repositories.db.onChange(SecretChatsRepository.tables).listen((_) => _reload());
     // Прогресс загрузки / скачивания вложений — перерисовать ленту.
     _uploads = _sync.uploadChanged.listen(

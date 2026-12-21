@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/account_scope.dart';
 import 'package:messenger/chats/edit_media.dart' show canEditMessageMedia;
+import 'package:messenger/chats/video_prepare.dart';
 import 'package:messenger/cubit/chat/chat_cubit.dart';
 import 'package:messenger/demo/chats_demo_data_source.dart';
 import 'package:messenger/di.dart';
@@ -142,6 +143,36 @@ void main() {
       expect(messages.any((m) => m.outgoing && m.kind == models.MessageKind.photo && m.text == 'фото'), isTrue);
       expect(messages.any((m) => m.outgoing && m.kind == models.MessageKind.voice && m.duration == 1), isTrue);
       expect(messages.any((m) => m.outgoing && m.kind == models.MessageKind.poll && m.text == 'Да?'), isTrue);
+    });
+
+    test('sendVideoMessage: видео-сообщение уходит с формой записи', () async {
+      final cubit = await openChat();
+      await cubit.sendVideoMessage(
+        video: const PreparedVideo(
+          path: 'video.mp4',
+          width: 480,
+          height: 480,
+          duration: 7,
+          size: 1234,
+          thumbPath: 'thumb.jpg',
+          thumbhash: 'abc',
+        ),
+        shape: models.VideoMessageShape.star,
+      );
+      final message = cubit.state.messages.last;
+      expect(message.outgoing, isTrue);
+      expect(message.kind, models.MessageKind.videoMessage);
+      expect(message.localPath, 'video.mp4');
+      final media = message.media.single;
+      // Вид вложения — видео, как у пришедшего с сервера; видео-сообщение
+      // отличается видом сообщения и формой.
+      expect(media.kind, models.MessageKind.video);
+      expect(media.shape, models.VideoMessageShape.star);
+      expect(media.duration, 7);
+      expect(media.width, 480);
+      expect(media.height, 480);
+      expect(media.size, 1234);
+      expect(media.thumbhash, 'abc');
     });
 
     test('правка с новым вложением не начинается', () async {

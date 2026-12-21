@@ -15,6 +15,8 @@ import '../../chats/newcomer.dart';
 import '../../chats/reactions.dart';
 import '../../chats/reactions_list.dart';
 import '../../chats/read_receipts.dart';
+import '../../chats/video_prepare.dart';
+import '../../chats/video_message_player.dart';
 import '../../chats/voice_player.dart';
 import '../../chats/voice_file.dart';
 import '../../chats/chats_remote_data_source.dart';
@@ -134,6 +136,8 @@ class ChatCubit extends Cubit<ChatState> with MessageDust<ChatState> {
     // Голосовое, тап по которому раньше автозагрузки: файл качает вне очереди
     // тот же источник, что и читает этот чат.
     VoicePlayer.instance.loadFile = voiceFileLoader(_source);
+    // Видео-сообщение в пузыре — тот же загрузчик (файл у него как у медиа).
+    VideoMessagePlayer.instance.loadFile = voiceFileLoader(_source);
     final source = _source;
     if (source == null) {
       emit(state.copyWith(status: Status.success));
@@ -623,6 +627,37 @@ class ChatCubit extends Cubit<ChatState> with MessageDust<ChatState> {
       localPath: localPath,
       duration: duration,
       waveform: waveform,
+      reply: reply,
+    );
+  }
+
+  /// Видео-сообщение (план 32): [video] — готовый файл (квадрат 480×480 с
+  /// обложкой и ThumbHash, [prepareVideoMessage]), [shape] — форма показа,
+  /// выбранная при записи. Файл и обложка уходят в outbox копией: заготовку
+  /// можно стереть, сообщение уже не зависит от неё.
+  Future<void> sendVideoMessage({required PreparedVideo video, required models.VideoMessageShape shape}) async {
+    final source = _source;
+    if (source == null || _slowModeWaiting || state.commentsBlocked || state.newcomerRestricted) return;
+    final reply = _takeReply();
+    await source.sendMessage(
+      _chatID,
+      kind: models.MessageKind.videoMessage,
+      localPath: video.path,
+      media: [
+        // Вид вложения — видео (как у пришедшего с сервера): видео-сообщением
+        // его делает вид сообщения и форма.
+        models.MessageMedia(
+          kind: models.MessageKind.video,
+          shape: shape,
+          localPath: video.path,
+          width: video.width,
+          height: video.height,
+          size: video.size,
+          thumbPath: video.thumbPath,
+          thumbhash: video.thumbhash,
+          duration: video.duration,
+        ),
+      ],
       reply: reply,
     );
   }
@@ -1751,7 +1786,9 @@ class ChatCubit extends Cubit<ChatState> with MessageDust<ChatState> {
   /// там пишут посты от имени канала — «печатает…» у канала нет.
   bool get _sendsTyping => _source is ChatsRemoteDataSource && state.chat?.type != models.ChatType.channel;
 
-  ChatTypingHandle? _recording;
+  /// Начатые «записывает аудио…» / «записывает видео…» — по виду деятельности;
+  /// парный вызов снимает.
+  final _activities = <models.ChatActivity, ChatTypingHandle>{};
 
   /// Текст в поле изменился (не подстановка черновика): набирают — «печатает…»,
   /// очистили — снять. Правка сообщения не в счёт.
@@ -1765,14 +1802,20 @@ class ChatCubit extends Cubit<ChatState> with MessageDust<ChatState> {
   }
 
   /// Идёт запись голосового — «записывает аудио…».
-  void setRecording(bool recording) {
-    if (recording == (_recording != null)) return;
-    final handle = _recording;
-    _recording = null;
+  void setRecording(bool recording) => _setActivity(models.ChatActivity.recordVoice, recording);
+
+  /// Идёт запись видео-сообщения, пока файл готовится (план 32), — «записывает
+  /// видео…»; отправка встала в очередь — экран снимает, дальше «отправляет
+  /// видео…» показывает загрузка.
+  void setRecordingVideo(bool recording) => _setActivity(models.ChatActivity.recordVideo, recording);
+
+  void _setActivity(models.ChatActivity activity, bool on) {
+    if (on == _activities.containsKey(activity)) return;
+    final handle = _activities.remove(activity);
     if (handle != null) {
       ChatsTyping.instance.end(handle);
     } else if (_sendsTyping) {
-      _recording = ChatsTyping.instance.begin(_chatID, models.ChatActivity.recordVoice);
+      _activities[activity] = ChatsTyping.instance.begin(_chatID, activity);
     }
   }
 
@@ -1808,6 +1851,8 @@ class ChatCubit extends Cubit<ChatState> with MessageDust<ChatState> {
     final peer = _presencePeer;
     if (peer != null) ChatsPresence.instance.unwatch(peer);
     setRecording(false);
+    // Чат закрыли во время записи видео-сообщения — «записывает видео…» тоже снимается.
+    setRecordingVideo(false);
     if (_sendsTyping) ChatsTyping.instance.cancel(_chatID);
     _writeRecheckTimer?.cancel();
     _floodTimer?.cancel();
