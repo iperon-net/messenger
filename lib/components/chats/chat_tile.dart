@@ -45,6 +45,7 @@ abstract final class ChatTileContent {
     return switch (one.activity) {
       models.ChatActivity.typing => name == null ? s.typing : s.typingName(name: name),
       models.ChatActivity.recordVoice => name == null ? s.recordingVoice : s.recordingVoiceName(name: name),
+      models.ChatActivity.recordVideo => name == null ? s.recordingVideo : s.recordingVideoName(name: name),
       models.ChatActivity.uploadPhoto => name == null ? s.sendingPhoto : s.sendingPhotoName(name: name),
       models.ChatActivity.uploadVideo => name == null ? s.sendingVideo : s.sendingVideoName(name: name),
       models.ChatActivity.uploadFile => name == null ? s.sendingFile : s.sendingFileName(name: name),
@@ -100,6 +101,7 @@ abstract final class ChatTileContent {
       models.MessageKind.text => '',
       models.MessageKind.photo => s.photo,
       models.MessageKind.video => s.video,
+      models.MessageKind.videoMessage => s.videoMessage,
       models.MessageKind.file => s.file,
       models.MessageKind.voice => s.voice,
       models.MessageKind.poll => '📊 ${t.screenChat.poll}',

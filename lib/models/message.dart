@@ -215,11 +215,23 @@ class MessageLinkPreview with MessageLinkPreviewMappable {
   const MessageLinkPreview({required this.url, this.siteName = '', this.title = '', this.description = ''});
 }
 
+/// Форма показа видео-сообщения (план 32) — маска поверх квадратного файла.
+/// Не видео-сообщение — `MessageMedia.shape == null`. Неизвестное значение из
+/// proto читается кругом: новые формы не ломают старые версии. Путь маски —
+/// `VideoMessageShapePath` (`lib/chats/video_message_shape.dart`).
+@MappableEnum()
+enum VideoMessageShape { circle, roundedSquare, star }
+
 /// Элемент альбома (см. [Message.media]).
 @MappableClass()
 class MessageMedia with MessageMediaMappable {
-  /// [MessageKind.photo] или [MessageKind.video].
+  /// [MessageKind.photo] или [MessageKind.video] — в том числе у
+  /// видео-сообщения (вид сообщения тогда `videoMessage`, а вложение — видео
+  /// с [shape]: миниатюры и сохранение как у видео).
   final MessageKind kind;
+
+  /// Форма видео-сообщения; `null` — обычное фото / видео.
+  final VideoMessageShape? shape;
 
   /// Локальный путь выбранного медиа (демо: из галереи до загрузки; пусто —
   /// заглушка).
@@ -246,6 +258,7 @@ class MessageMedia with MessageMediaMappable {
 
   const MessageMedia({
     required this.kind,
+    this.shape,
     this.localPath = '',
     this.width = 0,
     this.height = 0,

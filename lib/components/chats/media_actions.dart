@@ -18,7 +18,11 @@ import 'chat_toast.dart';
 /// Есть ли у сообщения вложения, с которыми это можно делать.
 bool chatMediaActionable(models.Message m) =>
     !m.service &&
-    (m.isAlbum || m.kind == models.MessageKind.photo || m.kind == models.MessageKind.video || m.kind == models.MessageKind.file);
+    (m.isAlbum ||
+        m.kind == models.MessageKind.photo ||
+        m.kind == models.MessageKind.video ||
+        m.kind == models.MessageKind.videoMessage ||
+        m.kind == models.MessageKind.file);
 
 /// Файл (документ), а не фото / видео.
 bool _isFile(models.Message m) => !m.isAlbum && m.kind == models.MessageKind.file;
@@ -39,9 +43,11 @@ List<MediaFile>? _files(models.Message m, int? index) {
   if (_isFile(m)) {
     return _ready(m.localPath) ? [MediaFile(m.localPath, name: m.fileName)] : null;
   }
+  // Видео-сообщение — тоже видео (квадратный MP4): сохраняется и шлётся как оно.
+  final isVideo = m.kind == models.MessageKind.video || m.kind == models.MessageKind.videoMessage;
   final items = m.isAlbum
       ? [for (final (i, media) in m.media.indexed) (i: i, path: media.localPath, video: media.kind == models.MessageKind.video)]
-      : [(i: 0, path: m.localPath, video: m.kind == models.MessageKind.video)];
+      : [(i: 0, path: m.localPath, video: isVideo)];
   final chosen = index == null ? items : items.where((item) => item.i == index).toList();
   if (chosen.isEmpty || chosen.any((item) => !_ready(item.path))) return null;
   return [

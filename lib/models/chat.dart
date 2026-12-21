@@ -33,8 +33,10 @@ enum MessageStatus { pending, sent, read, failed }
 enum SecretChatStatus { waiting, ready, closed }
 
 /// Вид последнего сообщения — для превью в списке («Фото», «Файл» …).
+/// `videoMessage` — видео-сообщение (план 32): записано в чате удержанием кнопки
+/// записи, показывается маской и играется в пузыре.
 @MappableEnum()
-enum MessageKind { text, photo, video, file, voice, poll, call }
+enum MessageKind { text, photo, video, file, voice, poll, call, videoMessage }
 
 /// Исход звонка — служебное сообщение «звонок» ([MessageCall]); порядок как в
 /// proto `MessageCall.Outcome`.
@@ -42,9 +44,10 @@ enum MessageKind { text, photo, video, file, voice, poll, call }
 enum CallOutcome { ended, missed, declined, busy }
 
 /// Что сейчас делает участник чата — «печатает…», «отправляет фото…»;
-/// порядок как в proto `ChatTyping.Action` (без CANCEL).
+/// порядок как в proto `ChatTyping.Action` (без CANCEL). `recordVideo` —
+/// записывает видео-сообщение (план 32).
 @MappableEnum()
-enum ChatActivity { typing, recordVoice, uploadPhoto, uploadVideo, uploadFile }
+enum ChatActivity { typing, recordVoice, uploadPhoto, uploadVideo, uploadFile, recordVideo }
 
 /// Участник чата что-то делает прямо сейчас (эфемерно, см. `ChatsTyping`).
 @MappableClass()

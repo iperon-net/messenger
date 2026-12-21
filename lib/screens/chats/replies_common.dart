@@ -148,6 +148,7 @@ class ReplyRow extends StatelessWidget {
         : switch (reply.kind) {
             models.MessageKind.photo => t.photo,
             models.MessageKind.video => t.video,
+            models.MessageKind.videoMessage => t.videoMessage,
             models.MessageKind.file => t.file,
             models.MessageKind.voice => t.voice,
             models.MessageKind.poll => '📊 ${context.t.screenChat.poll}',
@@ -213,9 +214,12 @@ class ReplyRow extends StatelessWidget {
     );
   }
 
-  /// Превью фото / видео: скачанный файл, иначе размытое из thumbhash.
+  /// Превью фото / видео (и видео-сообщения): скачанный файл, иначе размытое
+  /// из thumbhash.
   Widget? _media() {
-    if (reply.kind != models.MessageKind.photo && reply.kind != models.MessageKind.video) return null;
+    if (reply.kind != models.MessageKind.photo && reply.kind != models.MessageKind.video && reply.kind != models.MessageKind.videoMessage) {
+      return null;
+    }
     final preview = thumbhashImage(reply.thumbhash);
     final Widget image;
     if (reply.mediaPath.isNotEmpty) {
@@ -232,7 +236,7 @@ class ReplyRow extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           image,
-          if (reply.kind == models.MessageKind.video)
+          if (reply.kind != models.MessageKind.photo)
             const Center(child: FaIcon(FontAwesomeIcons.solidCirclePlay, size: 36, color: Color(0xCCFFFFFF))),
         ],
       ),

@@ -106,6 +106,56 @@ extension MessageEntityTypeMapperExtension on MessageEntityType {
   }
 }
 
+class VideoMessageShapeMapper extends EnumMapper<VideoMessageShape> {
+  VideoMessageShapeMapper._();
+
+  static VideoMessageShapeMapper? _instance;
+  static VideoMessageShapeMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = VideoMessageShapeMapper._());
+    }
+    return _instance!;
+  }
+
+  static VideoMessageShape fromValue(dynamic value) {
+    ensureInitialized();
+    return MapperContainer.globals.fromValue(value);
+  }
+
+  @override
+  VideoMessageShape decode(dynamic value) {
+    switch (value) {
+      case r'circle':
+        return VideoMessageShape.circle;
+      case r'roundedSquare':
+        return VideoMessageShape.roundedSquare;
+      case r'star':
+        return VideoMessageShape.star;
+      default:
+        throw MapperException.unknownEnumValue(value);
+    }
+  }
+
+  @override
+  dynamic encode(VideoMessageShape self) {
+    switch (self) {
+      case VideoMessageShape.circle:
+        return r'circle';
+      case VideoMessageShape.roundedSquare:
+        return r'roundedSquare';
+      case VideoMessageShape.star:
+        return r'star';
+    }
+  }
+}
+
+extension VideoMessageShapeMapperExtension on VideoMessageShape {
+  String toValue() {
+    VideoMessageShapeMapper.ensureInitialized();
+    return MapperContainer.globals.toValue<VideoMessageShape>(this) as String;
+  }
+}
+
 class SystemNoticeKindMapper extends EnumMapper<SystemNoticeKind> {
   SystemNoticeKindMapper._();
 
@@ -1681,6 +1731,7 @@ class MessageMediaMapper extends ClassMapperBase<MessageMedia> {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = MessageMediaMapper._());
       MessageKindMapper.ensureInitialized();
+      VideoMessageShapeMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -1690,6 +1741,12 @@ class MessageMediaMapper extends ClassMapperBase<MessageMedia> {
 
   static MessageKind _$kind(MessageMedia v) => v.kind;
   static const Field<MessageMedia, MessageKind> _f$kind = Field('kind', _$kind);
+  static VideoMessageShape? _$shape(MessageMedia v) => v.shape;
+  static const Field<MessageMedia, VideoMessageShape> _f$shape = Field(
+    'shape',
+    _$shape,
+    opt: true,
+  );
   static String _$localPath(MessageMedia v) => v.localPath;
   static const Field<MessageMedia, String> _f$localPath = Field(
     'localPath',
@@ -1750,6 +1807,7 @@ class MessageMediaMapper extends ClassMapperBase<MessageMedia> {
   @override
   final MappableFields<MessageMedia> fields = const {
     #kind: _f$kind,
+    #shape: _f$shape,
     #localPath: _f$localPath,
     #width: _f$width,
     #height: _f$height,
@@ -1763,6 +1821,7 @@ class MessageMediaMapper extends ClassMapperBase<MessageMedia> {
   static MessageMedia _instantiate(DecodingData data) {
     return MessageMedia(
       kind: data.dec(_f$kind),
+      shape: data.dec(_f$shape),
       localPath: data.dec(_f$localPath),
       width: data.dec(_f$width),
       height: data.dec(_f$height),
@@ -1838,6 +1897,7 @@ abstract class MessageMediaCopyWith<$R, $In extends MessageMedia, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
   $R call({
     MessageKind? kind,
+    VideoMessageShape? shape,
     String? localPath,
     int? width,
     int? height,
@@ -1861,6 +1921,7 @@ class _MessageMediaCopyWithImpl<$R, $Out>
   @override
   $R call({
     MessageKind? kind,
+    Object? shape = $none,
     String? localPath,
     int? width,
     int? height,
@@ -1872,6 +1933,7 @@ class _MessageMediaCopyWithImpl<$R, $Out>
   }) => $apply(
     FieldCopyWithData({
       if (kind != null) #kind: kind,
+      if (shape != $none) #shape: shape,
       if (localPath != null) #localPath: localPath,
       if (width != null) #width: width,
       if (height != null) #height: height,
@@ -1885,6 +1947,7 @@ class _MessageMediaCopyWithImpl<$R, $Out>
   @override
   MessageMedia $make(CopyWithData data) => MessageMedia(
     kind: data.get(#kind, or: $value.kind),
+    shape: data.get(#shape, or: $value.shape),
     localPath: data.get(#localPath, or: $value.localPath),
     width: data.get(#width, or: $value.width),
     height: data.get(#height, or: $value.height),

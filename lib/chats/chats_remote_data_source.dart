@@ -2757,7 +2757,14 @@ class ChatsRemoteDataSource implements ChatsDataSource {
     var received = 0;
     var total = 0;
     for (final media in content.media) {
-      final path = media.hasFile() ? await _mediaFile(media.file, chatID, messageID, first: message.kind == models.MessageKind.voice) : '';
+      final path = media.hasFile()
+          ? await _mediaFile(
+              media.file,
+              chatID,
+              messageID,
+              first: message.kind == models.MessageKind.voice || message.kind == models.MessageKind.videoMessage,
+            )
+          : '';
       paths.add(path);
       thumbs.add(media.hasThumbFile() ? await _mediaFile(media.thumbFile, chatID, messageID) : '');
       final progress = media.hasFile() ? _downloads[idHex(media.file.cdnID)] : null;
@@ -2809,9 +2816,9 @@ class ChatsRemoteDataSource implements ChatsDataSource {
     }
   }
 
-  /// Текст, фото/видео (альбом), файл, голосовое: в outbox (файлы — копией
-  /// в каталог outbox), затем — загрузка вложений и отправка, если есть сеть;
-  /// нет — уйдёт при подключении (⏱ в ленте).
+  /// Текст, фото/видео (альбом), файл, голосовое, видео-сообщение: в outbox
+  /// (файлы — копией в каталог outbox), затем — загрузка вложений и отправка,
+  /// если есть сеть; нет — уйдёт при подключении (⏱ в ленте).
   @override
   Future<void> sendMessage(
     String chatID, {
@@ -2844,14 +2851,16 @@ class ChatsRemoteDataSource implements ChatsDataSource {
     switch (isPoll ? models.MessageKind.poll : kind) {
       case models.MessageKind.text:
         if (text.isEmpty) return;
-      case models.MessageKind.photo || models.MessageKind.video:
+      case models.MessageKind.photo || models.MessageKind.video || models.MessageKind.videoMessage:
         final items = media.isNotEmpty ? media : [models.MessageMedia(kind: kind, localPath: localPath)];
         for (final item in items) {
           if (item.localPath.isEmpty) continue;
-          final video = item.kind == models.MessageKind.video;
+          final video = item.kind == models.MessageKind.video || item.kind == models.MessageKind.videoMessage;
           content.media.add(
             pb.MessageMedia(
               kind: video ? pb.MessageKind.MESSAGE_KIND_VIDEO : pb.MessageKind.MESSAGE_KIND_PHOTO,
+              // Видео-сообщение — то же видео, только с формой показа.
+              videoMessageShape: item.shape == null ? null : videoMessageShapeToPb(item.shape!),
               width: item.width,
               height: item.height,
               size: Int64(item.size > 0 ? item.size : await File(item.localPath).length()),

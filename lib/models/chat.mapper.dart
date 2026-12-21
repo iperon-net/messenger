@@ -199,6 +199,8 @@ class MessageKindMapper extends EnumMapper<MessageKind> {
         return MessageKind.poll;
       case r'call':
         return MessageKind.call;
+      case r'videoMessage':
+        return MessageKind.videoMessage;
       default:
         throw MapperException.unknownEnumValue(value);
     }
@@ -221,6 +223,8 @@ class MessageKindMapper extends EnumMapper<MessageKind> {
         return r'poll';
       case MessageKind.call:
         return r'call';
+      case MessageKind.videoMessage:
+        return r'videoMessage';
     }
   }
 }
@@ -315,6 +319,8 @@ class ChatActivityMapper extends EnumMapper<ChatActivity> {
         return ChatActivity.uploadVideo;
       case r'uploadFile':
         return ChatActivity.uploadFile;
+      case r'recordVideo':
+        return ChatActivity.recordVideo;
       default:
         throw MapperException.unknownEnumValue(value);
     }
@@ -333,6 +339,8 @@ class ChatActivityMapper extends EnumMapper<ChatActivity> {
         return r'uploadVideo';
       case ChatActivity.uploadFile:
         return r'uploadFile';
+      case ChatActivity.recordVideo:
+        return r'recordVideo';
     }
   }
 }

@@ -135,6 +135,7 @@ class ChatsTyping implements AccountService {
     pb.ChatTyping_Action.UPLOAD_PHOTO => models.ChatActivity.uploadPhoto,
     pb.ChatTyping_Action.UPLOAD_VIDEO => models.ChatActivity.uploadVideo,
     pb.ChatTyping_Action.UPLOAD_FILE => models.ChatActivity.uploadFile,
+    pb.ChatTyping_Action.RECORD_VIDEO => models.ChatActivity.recordVideo,
     _ => null,
   };
 
@@ -144,6 +145,7 @@ class ChatsTyping implements AccountService {
     models.ChatActivity.uploadPhoto => pb.ChatTyping_Action.UPLOAD_PHOTO,
     models.ChatActivity.uploadVideo => pb.ChatTyping_Action.UPLOAD_VIDEO,
     models.ChatActivity.uploadFile => pb.ChatTyping_Action.UPLOAD_FILE,
+    models.ChatActivity.recordVideo => pb.ChatTyping_Action.RECORD_VIDEO,
   };
 
   // --- исходящие ---

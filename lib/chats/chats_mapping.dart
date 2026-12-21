@@ -100,12 +100,41 @@ models.MessageKind kindFromPb(pb.MessageKind kind) => switch (kind) {
   _ => models.MessageKind.text,
 };
 
+/// Номер поля `MessageMedia.videoMessageShape` в proto.
+const videoMessageShapeField = 15;
+
+/// Форма видео-сообщения из вложения (план 32): `null` — не видео-сообщение
+/// (другой вид или видео без формы). Неизвестное значение — круг: новые формы
+/// не ломают старые версии. Значение, которого эта версия не знает, protobuf
+/// через геттер не отдаёт — кладёт в unknownFields.
+models.VideoMessageShape? videoMessageShapeFromPb(pb.MessageMedia media) {
+  if (media.kind != pb.MessageKind.MESSAGE_KIND_VIDEO) return null;
+  if (media.unknownFields.hasField(videoMessageShapeField)) return models.VideoMessageShape.circle;
+  return switch (media.videoMessageShape) {
+    pb.VideoMessageShape.VIDEO_MESSAGE_SHAPE_UNSPECIFIED => null,
+    pb.VideoMessageShape.VIDEO_MESSAGE_SHAPE_ROUNDED_SQUARE => models.VideoMessageShape.roundedSquare,
+    pb.VideoMessageShape.VIDEO_MESSAGE_SHAPE_STAR => models.VideoMessageShape.star,
+    _ => models.VideoMessageShape.circle,
+  };
+}
+
+/// Форма видео-сообщения → proto.
+pb.VideoMessageShape videoMessageShapeToPb(models.VideoMessageShape shape) => switch (shape) {
+  models.VideoMessageShape.circle => pb.VideoMessageShape.VIDEO_MESSAGE_SHAPE_CIRCLE,
+  models.VideoMessageShape.roundedSquare => pb.VideoMessageShape.VIDEO_MESSAGE_SHAPE_ROUNDED_SQUARE,
+  models.VideoMessageShape.star => pb.VideoMessageShape.VIDEO_MESSAGE_SHAPE_STAR,
+};
+
 /// Вид сообщения по содержимому: первое вложение задаёт вид (альбом — по
-/// первому элементу), без вложений — текст.
+/// первому элементу), без вложений — текст. Видео с формой показа —
+/// видео-сообщение.
 models.MessageKind contentKind(pb.MessageContent content) {
   if (content.hasCall()) return models.MessageKind.call;
   if (content.hasPoll()) return models.MessageKind.poll;
-  return content.media.isEmpty ? models.MessageKind.text : kindFromPb(content.media.first.kind);
+  if (content.media.isEmpty) return models.MessageKind.text;
+  final first = content.media.first;
+  final kind = kindFromPb(first.kind);
+  return kind == models.MessageKind.video && videoMessageShapeFromPb(first) != null ? models.MessageKind.videoMessage : kind;
 }
 
 /// Звонок из содержимого (`null` — не звонок).
@@ -588,10 +617,11 @@ models.Message messageFromPb(
     mentionUnread: !outgoing && m.mentionUnread,
     poll: content.hasPoll() ? pollFromPb(content.poll, m.hasPoll() ? m.poll : null) : null,
     media: [
-      if (kind == models.MessageKind.photo || kind == models.MessageKind.video)
+      if (kind == models.MessageKind.photo || kind == models.MessageKind.video || kind == models.MessageKind.videoMessage)
         for (final media in content.media)
           models.MessageMedia(
             kind: kindFromPb(media.kind),
+            shape: videoMessageShapeFromPb(media),
             width: media.width,
             height: media.height,
             size: media.size.toInt(),

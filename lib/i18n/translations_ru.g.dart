@@ -198,6 +198,8 @@ class _Translations$screenChats$ru extends Translations$screenChats$en {
 	@override String typingName({required Object name}) => '${name} печатает…';
 	@override String get recordingVoice => 'записывает аудио…';
 	@override String recordingVoiceName({required Object name}) => '${name} записывает аудио…';
+	@override String get recordingVideo => 'записывает видео…';
+	@override String recordingVideoName({required Object name}) => '${name} записывает видео…';
 	@override String get sendingPhoto => 'отправляет фото…';
 	@override String sendingPhotoName({required Object name}) => '${name} отправляет фото…';
 	@override String get sendingVideo => 'отправляет видео…';
@@ -215,6 +217,7 @@ class _Translations$screenChats$ru extends Translations$screenChats$en {
 	@override String get video => 'Видео';
 	@override String get file => 'Файл';
 	@override String get voice => 'Голосовое сообщение';
+	@override String get videoMessage => 'Видеосообщение';
 	@override String get pin => 'Закрепить';
 	@override String get unpin => 'Открепить';
 	@override String get pinnedLimitTitle => 'Закреплено слишком много чатов';
@@ -765,6 +768,7 @@ class _Translations$screenChat$ru extends Translations$screenChat$en {
 	@override String get video => _root.screenChats.video;
 	@override String get file => _root.screenChats.file;
 	@override String get voice => _root.screenChats.voice;
+	@override String get videoMessage => _root.screenChats.videoMessage;
 	@override String selected({required Object n}) => 'Выбрано: ${n}';
 	@override String get search => 'Поиск';
 	@override String get searchNoResults => 'Нет результатов';
@@ -2664,6 +2668,8 @@ extension on TranslationsRu {
 			'screenChats.typingName' => ({required Object name}) => '${name} печатает…',
 			'screenChats.recordingVoice' => 'записывает аудио…',
 			'screenChats.recordingVoiceName' => ({required Object name}) => '${name} записывает аудио…',
+			'screenChats.recordingVideo' => 'записывает видео…',
+			'screenChats.recordingVideoName' => ({required Object name}) => '${name} записывает видео…',
 			'screenChats.sendingPhoto' => 'отправляет фото…',
 			'screenChats.sendingPhotoName' => ({required Object name}) => '${name} отправляет фото…',
 			'screenChats.sendingVideo' => 'отправляет видео…',
@@ -2676,6 +2682,7 @@ extension on TranslationsRu {
 			'screenChats.video' => 'Видео',
 			'screenChats.file' => 'Файл',
 			'screenChats.voice' => 'Голосовое сообщение',
+			'screenChats.videoMessage' => 'Видеосообщение',
 			'screenChats.pin' => 'Закрепить',
 			'screenChats.unpin' => 'Открепить',
 			'screenChats.pinnedLimitTitle' => 'Закреплено слишком много чатов',
@@ -3124,13 +3131,14 @@ extension on TranslationsRu {
 			'screenChat.deleteMessage' => 'Сообщение будет удалено у всех участников чата.',
 			'screenChat.you' => 'Вы',
 			'screenChat.mute' => 'Выключить звук',
+			_ => null,
+		} ?? switch (path) {
 			'screenChat.unmute' => 'Включить звук',
 			'screenChat.photo' => _root.screenChats.photo,
 			'screenChat.video' => _root.screenChats.video,
-			_ => null,
-		} ?? switch (path) {
 			'screenChat.file' => _root.screenChats.file,
 			'screenChat.voice' => _root.screenChats.voice,
+			'screenChat.videoMessage' => _root.screenChats.videoMessage,
 			'screenChat.selected' => ({required Object n}) => 'Выбрано: ${n}',
 			'screenChat.search' => 'Поиск',
 			'screenChat.searchNoResults' => 'Нет результатов',
@@ -3637,12 +3645,12 @@ extension on TranslationsRu {
 			'screenTickets.card.created' => ({required Object date}) => 'Создано ${date}',
 			'screenTickets.card.category' => 'Категория',
 			'screenTickets.card.description' => 'Описание',
+			_ => null,
+		} ?? switch (path) {
 			'screenTickets.card.attachments' => 'Вложения',
 			'screenTickets.card.openFile' => 'Открыть',
 			'screenTickets.card.downloading' => 'Загрузка…',
 			'screenTickets.card.device' => 'Сведения об устройстве',
-			_ => null,
-		} ?? switch (path) {
 			'screenTickets.card.deviceValue' => ({required Object kind, required Object os, required Object app}) => '${kind}, ${os}, Iperon ${app}',
 			'screenTickets.card.devicePhone' => 'Телефон',
 			'screenTickets.card.deviceTablet' => 'Планшет',
@@ -4151,12 +4159,12 @@ extension on TranslationsRu {
 			'chatAction.groupsDisabled' => 'Группы сейчас недоступны.',
 			'chatAction.channelsDisabled' => 'Каналы сейчас недоступны.',
 			'chatAction.channelCreated' => ({required Object title}) => 'Канал «${title}» создан',
+			_ => null,
+		} ?? switch (path) {
 			'chatAction.channelTitle' => ({required Object title}) => 'Название канала изменено на «${title}»',
 			'chatAction.channelPhoto' => 'Фото канала изменено',
 			'chatAction.channelPhotoRemoved' => 'Фото канала удалено',
 			'chatAction.ownerYou' => ({required Object names}) => 'Вы передали владение группой: ${names}',
-			_ => null,
-		} ?? switch (path) {
 			'chatAction.owner' => ({required Object name, required Object names}) => '${name} передал(а) владение группой: ${names}',
 			'chatAction.rightsTooWide' => 'Нельзя выдать права, которых нет у вас.',
 			'chatAction.rankInvalid' => 'Звание — не длиннее 16 символов.',

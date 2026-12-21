@@ -974,7 +974,9 @@ class MessageBubble extends StatelessWidget {
     final mediaTap = m.isUploading ? null : onMediaTap;
     final Widget? media = switch (m.kind) {
       _ when m.isAlbum => _uploadOverlay(context, m, _AlbumGrid(message: m, onTap: mediaTap)),
-      models.MessageKind.photo || models.MessageKind.video => _uploadOverlay(context, m, _MediaPreview(message: m, onTap: mediaTap)),
+      models.MessageKind.photo ||
+      models.MessageKind.video ||
+      models.MessageKind.videoMessage => _uploadOverlay(context, m, _MediaPreview(message: m, onTap: mediaTap)),
       models.MessageKind.file => _FileRow(
         message: m,
         colors: colors,
@@ -1006,7 +1008,8 @@ class MessageBubble extends StatelessWidget {
       models.MessageKind.text || models.MessageKind.poll || models.MessageKind.call => null,
     };
     // Подпись и имя у фото — с отступами пузыря (само фото почти до краёв).
-    final visual = m.kind == models.MessageKind.photo || m.kind == models.MessageKind.video || m.isAlbum;
+    final visual =
+        m.kind == models.MessageKind.photo || m.kind == models.MessageKind.video || m.kind == models.MessageKind.videoMessage || m.isAlbum;
     final captionInset = visual ? 7.0 : 0.0;
     // [selectableText] (превью меню) — текст живой, остальное без жестов.
     List<Widget> buildContent(Widget Function(Widget text)? selectableText) {
@@ -1479,6 +1482,7 @@ class _ReplyQuote extends StatelessWidget {
 String messageKindLabel(Translations t, models.MessageKind kind) => switch (kind) {
   models.MessageKind.photo => t.screenChat.photo,
   models.MessageKind.video => t.screenChat.video,
+  models.MessageKind.videoMessage => t.screenChat.videoMessage,
   models.MessageKind.file => t.screenChat.file,
   models.MessageKind.voice => t.screenChat.voice,
   models.MessageKind.poll => t.screenChat.poll,
@@ -1531,7 +1535,8 @@ class _MediaPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final video = message.kind == models.MessageKind.video;
+    // Видео-сообщение — тоже видео (файл и обложка у него как у видео).
+    final video = message.kind == models.MessageKind.video || message.kind == models.MessageKind.videoMessage;
     final meta = message.media.firstOrNull;
     // Пропорции из метаданных — пузырь не «прыгает», пока грузится картинка.
     final aspect = meta?.aspectRatio;

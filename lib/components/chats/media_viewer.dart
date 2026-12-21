@@ -42,7 +42,8 @@ class ChatMediaItem {
     this.height = 0,
   });
 
-  bool get isVideo => kind == models.MessageKind.video;
+  /// Видео — играет, показывается по обложке (видео-сообщение — то же видео).
+  bool get isVideo => kind == models.MessageKind.video || kind == models.MessageKind.videoMessage;
 
   /// Пропорции кадра; неизвестны — 16:9.
   double get aspectRatio => width > 0 && height > 0 ? width / height : 16 / 9;
@@ -65,7 +66,7 @@ class ChatMediaItem {
               width: media.width,
               height: media.height,
             )
-        else if (m.kind == models.MessageKind.photo || m.kind == models.MessageKind.video)
+        else if (m.kind == models.MessageKind.photo || m.kind == models.MessageKind.video || m.kind == models.MessageKind.videoMessage)
           ChatMediaItem(
             message: m,
             index: 0,

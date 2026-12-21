@@ -180,20 +180,23 @@ class ChatsReplies {
     return switch (contentKind(content)) {
       models.MessageKind.photo => t.screenChats.photo,
       models.MessageKind.video => t.screenChats.video,
+      models.MessageKind.videoMessage => t.screenChats.videoMessage,
       models.MessageKind.file => t.screenChats.file,
       models.MessageKind.voice => t.screenChats.voice,
       _ => '',
     };
   }
 
-  /// Превью фото / видео: скачанный файл (у видео — обложка) или thumbhash.
+  /// Превью фото / видео (и видео-сообщения): скачанный файл (у видео —
+  /// обложка) или thumbhash.
   Future<({String path, String thumbhash})> _media(pb.MessageContent content) async {
     final kind = contentKind(content);
-    if (content.media.isEmpty || (kind != models.MessageKind.photo && kind != models.MessageKind.video)) {
+    if (content.media.isEmpty ||
+        (kind != models.MessageKind.photo && kind != models.MessageKind.video && kind != models.MessageKind.videoMessage)) {
       return (path: '', thumbhash: '');
     }
     final media = content.media.first;
-    final cdnID = kind == models.MessageKind.video ? media.thumbCdnID : media.cdnID;
+    final cdnID = kind != models.MessageKind.photo ? media.thumbCdnID : media.cdnID;
     return (path: cdnID.isEmpty ? '' : await cachedFile(cdnID), thumbhash: media.thumbhash);
   }
 }

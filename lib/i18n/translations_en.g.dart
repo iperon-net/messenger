@@ -299,6 +299,12 @@ class Translations$screenChats$en {
 	/// en: '{name} is recording audio…'
 	String recordingVoiceName({required Object name}) => '${name} is recording audio…';
 
+	/// en: 'recording a video message…'
+	String get recordingVideo => 'recording a video message…';
+
+	/// en: '{name} is recording a video message…'
+	String recordingVideoName({required Object name}) => '${name} is recording a video message…';
+
 	/// en: 'sending a photo…'
 	String get sendingPhoto => 'sending a photo…';
 
@@ -337,6 +343,9 @@ class Translations$screenChats$en {
 
 	/// en: 'Voice message'
 	String get voice => 'Voice message';
+
+	/// en: 'Video message'
+	String get videoMessage => 'Video message';
 
 	/// en: 'Pin'
 	String get pin => 'Pin';
@@ -1777,6 +1786,9 @@ class Translations$screenChat$en {
 
 	/// en: 'Voice message'
 	String get voice => _root.screenChats.voice;
+
+	/// en: 'Video message'
+	String get videoMessage => _root.screenChats.videoMessage;
 
 	/// en: 'Selected: {n}'
 	String selected({required Object n}) => 'Selected: ${n}';
@@ -6131,6 +6143,8 @@ extension on Translations {
 			'screenChats.typingName' => ({required Object name}) => '${name} is typing…',
 			'screenChats.recordingVoice' => 'recording audio…',
 			'screenChats.recordingVoiceName' => ({required Object name}) => '${name} is recording audio…',
+			'screenChats.recordingVideo' => 'recording a video message…',
+			'screenChats.recordingVideoName' => ({required Object name}) => '${name} is recording a video message…',
 			'screenChats.sendingPhoto' => 'sending a photo…',
 			'screenChats.sendingPhotoName' => ({required Object name}) => '${name} is sending a photo…',
 			'screenChats.sendingVideo' => 'sending a video…',
@@ -6143,6 +6157,7 @@ extension on Translations {
 			'screenChats.video' => 'Video',
 			'screenChats.file' => 'File',
 			'screenChats.voice' => 'Voice message',
+			'screenChats.videoMessage' => 'Video message',
 			'screenChats.pin' => 'Pin',
 			'screenChats.unpin' => 'Unpin',
 			'screenChats.pinnedLimitTitle' => 'Too many pinned chats',
@@ -6591,13 +6606,14 @@ extension on Translations {
 			'screenChat.deleteMessage' => 'The message will be deleted for everyone in the chat.',
 			'screenChat.you' => 'You',
 			'screenChat.mute' => 'Mute',
+			_ => null,
+		} ?? switch (path) {
 			'screenChat.unmute' => 'Unmute',
 			'screenChat.photo' => _root.screenChats.photo,
 			'screenChat.video' => _root.screenChats.video,
-			_ => null,
-		} ?? switch (path) {
 			'screenChat.file' => _root.screenChats.file,
 			'screenChat.voice' => _root.screenChats.voice,
+			'screenChat.videoMessage' => _root.screenChats.videoMessage,
 			'screenChat.selected' => ({required Object n}) => 'Selected: ${n}',
 			'screenChat.search' => 'Search',
 			'screenChat.searchNoResults' => 'No results',
@@ -7104,12 +7120,12 @@ extension on Translations {
 			'screenTickets.card.created' => ({required Object date}) => 'Created ${date}',
 			'screenTickets.card.category' => 'Category',
 			'screenTickets.card.description' => 'Description',
+			_ => null,
+		} ?? switch (path) {
 			'screenTickets.card.attachments' => 'Attachments',
 			'screenTickets.card.openFile' => 'Open',
 			'screenTickets.card.downloading' => 'Downloading…',
 			'screenTickets.card.device' => 'Device info',
-			_ => null,
-		} ?? switch (path) {
 			'screenTickets.card.deviceValue' => ({required Object kind, required Object os, required Object app}) => '${kind}, ${os}, Iperon ${app}',
 			'screenTickets.card.devicePhone' => 'Phone',
 			'screenTickets.card.deviceTablet' => 'Tablet',
@@ -7618,12 +7634,12 @@ extension on Translations {
 			'chatAction.groupsDisabled' => 'Groups are unavailable right now.',
 			'chatAction.channelsDisabled' => 'Channels are unavailable right now.',
 			'chatAction.channelCreated' => ({required Object title}) => 'Channel «${title}» created',
+			_ => null,
+		} ?? switch (path) {
 			'chatAction.channelTitle' => ({required Object title}) => 'Channel name changed to «${title}»',
 			'chatAction.channelPhoto' => 'Channel photo updated',
 			'chatAction.channelPhotoRemoved' => 'Channel photo removed',
 			'chatAction.ownerYou' => ({required Object names}) => 'You transferred group ownership: ${names}',
-			_ => null,
-		} ?? switch (path) {
 			'chatAction.owner' => ({required Object name, required Object names}) => '${name} transferred group ownership: ${names}',
 			'chatAction.rightsTooWide' => 'You can\'t grant rights you don\'t have.',
 			'chatAction.rankInvalid' => 'The title must be 16 characters or fewer.',
