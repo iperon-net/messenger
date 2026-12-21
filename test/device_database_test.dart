@@ -259,4 +259,29 @@ void main() {
     expect(models.SettingsDeviceModel.fromSqlite({'voicePlaybackRate': 1.5}).voicePlaybackRate, 1.5);
     expect(models.SettingsDeviceModel.fromSqlite({'voicePlaybackRate': 9}).voicePlaybackRate, 3.0);
   });
+
+  // Диктовка в голосовых сообщениях (docs/plans/31-dictation-setting.md):
+  // миграция 13, по умолчанию выключена, запись и чтение.
+  test('voiceDictation: миграция 13 даёт колонку с умолчанием 0', () async {
+    await migrate();
+    await device.execute("INSERT INTO settingsDevice (darkMode) VALUES ('light');");
+    final row = await device.get("SELECT voiceDictation FROM settingsDevice WHERE darkMode = 'light';");
+    expect(row['voiceDictation'], 0);
+  });
+
+  test('voiceDictation: запись и чтение через SettingsDevice', () async {
+    await migrate();
+    final settings = SettingsDevice(logger: Logger(), db: device);
+    expect((await settings.getAll()).voiceDictation, isFalse);
+    await settings.setVoiceDictation(true);
+    expect((await settings.getAll()).voiceDictation, isTrue);
+    await settings.setVoiceDictation(false);
+    expect((await settings.getAll()).voiceDictation, isFalse);
+  });
+
+  test('voiceDictation: модель — нет колонки выключено, 1 — включено', () {
+    expect(models.SettingsDeviceModel.fromSqlite({}).voiceDictation, isFalse);
+    expect(models.SettingsDeviceModel.fromSqlite({'voiceDictation': 0}).voiceDictation, isFalse);
+    expect(models.SettingsDeviceModel.fromSqlite({'voiceDictation': 1}).voiceDictation, isTrue);
+  });
 }

@@ -84,6 +84,11 @@ class SettingsDevice {
     await db.execute("UPDATE settingsDevice SET voicePlaybackRate = ?", [value]);
   }
 
+  /// Диктовка в голосовых сообщениях (docs/plans/31-dictation-setting.md).
+  Future<void> setVoiceDictation(bool value) async {
+    await db.execute("UPDATE settingsDevice SET voiceDictation = ?", [value ? 1 : 0]);
+  }
+
   Future<void> setMicrophone({required String id, required String name}) async {
     await db.execute("UPDATE settingsDevice SET microphoneId = ?, microphoneName = ?", [id, name]);
   }

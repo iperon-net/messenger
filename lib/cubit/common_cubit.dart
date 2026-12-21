@@ -333,4 +333,11 @@ class CommonCubit extends Cubit<CommonState> {
     VoicePlayer.instance.startRate = clamped;
     emit(state.copyWith(settingsDevice: state.settingsDevice.copyWith(voicePlaybackRate: clamped)));
   }
+
+  /// Диктовка в голосовых сообщениях (docs/plans/31-dictation-setting.md):
+  /// настройка устройства, действует сразу — чаты читают её на каждом нажатии.
+  Future<void> setVoiceDictation(bool value) async {
+    await repositories.settingsDevice.setVoiceDictation(value);
+    emit(state.copyWith(settingsDevice: state.settingsDevice.copyWith(voiceDictation: value)));
+  }
 }

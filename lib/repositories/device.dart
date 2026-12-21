@@ -419,6 +419,14 @@ class DeviceDatabase {
           // множитель из SettingsDeviceModel.voicePlaybackRates; 1.0 — обычная.
           await tx.execute("ALTER TABLE settingsDevice ADD COLUMN voicePlaybackRate REAL NOT NULL DEFAULT 1.0;");
         }),
+      )
+      ..add(
+        SqliteMigration(13, (tx) async {
+          // Диктовка в голосовых сообщениях (docs/plans/31-dictation-setting.md):
+          // включена ли на этом устройстве; 0 — выключена (право на распознавание
+          // речи спрашивает включение, а не нажатие на микрофон).
+          await tx.execute("ALTER TABLE settingsDevice ADD COLUMN voiceDictation INTEGER NOT NULL DEFAULT 0;");
+        }),
       );
   }
 

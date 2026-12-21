@@ -67,6 +67,12 @@ class SettingsDeviceModel with SettingsDeviceModelMappable {
   /// шифруется, только когда E2EE включён у обоих собеседников (см. [Calls]).
   final bool callsE2ee;
 
+  /// Диктовка в голосовых сообщениях (docs/plans/31-dictation-setting.md):
+  /// включена ли на этом устройстве — «Данные и память → Голосовые сообщения».
+  /// Настройка устройства (право на распознавание речи — тоже): по умолчанию
+  /// выключена. Главный выключатель — серверный флаг `voiceDictationEnabled`.
+  final bool voiceDictation;
+
   /// Десктоп, «Общие → Отправка сообщения»: `false` — Enter отправляет
   /// (Shift+Enter — перенос), `true` — ⌘/Ctrl+Enter отправляет, Enter — перенос.
   final bool sendWithModifierEnter;
@@ -108,6 +114,7 @@ class SettingsDeviceModel with SettingsDeviceModelMappable {
     this.voicePlaybackRate = 1.0,
     this.callsE2ee = true,
     this.sendWithModifierEnter = false,
+    this.voiceDictation = false,
     this.microphoneId = '',
     this.microphoneName = '',
     this.cameraId = '',
@@ -140,6 +147,8 @@ class SettingsDeviceModel with SettingsDeviceModelMappable {
     // Отсутствующая/NULL колонка (старая БД до миграции) трактуется как включено.
     final callsE2ee = data['callsE2ee'] ?? 1;
     final sendWithModifierEnter = data['sendWithModifierEnter'] ?? 0;
+    // Отсутствующая/NULL колонка (старая БД до миграции) — выключено.
+    final voiceDictation = data['voiceDictation'] ?? 0;
     final microphoneId = data['microphoneId'] as String? ?? '';
     final microphoneName = data['microphoneName'] as String? ?? '';
     final cameraId = data['cameraId'] as String? ?? '';
@@ -240,6 +249,10 @@ class SettingsDeviceModel with SettingsDeviceModelMappable {
 
     if (sendWithModifierEnter > 0) {
       settingsDeviceModel = settingsDeviceModel.copyWith(sendWithModifierEnter: true);
+    }
+
+    if (voiceDictation > 0) {
+      settingsDeviceModel = settingsDeviceModel.copyWith(voiceDictation: true);
     }
 
     settingsDeviceModel = settingsDeviceModel.copyWith(

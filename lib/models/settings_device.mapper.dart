@@ -170,6 +170,13 @@ class SettingsDeviceModelMapper extends ClassMapperBase<SettingsDeviceModel> {
         opt: true,
         def: false,
       );
+  static bool _$voiceDictation(SettingsDeviceModel v) => v.voiceDictation;
+  static const Field<SettingsDeviceModel, bool> _f$voiceDictation = Field(
+    'voiceDictation',
+    _$voiceDictation,
+    opt: true,
+    def: false,
+  );
   static String _$microphoneId(SettingsDeviceModel v) => v.microphoneId;
   static const Field<SettingsDeviceModel, String> _f$microphoneId = Field(
     'microphoneId',
@@ -242,6 +249,7 @@ class SettingsDeviceModelMapper extends ClassMapperBase<SettingsDeviceModel> {
     #voicePlaybackRate: _f$voicePlaybackRate,
     #callsE2ee: _f$callsE2ee,
     #sendWithModifierEnter: _f$sendWithModifierEnter,
+    #voiceDictation: _f$voiceDictation,
     #microphoneId: _f$microphoneId,
     #microphoneName: _f$microphoneName,
     #cameraId: _f$cameraId,
@@ -273,6 +281,7 @@ class SettingsDeviceModelMapper extends ClassMapperBase<SettingsDeviceModel> {
       voicePlaybackRate: data.dec(_f$voicePlaybackRate),
       callsE2ee: data.dec(_f$callsE2ee),
       sendWithModifierEnter: data.dec(_f$sendWithModifierEnter),
+      voiceDictation: data.dec(_f$voiceDictation),
       microphoneId: data.dec(_f$microphoneId),
       microphoneName: data.dec(_f$microphoneName),
       cameraId: data.dec(_f$cameraId),
@@ -375,6 +384,7 @@ abstract class SettingsDeviceModelCopyWith<
     double? voicePlaybackRate,
     bool? callsE2ee,
     bool? sendWithModifierEnter,
+    bool? voiceDictation,
     String? microphoneId,
     String? microphoneName,
     String? cameraId,
@@ -425,6 +435,7 @@ class _SettingsDeviceModelCopyWithImpl<$R, $Out>
     double? voicePlaybackRate,
     bool? callsE2ee,
     bool? sendWithModifierEnter,
+    bool? voiceDictation,
     String? microphoneId,
     String? microphoneName,
     String? cameraId,
@@ -459,6 +470,7 @@ class _SettingsDeviceModelCopyWithImpl<$R, $Out>
       if (callsE2ee != null) #callsE2ee: callsE2ee,
       if (sendWithModifierEnter != null)
         #sendWithModifierEnter: sendWithModifierEnter,
+      if (voiceDictation != null) #voiceDictation: voiceDictation,
       if (microphoneId != null) #microphoneId: microphoneId,
       if (microphoneName != null) #microphoneName: microphoneName,
       if (cameraId != null) #cameraId: cameraId,
@@ -514,6 +526,7 @@ class _SettingsDeviceModelCopyWithImpl<$R, $Out>
       #sendWithModifierEnter,
       or: $value.sendWithModifierEnter,
     ),
+    voiceDictation: data.get(#voiceDictation, or: $value.voiceDictation),
     microphoneId: data.get(#microphoneId, or: $value.microphoneId),
     microphoneName: data.get(#microphoneName, or: $value.microphoneName),
     cameraId: data.get(#cameraId, or: $value.cameraId),
