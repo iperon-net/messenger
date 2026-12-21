@@ -83,8 +83,9 @@ class VideoRecordSurface extends StatelessWidget {
     final preparing = recorder.preparing;
     return LayoutBuilder(
       builder: (context, constraints) {
-        // Не больше 62 % ширины экрана: под пальцем и кнопками остаётся место.
-        final side = math.min(constraints.biggest.shortestSide, MediaQuery.sizeOf(context).width * 0.62);
+        // Не больше 75 % ширины экрана (0.0.722: 62 % — мелко); под пальцем
+        // и кнопками всё равно остаётся место.
+        final side = math.min(constraints.biggest.shortestSide, MediaQuery.sizeOf(context).width * 0.75);
         return SizedBox.square(
           dimension: side,
           child: VideoMessageShapeClip(

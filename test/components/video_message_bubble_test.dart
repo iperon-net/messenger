@@ -155,19 +155,21 @@ void main() {
   }
 
   for (final shape in models.VideoMessageShape.values) {
-    testWidgets('пузырь видео-сообщения ($shape): 160×160 в форме, время внутри, без пузыря вокруг', (tester) async {
+    testWidgets('пузырь видео-сообщения ($shape): время внутри, без пузыря вокруг', (tester) async {
       await tester.pumpWidget(app(bubble(video('a', shape: shape, path: file('a')))));
       await settle(tester);
 
       final clip = find.byType(VideoMessageShapeClip);
       expect(clip, findsOneWidget);
-      expect(tester.getSize(clip), const Size(160, 160));
+      final size = tester.getSize(clip);
+      expect(size.width, size.height);
+      expect(size.width, greaterThan(160)); // крупнее, чем в 0.0.722
       expect(bubbleBackground, findsNothing);
       expect(timeText, findsOneWidget);
       // Время целиком внутри формы.
       final origin = tester.getTopLeft(clip);
       final pill = tester.getRect(timeText);
-      final path = videoMessageShapeClip(shape, const Size(160, 160));
+      final path = videoMessageShapeClip(shape, size);
       for (final corner in [pill.topLeft, pill.topRight, pill.bottomLeft, pill.bottomRight]) {
         expect(path.contains(corner - origin), isTrue, reason: '$corner вне формы');
       }
@@ -297,7 +299,7 @@ void main() {
       final clip = clips.at(i);
       final bubble = tester.widget<MessageBubble>(find.ancestor(of: clip, matching: find.byType(MessageBubble)));
       final origin = tester.getTopLeft(clip);
-      final path = videoMessageShapeClip(bubble.message.media.single.shape!, const Size(160, 160));
+      final path = videoMessageShapeClip(bubble.message.media.single.shape!, tester.getSize(clip));
       // Плашка времени — ближайший к тексту полупрозрачный тёмный фон.
       final pill = tester.getRect(
         find

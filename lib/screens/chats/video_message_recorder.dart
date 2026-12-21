@@ -68,20 +68,35 @@ class CameraVideoCapture implements VideoCapture {
     if (controller == null || !controller.value.isInitialized) return null;
     final ar = controller.value.aspectRatio;
     if (ar <= 0) return 1;
-    // Превью поворачивается по ориентации устройства: в книжной оно выше, чем шире.
-    final orientation = controller.value.deviceOrientation;
-    final landscape = orientation == DeviceOrientation.landscapeLeft || orientation == DeviceOrientation.landscapeRight;
-    return landscape ? ar : 1 / ar;
+    // Как его считает сам `CameraPreview` (camera_preview.dart): соотношение
+    // сырого превью разворачивается по ориентации записи/превью.
+    return _landscape ? ar : 1 / ar;
   }
+
+  /// Ориентация, по которой `CameraPreview` строит соотношение: запись
+  /// > пауза превью > зафиксированная > текущая (та же цепочка в плагине).
+  DeviceOrientation get _orientation {
+    final value = _controller!.value;
+    return value.isRecordingVideo
+        ? value.recordingOrientation!
+        : (value.previewPauseOrientation ?? value.lockedCaptureOrientation ?? value.deviceOrientation);
+  }
+
+  bool get _landscape => _orientation == DeviceOrientation.landscapeLeft || _orientation == DeviceOrientation.landscapeRight;
 
   @override
   Widget preview() {
     final controller = _controller;
     if (controller == null) return const SizedBox.shrink();
     // `CameraPreview` — AspectRatio: при жёстких ограничениях растянулся бы,
-    // поэтому свободные внутри щедрого квадрата; в форму сообщения его
-    // вписывает `BoxFit.cover` (центральный квадрат — как у транскодера).
-    return SizedBox.square(dimension: 1000, child: Center(child: CameraPreview(controller)));
+    // поэтому внутри коробки точно его коэффициента, но свободной. Коробка —
+    // не квадрат: у `BoxFit.cover` в форме сообщения внутренний размер — вся
+    // коробка, и вырезается центральный квадрат кадра, как транскодером
+    // (квадратная коробка 1000×1000 оставляла камере центральную колонку
+    // 750×1000 — форма резала не кадр, 0.0.722).
+    final ratio = aspectRatio;
+    if (ratio == null || ratio <= 0) return const SizedBox.shrink();
+    return SizedBox(width: ratio >= 1 ? 1000 * ratio : 1000, height: ratio >= 1 ? 1000 : 1000 / ratio, child: CameraPreview(controller));
   }
 
   @override

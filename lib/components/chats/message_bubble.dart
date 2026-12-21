@@ -1969,7 +1969,8 @@ class _VideoMessageRow extends StatefulWidget {
 
   const _VideoMessageRow({required this.message, required this.style, this.preview = false});
 
-  static const side = 160.0;
+  /// Сторона пузыря. 0.0.722: 160 — мелко (устройства).
+  static const side = 200.0;
 
   @override
   State<_VideoMessageRow> createState() => _VideoMessageRowState();
@@ -1989,7 +1990,7 @@ class _VideoMessageRowState extends State<_VideoMessageRow> implements VideoMess
   static const _loading = DecoratedBox(
     decoration: BoxDecoration(color: Color(0x80000000), shape: BoxShape.circle),
     child: SizedBox.square(
-      dimension: 44,
+      dimension: 56,
       child: Center(child: _VoiceLoading(color: Color(0xFFFFFFFF))),
     ),
   );
@@ -2043,7 +2044,7 @@ class _VideoMessageRowState extends State<_VideoMessageRow> implements VideoMess
   Widget _cover(models.Message m) {
     final meta = m.media.firstOrNull;
     final thumb = meta?.thumbPath ?? '';
-    if (thumb.isNotEmpty) return ChatMediaImage(path: thumb, thumbhash: meta?.thumbhash ?? '', cacheWidth: 320);
+    if (thumb.isNotEmpty) return ChatMediaImage(path: thumb, thumbhash: meta?.thumbhash ?? '', cacheWidth: 400);
     return chatMediaPlaceholder('${m.id}-video', video: false, iconSize: 0, thumbhash: meta?.thumbhash ?? '');
   }
 
@@ -2101,7 +2102,7 @@ class _VideoMessageRowState extends State<_VideoMessageRow> implements VideoMess
         final current = onScreen && _player.isCurrent(m.id);
         // По центру: не играет или на паузе — «play» (нажатие включит), качается — ожидание.
         final Widget? badge = !current || _player.paused
-            ? const ChatVideoPlayBadge(size: 44)
+            ? const ChatVideoPlayBadge(size: 56)
             : _player.loading
             ? _loading
             : null;

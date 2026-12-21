@@ -33,7 +33,11 @@ abstract class VideoEngine {
   Future<void> setVolume(double volume);
   Future<void> dispose();
 
-  /// Кадры видео (текстура); строить только после [initialize].
+  /// Кадры видео (текстура); строить только после [initialize]. Виджет с
+  /// собственным внутренним размером: в пузыре он вписывается `BoxFit.cover`
+  /// и без размера не рисуется вовсе (`VideoPlayer` — `AspectRatio`, в
+  /// `FittedBox` без ограничений он размерится в 0×0 — 0.0.722 давала только
+  /// звук).
   Widget get view;
 }
 
@@ -65,7 +69,10 @@ class VideoPlayerEngine implements VideoEngine {
   Future<void> dispose() => _controller.dispose();
 
   @override
-  Widget get view => VideoPlayer(_controller);
+  Widget get view =>
+      // Файл квадратный (транскодер, 480×480): коробка с размером, внутри
+      // которой `VideoPlayer`-AspectRatio не останется без размера.
+      SizedBox.square(dimension: 480, child: VideoPlayer(_controller));
 }
 
 /// Пузырь видео-сообщения, построенный в ленте. Плеер выбирает из якорей

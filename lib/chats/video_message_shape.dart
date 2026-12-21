@@ -14,8 +14,9 @@ import '../models.dart';
 /// [videoMessageShapeName] + тест пути; рекордер, пузырь и плеер берут путь
 /// здесь и о новой форме не знают.
 extension VideoMessageShapePath on VideoMessageShape {
-  /// Радиус скругления квадрата — доля стороны.
-  static const double _cornerFraction = 0.22;
+  /// Радиус скругления квадрата — доля стороны (0.0.722: 0.22 — углы резче,
+  /// чем хотелось бы; 0.3 — плавнее).
+  static const double _cornerFraction = 0.3;
 
   /// Вершина звезды между лучами — доля наружного радиуса.
   static const double _starInnerFraction = 0.5;
