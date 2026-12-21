@@ -427,6 +427,14 @@ class DeviceDatabase {
           // речи спрашивает включение, а не нажатие на микрофон).
           await tx.execute("ALTER TABLE settingsDevice ADD COLUMN voiceDictation INTEGER NOT NULL DEFAULT 0;");
         }),
+      )
+      ..add(
+        SqliteMigration(14, (tx) async {
+          // Форма видео-сообщения по умолчанию (docs/plans/32-video-messages.md):
+          // последняя выбранная на экране записи, с неё начинается следующая.
+          // Имя значения VideoMessageShape; неизвестное читается кругом.
+          await tx.execute("ALTER TABLE settingsDevice ADD COLUMN videoMessageShape TEXT NOT NULL DEFAULT 'circle';");
+        }),
       );
   }
 

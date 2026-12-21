@@ -1,6 +1,7 @@
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:messenger/i18n/translations.g.dart';
 import 'constants.dart';
+import 'message.dart';
 
 part 'settings_device.mapper.dart';
 
@@ -73,6 +74,12 @@ class SettingsDeviceModel with SettingsDeviceModelMappable {
   /// выключена. Главный выключатель — серверный флаг `voiceDictationEnabled`.
   final bool voiceDictation;
 
+  /// Форма видео-сообщения по умолчанию (docs/plans/32-video-messages.md):
+  /// последняя выбранная на экране записи, с неё начинается следующая.
+  /// Настройка устройства (не синхронизируется); неизвестное значение из
+  /// другой версии сборки читается кругом.
+  final VideoMessageShape videoMessageShape;
+
   /// Десктоп, «Общие → Отправка сообщения»: `false` — Enter отправляет
   /// (Shift+Enter — перенос), `true` — ⌘/Ctrl+Enter отправляет, Enter — перенос.
   final bool sendWithModifierEnter;
@@ -115,6 +122,7 @@ class SettingsDeviceModel with SettingsDeviceModelMappable {
     this.callsE2ee = true,
     this.sendWithModifierEnter = false,
     this.voiceDictation = false,
+    this.videoMessageShape = VideoMessageShape.circle,
     this.microphoneId = '',
     this.microphoneName = '',
     this.cameraId = '',
@@ -149,6 +157,8 @@ class SettingsDeviceModel with SettingsDeviceModelMappable {
     final sendWithModifierEnter = data['sendWithModifierEnter'] ?? 0;
     // Отсутствующая/NULL колонка (старая БД до миграции) — выключено.
     final voiceDictation = data['voiceDictation'] ?? 0;
+    // Отсутствующая/NULL колонка (старая БД до миграции) — круг.
+    final videoMessageShape = data['videoMessageShape'] as String?;
     final microphoneId = data['microphoneId'] as String? ?? '';
     final microphoneName = data['microphoneName'] as String? ?? '';
     final cameraId = data['cameraId'] as String? ?? '';
@@ -253,6 +263,10 @@ class SettingsDeviceModel with SettingsDeviceModelMappable {
 
     if (voiceDictation > 0) {
       settingsDeviceModel = settingsDeviceModel.copyWith(voiceDictation: true);
+    }
+
+    if (videoMessageShape != null && videoMessageShape.isNotEmpty) {
+      settingsDeviceModel = settingsDeviceModel.copyWith(videoMessageShape: VideoMessageShape.byName(videoMessageShape));
     }
 
     settingsDeviceModel = settingsDeviceModel.copyWith(

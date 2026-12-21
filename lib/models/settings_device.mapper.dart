@@ -17,6 +17,7 @@ class SettingsDeviceModelMapper extends ClassMapperBase<SettingsDeviceModel> {
       MapperContainer.globals.use(_instance = SettingsDeviceModelMapper._());
       DarkModeModelMapper.ensureInitialized();
       ColorThemeModelMapper.ensureInitialized();
+      VideoMessageShapeMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -177,6 +178,15 @@ class SettingsDeviceModelMapper extends ClassMapperBase<SettingsDeviceModel> {
     opt: true,
     def: false,
   );
+  static VideoMessageShape _$videoMessageShape(SettingsDeviceModel v) =>
+      v.videoMessageShape;
+  static const Field<SettingsDeviceModel, VideoMessageShape>
+  _f$videoMessageShape = Field(
+    'videoMessageShape',
+    _$videoMessageShape,
+    opt: true,
+    def: VideoMessageShape.circle,
+  );
   static String _$microphoneId(SettingsDeviceModel v) => v.microphoneId;
   static const Field<SettingsDeviceModel, String> _f$microphoneId = Field(
     'microphoneId',
@@ -250,6 +260,7 @@ class SettingsDeviceModelMapper extends ClassMapperBase<SettingsDeviceModel> {
     #callsE2ee: _f$callsE2ee,
     #sendWithModifierEnter: _f$sendWithModifierEnter,
     #voiceDictation: _f$voiceDictation,
+    #videoMessageShape: _f$videoMessageShape,
     #microphoneId: _f$microphoneId,
     #microphoneName: _f$microphoneName,
     #cameraId: _f$cameraId,
@@ -282,6 +293,7 @@ class SettingsDeviceModelMapper extends ClassMapperBase<SettingsDeviceModel> {
       callsE2ee: data.dec(_f$callsE2ee),
       sendWithModifierEnter: data.dec(_f$sendWithModifierEnter),
       voiceDictation: data.dec(_f$voiceDictation),
+      videoMessageShape: data.dec(_f$videoMessageShape),
       microphoneId: data.dec(_f$microphoneId),
       microphoneName: data.dec(_f$microphoneName),
       cameraId: data.dec(_f$cameraId),
@@ -385,6 +397,7 @@ abstract class SettingsDeviceModelCopyWith<
     bool? callsE2ee,
     bool? sendWithModifierEnter,
     bool? voiceDictation,
+    VideoMessageShape? videoMessageShape,
     String? microphoneId,
     String? microphoneName,
     String? cameraId,
@@ -436,6 +449,7 @@ class _SettingsDeviceModelCopyWithImpl<$R, $Out>
     bool? callsE2ee,
     bool? sendWithModifierEnter,
     bool? voiceDictation,
+    VideoMessageShape? videoMessageShape,
     String? microphoneId,
     String? microphoneName,
     String? cameraId,
@@ -471,6 +485,7 @@ class _SettingsDeviceModelCopyWithImpl<$R, $Out>
       if (sendWithModifierEnter != null)
         #sendWithModifierEnter: sendWithModifierEnter,
       if (voiceDictation != null) #voiceDictation: voiceDictation,
+      if (videoMessageShape != null) #videoMessageShape: videoMessageShape,
       if (microphoneId != null) #microphoneId: microphoneId,
       if (microphoneName != null) #microphoneName: microphoneName,
       if (cameraId != null) #cameraId: cameraId,
@@ -527,6 +542,10 @@ class _SettingsDeviceModelCopyWithImpl<$R, $Out>
       or: $value.sendWithModifierEnter,
     ),
     voiceDictation: data.get(#voiceDictation, or: $value.voiceDictation),
+    videoMessageShape: data.get(
+      #videoMessageShape,
+      or: $value.videoMessageShape,
+    ),
     microphoneId: data.get(#microphoneId, or: $value.microphoneId),
     microphoneName: data.get(#microphoneName, or: $value.microphoneName),
     cameraId: data.get(#cameraId, or: $value.cameraId),

@@ -284,4 +284,30 @@ void main() {
     expect(models.SettingsDeviceModel.fromSqlite({'voiceDictation': 0}).voiceDictation, isFalse);
     expect(models.SettingsDeviceModel.fromSqlite({'voiceDictation': 1}).voiceDictation, isTrue);
   });
+
+  // Форма видео-сообщения (docs/plans/32-video-messages.md): миграция 14, по
+  // умолчанию круг, запись и чтение, неизвестное читается кругом.
+  test('videoMessageShape: миграция 14 даёт колонку с умолчанием circle', () async {
+    await migrate();
+    await device.execute("INSERT INTO settingsDevice (darkMode) VALUES ('light');");
+    final row = await device.get("SELECT videoMessageShape FROM settingsDevice WHERE darkMode = 'light';");
+    expect(row['videoMessageShape'], 'circle');
+  });
+
+  test('videoMessageShape: запись и чтение через SettingsDevice', () async {
+    await migrate();
+    final settings = SettingsDevice(logger: Logger(), db: device);
+    expect((await settings.getAll()).videoMessageShape, models.VideoMessageShape.circle);
+    await settings.setVideoMessageShape(models.VideoMessageShape.star);
+    expect((await settings.getAll()).videoMessageShape, models.VideoMessageShape.star);
+    await settings.setVideoMessageShape(models.VideoMessageShape.roundedSquare);
+    expect((await settings.getAll()).videoMessageShape, models.VideoMessageShape.roundedSquare);
+  });
+
+  test('videoMessageShape: модель — нет колонки круг, неизвестное — круг', () {
+    expect(models.SettingsDeviceModel.fromSqlite({}).videoMessageShape, models.VideoMessageShape.circle);
+    expect(models.SettingsDeviceModel.fromSqlite({'videoMessageShape': ''}).videoMessageShape, models.VideoMessageShape.circle);
+    expect(models.SettingsDeviceModel.fromSqlite({'videoMessageShape': 'star'}).videoMessageShape, models.VideoMessageShape.star);
+    expect(models.SettingsDeviceModel.fromSqlite({'videoMessageShape': 'hexagon'}).videoMessageShape, models.VideoMessageShape.circle);
+  });
 }

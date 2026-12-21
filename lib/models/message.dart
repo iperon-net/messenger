@@ -217,10 +217,18 @@ class MessageLinkPreview with MessageLinkPreviewMappable {
 
 /// Форма показа видео-сообщения (план 32) — маска поверх квадратного файла.
 /// Не видео-сообщение — `MessageMedia.shape == null`. Неизвестное значение из
-/// proto читается кругом: новые формы не ломают старые версии. Путь маски —
-/// `VideoMessageShapePath` (`lib/chats/video_message_shape.dart`).
+/// proto читается кругом: новые формы не ломают старые версии. Путь маски и
+/// имя — `lib/chats/video_message_shape.dart`.
 @MappableEnum()
-enum VideoMessageShape { circle, roundedSquare, star }
+enum VideoMessageShape {
+  circle,
+  roundedSquare,
+  star;
+
+  /// Форма по имени значения — так выбор хранится в настройках устройства;
+  /// неизвестное (записано другой версией сборки) читается кругом.
+  static VideoMessageShape byName(String name) => values.firstWhere((shape) => shape.name == name, orElse: () => circle);
+}
 
 /// Элемент альбома (см. [Message.media]).
 @MappableClass()

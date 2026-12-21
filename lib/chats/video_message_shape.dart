@@ -1,0 +1,119 @@
+import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart';
+
+import '../i18n/translations.g.dart';
+import '../models.dart';
+
+/// Формы видео-сообщений (план 32): маска каждой формы и её имя.
+///
+/// Все формы — маски поверх одного квадратного файла (480×480): путь строится
+/// в квадрате со стороной [VideoMessageShapePath.path] `size` от (0, 0) и
+/// целиком лежит внутри него. Новая форма — значение [VideoMessageShape]
+/// (модель и прото) + ветки в [VideoMessageShapePath.path] и
+/// [videoMessageShapeName] + тест пути; рекордер, пузырь и плеер берут путь
+/// здесь и о новой форме не знают.
+extension VideoMessageShapePath on VideoMessageShape {
+  /// Радиус скругления квадрата — доля стороны.
+  static const double _cornerFraction = 0.22;
+
+  /// Вершина звезды между лучами — доля наружного радиуса.
+  static const double _starInnerFraction = 0.5;
+
+  /// Скругление концов лучей и впадин звезды — доля стороны между вершинами.
+  static const double _starTipFraction = 0.22;
+  static const double _starNotchFraction = 0.3;
+
+  /// Путь маски в квадрате (0, 0)–(size, size).
+  Path path(double size) => switch (this) {
+    VideoMessageShape.circle => Path()..addOval(Rect.fromLTWH(0, 0, size, size)),
+    VideoMessageShape.roundedSquare =>
+      Path()..addRRect(RRect.fromRectAndRadius(Rect.fromLTWH(0, 0, size, size), Radius.circular(size * _cornerFraction))),
+    VideoMessageShape.star => _star(size, _starInnerFraction, _starTipFraction, _starNotchFraction),
+  };
+}
+
+/// Пятиконечная звезда лучом вверх: скруглённые концы лучей достают до
+/// окружности, вписанной в квадрат (радиус `size / 2`), впадины — на [inner],
+/// доле этого радиуса; концы лучей и впадин скруглены дугой длиной [tipRound]
+/// и [notchRound] — долями стороны между соседними вершинами.
+///
+/// Вершины вынесены за эту окружность на глубину скругления, поэтому конец
+/// луча касается её изнутри и звезда одного размера с кругом, а не на
+/// несколько процентов меньше. За пределы квадрата не выходит ничего: все
+/// точки контура — внутри вписанной окружности. Дуга срезает кончик луча и
+/// сглаживает внутренний угол впадины — впадина получается дальше от центра,
+/// чем [inner].
+Path _star(double size, double inner, double tipRound, double notchRound) {
+  const tips = 5;
+  final radius = size / 2;
+  final center = Offset(radius, radius);
+  List<Offset> verticesAt(double outer) => [
+    for (var i = 0; i < tips * 2; i++)
+      center +
+          Offset(math.cos(-math.pi / 2 + i * math.pi / tips), math.sin(-math.pi / 2 + i * math.pi / tips)) *
+              (i.isEven ? outer : outer * inner),
+  ];
+  // Конец луча — середина квадратичной дуги с контрольной точкой в вершине —
+  // ближе к центру вершины на четверть `tipRound · (P + N − 2V)` (P и N —
+  // соседние впадины). Звезда с вершинами на [radius] меньше нужного на эту
+  // глубину; масштаб фигуры пропорционален наружному радиусу.
+  final base = verticesAt(radius);
+  final tip = base[0];
+  final cut = tipRound * 0.25 * (base[1] + base[base.length - 1] - tip * 2).distance;
+  final vertices = verticesAt(cut < radius ? radius * radius / (radius - cut) : radius);
+  final edge = (vertices[1] - vertices[0]).distance;
+  final path = Path();
+  for (final (i, vertex) in vertices.indexed) {
+    final toPrevious = vertices[(i - 1) % vertices.length] - vertex;
+    final toNext = vertices[(i + 1) % vertices.length] - vertex;
+    final round = edge * (i.isEven ? tipRound : notchRound);
+    final from = vertex + toPrevious * (round / toPrevious.distance);
+    final to = vertex + toNext * (round / toNext.distance);
+    if (i == 0) {
+      path.moveTo(from.dx, from.dy);
+    } else {
+      path.lineTo(from.dx, from.dy);
+    }
+    path.quadraticBezierTo(vertex.dx, vertex.dy, to.dx, to.dy);
+  }
+  return path..close();
+}
+
+/// Путь маски [shape], вписанной в меньшую сторону прямоугольника [size] и
+/// центрированной в нём: файл видео-сообщения квадратный, в квадратном
+/// [size] маска занимает его целиком.
+Path videoMessageShapeClip(VideoMessageShape shape, Size size) {
+  final side = math.min(size.width, size.height);
+  return shape.path(side).shift(Offset((size.width - side) / 2, (size.height - side) / 2));
+}
+
+/// Имя формы — в меню форм на экране записи.
+String videoMessageShapeName(Translations t, VideoMessageShape shape) => switch (shape) {
+  VideoMessageShape.circle => t.screenChats.videoMessageShape.circle,
+  VideoMessageShape.roundedSquare => t.screenChats.videoMessageShape.roundedSquare,
+  VideoMessageShape.star => t.screenChats.videoMessageShape.star,
+};
+
+/// Накладывает маску формы [shape] на [child] — кадр видео-сообщения.
+class VideoMessageShapeClip extends StatelessWidget {
+  final VideoMessageShape shape;
+  final Widget child;
+
+  const VideoMessageShapeClip({super.key, required this.shape, required this.child});
+
+  @override
+  Widget build(BuildContext context) => ClipPath(clipper: _VideoMessageClipper(shape), clipBehavior: Clip.antiAlias, child: child);
+}
+
+class _VideoMessageClipper extends CustomClipper<Path> {
+  final VideoMessageShape shape;
+
+  const _VideoMessageClipper(this.shape);
+
+  @override
+  Path getClip(Size size) => videoMessageShapeClip(shape, size);
+
+  @override
+  bool shouldReclip(_VideoMessageClipper oldClipper) => oldClipper.shape != shape;
+}

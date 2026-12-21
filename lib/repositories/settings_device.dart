@@ -89,6 +89,12 @@ class SettingsDevice {
     await db.execute("UPDATE settingsDevice SET voiceDictation = ?", [value ? 1 : 0]);
   }
 
+  /// Форма видео-сообщения по умолчанию (docs/plans/32-video-messages.md):
+  /// последняя выбранная на экране записи.
+  Future<void> setVideoMessageShape(models.VideoMessageShape value) async {
+    await db.execute("UPDATE settingsDevice SET videoMessageShape = ?", [value.name]);
+  }
+
   Future<void> setMicrophone({required String id, required String name}) async {
     await db.execute("UPDATE settingsDevice SET microphoneId = ?, microphoneName = ?", [id, name]);
   }

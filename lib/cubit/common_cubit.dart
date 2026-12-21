@@ -340,4 +340,11 @@ class CommonCubit extends Cubit<CommonState> {
     await repositories.settingsDevice.setVoiceDictation(value);
     emit(state.copyWith(settingsDevice: state.settingsDevice.copyWith(voiceDictation: value)));
   }
+
+  /// Форма видео-сообщения по умолчанию (docs/plans/32-video-messages.md):
+  /// последняя выбранная на экране записи — настройка устройства.
+  Future<void> setVideoMessageShape(VideoMessageShape value) async {
+    await repositories.settingsDevice.setVideoMessageShape(value);
+    emit(state.copyWith(settingsDevice: state.settingsDevice.copyWith(videoMessageShape: value)));
+  }
 }
