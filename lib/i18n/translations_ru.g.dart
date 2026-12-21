@@ -2464,6 +2464,7 @@ class _Translations$screenChats$videoMessageShape$ru extends Translations$screen
 	@override String get circle => 'Круг';
 	@override String get roundedSquare => 'Квадрат';
 	@override String get star => 'Звезда';
+	@override String get poop => 'Какашка';
 }
 
 // Path: screenChat.textMenu
@@ -2711,6 +2712,7 @@ extension on TranslationsRu {
 			'screenChats.videoMessageShape.circle' => 'Круг',
 			'screenChats.videoMessageShape.roundedSquare' => 'Квадрат',
 			'screenChats.videoMessageShape.star' => 'Звезда',
+			'screenChats.videoMessageShape.poop' => 'Какашка',
 			'screenChats.pin' => 'Закрепить',
 			'screenChats.unpin' => 'Открепить',
 			'screenChats.pinnedLimitTitle' => 'Закреплено слишком много чатов',
@@ -3155,9 +3157,9 @@ extension on TranslationsRu {
 			'screenChat.editMediaUndo' => 'Отменить замену',
 			'screenChat.edited' => 'изм.',
 			'screenChat.delete' => 'Удалить',
-			'screenChat.deleteTitle' => 'Удалить сообщение?',
 			_ => null,
 		} ?? switch (path) {
+			'screenChat.deleteTitle' => 'Удалить сообщение?',
 			'screenChat.deleteMessage' => 'Сообщение будет удалено у всех участников чата.',
 			'screenChat.you' => 'Вы',
 			'screenChat.mute' => 'Выключить звук',
@@ -3669,9 +3671,9 @@ extension on TranslationsRu {
 			'screenTickets.create.title' => 'Новое обращение',
 			'screenTickets.create.category' => 'Категория',
 			'screenTickets.create.subject' => 'Тема',
-			'screenTickets.create.subjectPlaceholder' => 'Коротко: что случилось',
 			_ => null,
 		} ?? switch (path) {
+			'screenTickets.create.subjectPlaceholder' => 'Коротко: что случилось',
 			'screenTickets.create.description' => 'Описание',
 			'screenTickets.create.descriptionPlaceholder' => 'Что вы делали, что ожидали и что получилось',
 			'screenTickets.create.attachments' => 'Вложения',
@@ -4183,9 +4185,9 @@ extension on TranslationsRu {
 			'chatAction.left' => ({required Object name}) => '${name} вышел(а) из группы',
 			'chatAction.removedYou' => ({required Object names}) => 'Вы исключили ${names}',
 			'chatAction.removed' => ({required Object name, required Object names}) => '${name} исключил(а) ${names}',
-			'chatAction.titleYou' => ({required Object title}) => 'Вы изменили название группы на «${title}»',
 			_ => null,
 		} ?? switch (path) {
+			'chatAction.titleYou' => ({required Object title}) => 'Вы изменили название группы на «${title}»',
 			'chatAction.title' => ({required Object name, required Object title}) => '${name} изменил(а) название группы на «${title}»',
 			'chatAction.photoYou' => 'Вы изменили фото группы',
 			'chatAction.photo' => ({required Object name}) => '${name} изменил(а) фото группы',

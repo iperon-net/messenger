@@ -5792,6 +5792,9 @@ class Translations$screenChats$videoMessageShape$en {
 
 	/// en: 'Star'
 	String get star => 'Star';
+
+	/// en: 'Poo'
+	String get poop => 'Poo';
 }
 
 // Path: screenChat.textMenu
@@ -6217,6 +6220,7 @@ extension on Translations {
 			'screenChats.videoMessageShape.circle' => 'Circle',
 			'screenChats.videoMessageShape.roundedSquare' => 'Square',
 			'screenChats.videoMessageShape.star' => 'Star',
+			'screenChats.videoMessageShape.poop' => 'Poo',
 			'screenChats.pin' => 'Pin',
 			'screenChats.unpin' => 'Unpin',
 			'screenChats.pinnedLimitTitle' => 'Too many pinned chats',
@@ -6661,9 +6665,9 @@ extension on Translations {
 			'screenChat.editMediaUndo' => 'Undo replacement',
 			'screenChat.edited' => 'edited',
 			'screenChat.delete' => 'Delete',
-			'screenChat.deleteTitle' => 'Delete message?',
 			_ => null,
 		} ?? switch (path) {
+			'screenChat.deleteTitle' => 'Delete message?',
 			'screenChat.deleteMessage' => 'The message will be deleted for everyone in the chat.',
 			'screenChat.you' => 'You',
 			'screenChat.mute' => 'Mute',
@@ -7175,9 +7179,9 @@ extension on Translations {
 			'screenTickets.create.title' => 'New ticket',
 			'screenTickets.create.category' => 'Category',
 			'screenTickets.create.subject' => 'Subject',
-			'screenTickets.create.subjectPlaceholder' => 'In short: what happened',
 			_ => null,
 		} ?? switch (path) {
+			'screenTickets.create.subjectPlaceholder' => 'In short: what happened',
 			'screenTickets.create.description' => 'Description',
 			'screenTickets.create.descriptionPlaceholder' => 'What you did, what you expected and what happened',
 			'screenTickets.create.attachments' => 'Attachments',
@@ -7689,9 +7693,9 @@ extension on Translations {
 			'chatAction.left' => ({required Object name}) => '${name} left the group',
 			'chatAction.removedYou' => ({required Object names}) => 'You removed ${names}',
 			'chatAction.removed' => ({required Object name, required Object names}) => '${name} removed ${names}',
-			'chatAction.titleYou' => ({required Object title}) => 'You changed the group name to «${title}»',
 			_ => null,
 		} ?? switch (path) {
+			'chatAction.titleYou' => ({required Object title}) => 'You changed the group name to «${title}»',
 			'chatAction.title' => ({required Object name, required Object title}) => '${name} changed the group name to «${title}»',
 			'chatAction.photoYou' => 'You changed the group photo',
 			'chatAction.photo' => ({required Object name}) => '${name} changed the group photo',

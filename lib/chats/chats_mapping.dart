@@ -114,6 +114,7 @@ models.VideoMessageShape? videoMessageShapeFromPb(pb.MessageMedia media) {
     pb.VideoMessageShape.VIDEO_MESSAGE_SHAPE_UNSPECIFIED => null,
     pb.VideoMessageShape.VIDEO_MESSAGE_SHAPE_ROUNDED_SQUARE => models.VideoMessageShape.roundedSquare,
     pb.VideoMessageShape.VIDEO_MESSAGE_SHAPE_STAR => models.VideoMessageShape.star,
+    pb.VideoMessageShape.VIDEO_MESSAGE_SHAPE_POOP => models.VideoMessageShape.poop,
     _ => models.VideoMessageShape.circle,
   };
 }
@@ -123,6 +124,7 @@ pb.VideoMessageShape videoMessageShapeToPb(models.VideoMessageShape shape) => sw
   models.VideoMessageShape.circle => pb.VideoMessageShape.VIDEO_MESSAGE_SHAPE_CIRCLE,
   models.VideoMessageShape.roundedSquare => pb.VideoMessageShape.VIDEO_MESSAGE_SHAPE_ROUNDED_SQUARE,
   models.VideoMessageShape.star => pb.VideoMessageShape.VIDEO_MESSAGE_SHAPE_STAR,
+  models.VideoMessageShape.poop => pb.VideoMessageShape.VIDEO_MESSAGE_SHAPE_POOP,
 };
 
 /// Вид сообщения по содержимому: первое вложение задаёт вид (альбом — по

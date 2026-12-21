@@ -223,7 +223,8 @@ class MessageLinkPreview with MessageLinkPreviewMappable {
 enum VideoMessageShape {
   circle,
   roundedSquare,
-  star;
+  star,
+  poop;
 
   /// Форма по имени значения — так выбор хранится в настройках устройства;
   /// неизвестное (записано другой версией сборки) читается кругом.

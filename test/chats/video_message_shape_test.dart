@@ -46,7 +46,9 @@ void main() {
         expect(bounds.bottom, lessThanOrEqualTo(size + 0.5));
         expect(bounds.width, greaterThan(size * 0.9));
         expect(path.contains(at(0.5, 0.5)), isTrue, reason: 'центр');
-        expect(path.contains(at(0.5, 0.06)), isTrue, reason: 'верх');
+        // Верх: у какашки верхушка — загнутый влево кончик, центр верха пустой.
+        final top = shape == VideoMessageShape.poop ? at(0.42, 0.07) : at(0.5, 0.06);
+        expect(path.contains(top), isTrue, reason: 'верх');
         expect(path.contains(at(0.03, 0.03)), isFalse, reason: 'угол');
       });
 
@@ -60,6 +62,8 @@ void main() {
           expect(scaled.bottom, closeTo(unit.bottom * side, 0.05));
         }
         final path = shape.path(size);
+        // Какашка несимметрична намеренно: кончик загнут влево.
+        if (shape == VideoMessageShape.poop) return;
         for (final point in [at(0.1, 0.3), at(0.3, 0.12), at(0.45, 0.95), at(0.2, 0.7), at(0.5, 0.2), at(0.02, 0.5)]) {
           expect(path.contains(point), path.contains(Offset(size - point.dx, point.dy)), reason: '$point');
         }

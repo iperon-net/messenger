@@ -407,6 +407,7 @@ enum VideoMessageShape {
   VIDEO_MESSAGE_SHAPE_CIRCLE = 1;
   VIDEO_MESSAGE_SHAPE_ROUNDED_SQUARE = 2;
   VIDEO_MESSAGE_SHAPE_STAR = 3;
+  VIDEO_MESSAGE_SHAPE_POOP = 4;
 }
 
 // Ответ на сообщение (того же чата).

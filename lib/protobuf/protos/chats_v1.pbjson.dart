@@ -123,6 +123,7 @@ const VideoMessageShape$json = {
     {'1': 'VIDEO_MESSAGE_SHAPE_CIRCLE', '2': 1},
     {'1': 'VIDEO_MESSAGE_SHAPE_ROUNDED_SQUARE', '2': 2},
     {'1': 'VIDEO_MESSAGE_SHAPE_STAR', '2': 3},
+    {'1': 'VIDEO_MESSAGE_SHAPE_POOP', '2': 4},
   ],
 };
 
@@ -130,7 +131,8 @@ const VideoMessageShape$json = {
 final $typed_data.Uint8List videoMessageShapeDescriptor =
     $convert.base64Decode('ChFWaWRlb01lc3NhZ2VTaGFwZRIjCh9WSURFT19NRVNTQUdFX1NIQVBFX1VOU1BFQ0lGSUVEEA'
         'ASHgoaVklERU9fTUVTU0FHRV9TSEFQRV9DSVJDTEUQARImCiJWSURFT19NRVNTQUdFX1NIQVBF'
-        'X1JPVU5ERURfU1FVQVJFEAISHAoYVklERU9fTUVTU0FHRV9TSEFQRV9TVEFSEAM=');
+        'X1JPVU5ERURfU1FVQVJFEAISHAoYVklERU9fTUVTU0FHRV9TSEFQRV9TVEFSEAMSHAoYVklERU'
+        '9fTUVTU0FHRV9TSEFQRV9QT09QEAQ=');
 
 @$core.Deprecated('Use chatInfoDescriptor instead')
 const ChatInfo$json = {
