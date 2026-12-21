@@ -14,6 +14,7 @@ import '../../components/chats/emoji_panel.dart';
 import '../../components/chats/reaction_emoji_picker.dart';
 import '../../chats/reactions.dart';
 import '../../chats/read_receipts.dart';
+import '../../chats/video_message_player.dart';
 import '../../chats/voice_dictation.dart';
 import '../../chats/voice_player.dart';
 import '../../constants.dart';
@@ -21,6 +22,7 @@ import '../../components.dart';
 import '../../cubit.dart';
 import '../../i18n/translations.g.dart';
 import '../../models.dart' as models;
+import '../../platform.dart';
 import '../../themes.dart';
 import 'chat_actions_cupertino.dart';
 import 'chat_common.dart';
@@ -38,6 +40,8 @@ import 'pinned_messages_cupertino.dart';
 import 'pin_scope_cupertino.dart';
 import 'scheduled_messages_cupertino.dart';
 import 'system_notice_common.dart';
+import 'video_message_recorder.dart';
+import 'video_record_surface.dart';
 import 'voice_recorder.dart';
 import '../report/report_common.dart';
 import '../report/report_cupertino.dart';
@@ -125,7 +129,44 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
     // ставит сообщение в очередь, запись потерялась бы.
     canSend: () =>
         _cubit.state.slowModeLeft <= 0 && _cubit.state.floodLeft <= 0 && !_cubit.state.commentsBlocked && !_cubit.state.newcomerRestricted,
+    // Видео-сообщения (план 32): тап переключает микрофон ↔ камера, удержание в
+    // видеорежиме пишет сюда. Флаг и секретный чат — на каждом нажатии.
+    video: _video,
+    videoAvailable: () => videoMessageModeAvailable(secret: _cubit.state.chat?.isSecret ?? false),
   );
+
+  /// Запись видео-сообщений (план 32): только на телефоне — macOS без записи.
+  /// Права и запрет новичку спрашивает кнопка микрофона до записи.
+  late final VideoMessageRecorder? _video = AppPlatform.isMobile
+      ? VideoMessageRecorder(
+          onSend: (preview) => _cubit.sendVideoMessage(video: preview.video, shape: preview.shape),
+          onDenied: ({required permanently, required camera}) => _micDenied(permanently, camera: camera),
+          // Форма — на устройстве; запоминается, как только её сменили.
+          initialShape: () => context.read<CommonCubit>().state.settingsDevice.videoMessageShape,
+          saveShape: (shape) => context.read<CommonCubit>().setVideoMessageShape(shape),
+          // Превью видео отправляется по тем же правилам, что голосовое.
+          canSend: () =>
+              _cubit.state.slowModeLeft <= 0 &&
+              _cubit.state.floodLeft <= 0 &&
+              !_cubit.state.commentsBlocked &&
+              !_cubit.state.newcomerRestricted,
+          onRecordFailed: _videoRecordFailed,
+          onSendFailed: _videoSendFailed,
+        )
+      : null;
+
+  /// Экран записи видео-сообщения открыт (пишется или готовится файл).
+  bool get _videoOnScreen => _video?.onScreen ?? false;
+
+  /// Строка поля ввода: её верх — граница размытия под записью видео-сообщения.
+  final _composeKey = GlobalKey();
+
+  double? _composeTop() {
+    final box = _composeKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize || !box.attached) return null;
+    return box.localToGlobal(Offset.zero).dy;
+  }
+
   final _focus = FocusNode();
 
   /// Текст поля при записи с текстом (план 29).
@@ -139,6 +180,10 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
   /// текстом — живой в копии поля, финальный — в поле, при отмене — как было.
   void _recorderChanged() {
     _cubit.setRecording(_recorder.active);
+    // Видео-сообщение пишется или готовится — «записывает видео…».
+    _cubit.setRecordingVideo(_videoOnScreen);
+    // Пока пишем — видео-сообщения в ленте не запускаются (план 32).
+    VideoMessagePlayer.instance.suspended = _recorder.active || _videoOnScreen;
     _recordingText.sync(_recorder);
   }
 
@@ -163,6 +208,18 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
   void _sendFailed() {
     if (!mounted) return;
     showChatToast(context, context.t.screenChat.voiceSendFailed);
+  }
+
+  /// Видео-сообщение не записалось (камера, запись, подготовка файла).
+  void _videoRecordFailed() {
+    if (!mounted) return;
+    showChatToast(context, context.t.screenChat.videoRecordFailed);
+  }
+
+  /// Записанное видео-сообщение не встало в очередь отправки.
+  void _videoSendFailed() {
+    if (!mounted) return;
+    showChatToast(context, context.t.screenChat.videoSendFailed);
   }
 
   /// Диктовка сорвалась — объясняем почему (вместо молчаливого «ничего не
@@ -281,10 +338,13 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
     if (_input.markdown != _shownDraft) _cubit.saveDraft(_input.markdown);
     _formatMenu.dispose();
     _recorder.dispose();
+    _video?.dispose();
     _recordingText.dispose();
     _recordingFocus.dispose();
     _dictation?.dispose();
     VoicePlayer.instance.stop();
+    VideoMessagePlayer.instance.suspended = false;
+    VideoMessagePlayer.instance.stop();
     _mentions.dispose();
     _input.dispose();
     _emoji.dispose();
@@ -459,14 +519,15 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
     if (forEveryone != null) await _cubit.setPinned(message, pinned, forEveryone: forEveryone);
   }
 
-  /// Нет доступа к микрофону (запись голосового).
-  Future<void> _micDenied(bool permanently) async {
+  /// Нет доступа к микрофону (запись голосового) или камере ([camera],
+  /// видео-сообщение): тот же диалог — «Отмена» / «Настройки».
+  Future<void> _micDenied(bool permanently, {bool camera = false}) async {
     final t = context.t;
     final open = await showCupertinoDialog<bool>(
       context: context,
       builder: (dialogContext) => CupertinoAlertDialog(
-        title: Text(t.screenChat.micDeniedTitle),
-        content: Text(t.screenChat.micDeniedMessage),
+        title: Text(camera ? t.screenChat.cameraDeniedTitle : t.screenChat.micDeniedTitle),
+        content: Text(camera ? t.screenChat.cameraDeniedMessage : t.screenChat.micDeniedMessage),
         actions: [
           CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(t.common.cancel)),
           CupertinoDialogAction(
@@ -892,6 +953,9 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
                                         formatMenu: _formatMenu,
                                         recorder: _recorder,
                                         focus: _focus,
+                                        video: _video,
+                                        composeKey: _composeKey,
+                                        panelTop: _composeTop,
                                         recordingText: _recordingText,
                                         recordingFocus: _recordingFocus,
                                         emoji: _emoji,
@@ -1169,6 +1233,13 @@ class _ComposeBar extends StatelessWidget {
   final VoiceRecorder recorder;
   final FocusNode focus;
 
+  /// Запись видео-сообщений (план 32): панель и заготовка над полем.
+  final VideoMessageRecorder? video;
+
+  /// Строка поля ввода: ключ и её верх — граница размытия экрана записи видео.
+  final GlobalKey composeKey;
+  final double? Function() panelTop;
+
   /// Текст поля при записи с текстом (план 29): живой — в копии поля.
   final RecordingText recordingText;
 
@@ -1193,6 +1264,9 @@ class _ComposeBar extends StatelessWidget {
     required this.formatMenu,
     required this.recorder,
     required this.focus,
+    required this.video,
+    required this.composeKey,
+    required this.panelTop,
     required this.recordingText,
     required this.recordingFocus,
     required this.emoji,
@@ -1202,6 +1276,9 @@ class _ComposeBar extends StatelessWidget {
     required this.onSendLater,
     required this.onScheduled,
   });
+
+  /// Экран записи видео-сообщения открыт (пишется или готовится файл).
+  bool get _videoOnScreen => video?.onScreen ?? false;
 
   /// Поле ввода; [recording] — его копия на время записи с текстом (план 29):
   /// живой распознанный текст, только чтение, фокус и клавиатуру не забирает.
@@ -1426,8 +1503,9 @@ class _ComposeBar extends StatelessWidget {
               // Ключ: плашка ответа / правки / пересылки над полем — тоже Padding;
               // без ключа при её появлении Column отдаёт её элементу строку поля,
               // а поле создаёт заново — фокус остаётся на узле, но клавиатура
-              // не открывается (и закрывается после отправки ответа).
-              key: const ValueKey('compose-input'),
+              // не открывается (и закрывается после отправки ответа). Глобальный:
+              // по нему экран записи видео-сообщения находит верх строки.
+              key: composeKey,
               // Компактный ввод на внешнем экране складного iPhone (DuoCompose).
               padding: DuoCompose.rowPaddingCupertino(context),
               // Пока пишется голосовое — вместо скрепки и поля панель записи.
@@ -1436,7 +1514,7 @@ class _ComposeBar extends StatelessWidget {
                 builder: (context, _) => Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    if (!recorder.active)
+                    if (!recorder.active && !_videoOnScreen)
                       CupertinoButton(
                         padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
                         minimumSize: Size.zero,
@@ -1458,16 +1536,25 @@ class _ComposeBar extends StatelessWidget {
                             VoicePreviewRow(recorder: recorder, style: voiceStyle, cupertino: true),
                             const SizedBox(height: 6),
                           ],
+                          // Записанное и не отправленное видео-сообщение (план 32).
+                          if (!recorder.active && !_videoOnScreen && video?.preview != null) ...[
+                            VideoMessagePreviewRow(recorder: video!, style: voiceStyle, cupertino: true),
+                            const SizedBox(height: 6),
+                          ],
                           if (recorder.active) ...[
                             VoiceRecordingPanel(recorder: recorder, style: voiceStyle),
                             // Запись с текстом: под панелью — поле с живым текстом.
                             if (recorder.transcribing) ...[const SizedBox(height: 6), _field(context, recording: true)],
-                          ] else
+                          ] else if (_videoOnScreen)
+                            // Пишется видео-сообщение или готовится его файл: панель записи
+                            // на месте поля, сам экран — в оверлее кнопки.
+                            VideoRecordingPanel(recorder: video!, style: voiceStyle)
+                          else
                             _field(context),
                         ],
                       ),
                     ),
-                    if (!recorder.active && !editing && state.scheduled.isNotEmpty)
+                    if (!recorder.active && !_videoOnScreen && !editing && state.scheduled.isNotEmpty)
                       CupertinoButton(
                         padding: const EdgeInsets.fromLTRB(8, 6, 4, 6),
                         minimumSize: Size.zero,
@@ -1495,7 +1582,13 @@ class _ComposeBar extends StatelessWidget {
                                     color: secondary,
                                   )
                                 : !canSend && !editing
-                                ? VoiceRecordButton(key: const ValueKey('mic'), recorder: recorder, style: voiceStyle)
+                                ? VoiceRecordButton(
+                                    key: const ValueKey('mic'),
+                                    recorder: recorder,
+                                    style: voiceStyle,
+                                    cupertino: true,
+                                    panelTop: panelTop,
+                                  )
                                 : CupertinoMenuAnchor(
                                     consumeOutsideTaps: true,
                                     key: ValueKey(editing ? 'edit' : 'send'),
