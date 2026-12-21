@@ -1969,8 +1969,8 @@ class _VideoMessageRow extends StatefulWidget {
 
   const _VideoMessageRow({required this.message, required this.style, this.preview = false});
 
-  /// Сторона пузыря. 0.0.722: 160 — мелко (устройства).
-  static const side = 200.0;
+  /// Сторона пузыря. 0.0.722: 160, 0.0.723: 200 — оба раза мелко (устройства).
+  static const side = 240.0;
 
   @override
   State<_VideoMessageRow> createState() => _VideoMessageRowState();
@@ -2044,7 +2044,7 @@ class _VideoMessageRowState extends State<_VideoMessageRow> implements VideoMess
   Widget _cover(models.Message m) {
     final meta = m.media.firstOrNull;
     final thumb = meta?.thumbPath ?? '';
-    if (thumb.isNotEmpty) return ChatMediaImage(path: thumb, thumbhash: meta?.thumbhash ?? '', cacheWidth: 400);
+    if (thumb.isNotEmpty) return ChatMediaImage(path: thumb, thumbhash: meta?.thumbhash ?? '', cacheWidth: 480);
     return chatMediaPlaceholder('${m.id}-video', video: false, iconSize: 0, thumbhash: meta?.thumbhash ?? '');
   }
 
