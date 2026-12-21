@@ -392,6 +392,21 @@ message MessageMedia {
   // получатель видел превью до скачивания видео. thumbFile — как file.
   bytes thumbCdnID = 13;
   CDN thumbFile = 14;
+  // Видео-сообщение — видео, записанное в чате удержанием кнопки записи и
+  // показываемое маской (круг, квадрат со скруглением, звезда), а не
+  // прямоугольником. Вид остаётся VIDEO, файл всегда квадратный — форма
+  // только при показе. 0 (и старые клиенты без поля) — обычное видео; старые
+  // клиенты показывают видео-сообщение квадратным видео.
+  VideoMessageShape videoMessageShape = 15;
+}
+
+// Форма показа видео-сообщения (MessageMedia.videoMessageShape). Неизвестное
+// значение показывается кругом — так новые формы не ломают старые версии.
+enum VideoMessageShape {
+  VIDEO_MESSAGE_SHAPE_UNSPECIFIED = 0;
+  VIDEO_MESSAGE_SHAPE_CIRCLE = 1;
+  VIDEO_MESSAGE_SHAPE_ROUNDED_SQUARE = 2;
+  VIDEO_MESSAGE_SHAPE_STAR = 3;
 }
 
 // Ответ на сообщение (того же чата).
@@ -497,6 +512,8 @@ message ChatTyping {
     UPLOAD_PHOTO = 3;
     UPLOAD_VIDEO = 4;
     UPLOAD_FILE = 5;
+    // Записывает видео-сообщение (удержание кнопки записи в чате).
+    RECORD_VIDEO = 6;
   }
 
   bytes chatID = 1;

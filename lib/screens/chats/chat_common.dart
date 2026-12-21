@@ -1558,6 +1558,11 @@ bool voiceDictationOn(CommonState state) => state.settingsDevice.voiceDictation 
 bool dictationTurnedOn(CommonState previous, CommonState current) =>
     !previous.settingsDevice.voiceDictation && current.settingsDevice.voiceDictation;
 
+/// Видеорежим кнопки записи (план 32): телефон, серверный флаг
+/// `chats.videoMessagesEnabled` и не секретный чат. Кнопка читает это на каждом
+/// нажатии: сервер выключил флаг — со следующего нажатия она снова микрофон.
+bool videoMessageModeAvailable({required bool secret}) => !secret && AppPlatform.isMobile && getIt.get<Settings>().videoMessagesEnabled;
+
 /// Вставить надиктованный текст у курсора, не трогая набранное. Поле было
 /// скрыто панелью записи — выделение недействительно, пишем в конец; курсор
 /// остаётся после вставки.

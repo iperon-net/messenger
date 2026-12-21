@@ -152,6 +152,29 @@ class MessageKind extends $pb.ProtobufEnum {
   const MessageKind._(super.value, super.name);
 }
 
+/// Форма показа видео-сообщения (MessageMedia.videoMessageShape). Неизвестное
+/// значение показывается кругом — так новые формы не ломают старые версии.
+class VideoMessageShape extends $pb.ProtobufEnum {
+  static const VideoMessageShape VIDEO_MESSAGE_SHAPE_UNSPECIFIED =
+      VideoMessageShape._(0, _omitEnumNames ? '' : 'VIDEO_MESSAGE_SHAPE_UNSPECIFIED');
+  static const VideoMessageShape VIDEO_MESSAGE_SHAPE_CIRCLE = VideoMessageShape._(1, _omitEnumNames ? '' : 'VIDEO_MESSAGE_SHAPE_CIRCLE');
+  static const VideoMessageShape VIDEO_MESSAGE_SHAPE_ROUNDED_SQUARE =
+      VideoMessageShape._(2, _omitEnumNames ? '' : 'VIDEO_MESSAGE_SHAPE_ROUNDED_SQUARE');
+  static const VideoMessageShape VIDEO_MESSAGE_SHAPE_STAR = VideoMessageShape._(3, _omitEnumNames ? '' : 'VIDEO_MESSAGE_SHAPE_STAR');
+
+  static const $core.List<VideoMessageShape> values = <VideoMessageShape>[
+    VIDEO_MESSAGE_SHAPE_UNSPECIFIED,
+    VIDEO_MESSAGE_SHAPE_CIRCLE,
+    VIDEO_MESSAGE_SHAPE_ROUNDED_SQUARE,
+    VIDEO_MESSAGE_SHAPE_STAR,
+  ];
+
+  static final $core.List<VideoMessageShape?> _byValue = $pb.ProtobufEnum.$_initByValueList(values, 3);
+  static VideoMessageShape? valueOf($core.int value) => value < 0 || value >= _byValue.length ? null : _byValue[value];
+
+  const VideoMessageShape._(super.value, super.name);
+}
+
 class MessageChatAction_Kind extends $pb.ProtobufEnum {
   static const MessageChatAction_Kind CREATED = MessageChatAction_Kind._(0, _omitEnumNames ? '' : 'CREATED');
   static const MessageChatAction_Kind ADDED = MessageChatAction_Kind._(1, _omitEnumNames ? '' : 'ADDED');
@@ -325,6 +348,9 @@ class ChatTyping_Action extends $pb.ProtobufEnum {
   static const ChatTyping_Action UPLOAD_VIDEO = ChatTyping_Action._(4, _omitEnumNames ? '' : 'UPLOAD_VIDEO');
   static const ChatTyping_Action UPLOAD_FILE = ChatTyping_Action._(5, _omitEnumNames ? '' : 'UPLOAD_FILE');
 
+  /// Записывает видео-сообщение (удержание кнопки записи в чате).
+  static const ChatTyping_Action RECORD_VIDEO = ChatTyping_Action._(6, _omitEnumNames ? '' : 'RECORD_VIDEO');
+
   static const $core.List<ChatTyping_Action> values = <ChatTyping_Action>[
     CANCEL,
     TYPING,
@@ -332,9 +358,10 @@ class ChatTyping_Action extends $pb.ProtobufEnum {
     UPLOAD_PHOTO,
     UPLOAD_VIDEO,
     UPLOAD_FILE,
+    RECORD_VIDEO,
   ];
 
-  static final $core.List<ChatTyping_Action?> _byValue = $pb.ProtobufEnum.$_initByValueList(values, 5);
+  static final $core.List<ChatTyping_Action?> _byValue = $pb.ProtobufEnum.$_initByValueList(values, 6);
   static ChatTyping_Action? valueOf($core.int value) => value < 0 || value >= _byValue.length ? null : _byValue[value];
 
   const ChatTyping_Action._(super.value, super.name);

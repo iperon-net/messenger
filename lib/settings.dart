@@ -179,6 +179,11 @@ class Settings extends ChangeNotifier {
   /// Выключена — цели «Текст» нет, запись голосового как раньше.
   bool get voiceDictationEnabled => _flag('VOICE_DICTATION_ENABLED', (config) => config.voiceDictationEnabled);
 
+  /// Видео-сообщения в чате (план 32): короткое нажатие на кнопку записи
+  /// переключает её в режим видео, удержание записывает. Выключены — кнопка
+  /// записи остаётся только микрофоном, полученные видео-сообщения играют.
+  bool get videoMessagesEnabled => _flag('VIDEO_MESSAGES_ENABLED', (config) => config.videoMessagesEnabled);
+
   /// Создавать секретные чаты может только Premium (принять — любой).
   bool get secretChatsPremiumOnly => _flag('SECRET_CHATS_PREMIUM_ONLY', (config) => config.secretChatsPremiumOnly);
 

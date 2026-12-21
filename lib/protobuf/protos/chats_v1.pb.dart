@@ -1624,6 +1624,7 @@ class MessageMedia extends $pb.GeneratedMessage {
     $0.CDN? file,
     $core.List<$core.int>? thumbCdnID,
     $0.CDN? thumbFile,
+    VideoMessageShape? videoMessageShape,
   }) {
     final result = create();
     if (kind != null) result.kind = kind;
@@ -1640,6 +1641,7 @@ class MessageMedia extends $pb.GeneratedMessage {
     if (file != null) result.file = file;
     if (thumbCdnID != null) result.thumbCdnID = thumbCdnID;
     if (thumbFile != null) result.thumbFile = thumbFile;
+    if (videoMessageShape != null) result.videoMessageShape = videoMessageShape;
     return result;
   }
 
@@ -1666,6 +1668,8 @@ class MessageMedia extends $pb.GeneratedMessage {
     ..aOM<$0.CDN>(12, _omitFieldNames ? '' : 'file', subBuilder: $0.CDN.create)
     ..a<$core.List<$core.int>>(13, _omitFieldNames ? '' : 'thumbCdnID', $pb.PbFieldType.OY, protoName: 'thumbCdnID')
     ..aOM<$0.CDN>(14, _omitFieldNames ? '' : 'thumbFile', protoName: 'thumbFile', subBuilder: $0.CDN.create)
+    ..aE<VideoMessageShape>(15, _omitFieldNames ? '' : 'videoMessageShape',
+        protoName: 'videoMessageShape', enumValues: VideoMessageShape.values)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1822,6 +1826,20 @@ class MessageMedia extends $pb.GeneratedMessage {
   void clearThumbFile() => $_clearField(14);
   @$pb.TagNumber(14)
   $0.CDN ensureThumbFile() => $_ensure(13);
+
+  /// Видео-сообщение — видео, записанное в чате удержанием кнопки записи и
+  /// показываемое маской (круг, квадрат со скруглением, звезда), а не
+  /// прямоугольником. Вид остаётся VIDEO, файл всегда квадратный — форма
+  /// только при показе. 0 (и старые клиенты без поля) — обычное видео; старые
+  /// клиенты показывают видео-сообщение квадратным видео.
+  @$pb.TagNumber(15)
+  VideoMessageShape get videoMessageShape => $_getN(14);
+  @$pb.TagNumber(15)
+  set videoMessageShape(VideoMessageShape value) => $_setField(15, value);
+  @$pb.TagNumber(15)
+  $core.bool hasVideoMessageShape() => $_has(14);
+  @$pb.TagNumber(15)
+  void clearVideoMessageShape() => $_clearField(15);
 }
 
 /// Ответ на сообщение (того же чата).

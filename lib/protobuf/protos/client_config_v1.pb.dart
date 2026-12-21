@@ -63,6 +63,7 @@ class ClientConfig_Response extends $pb.GeneratedMessage {
     $core.bool? ticketsDisabled,
     $core.bool? screenShareEnabled,
     $core.bool? voiceDictationEnabled,
+    $core.bool? videoMessagesEnabled,
   }) {
     final result = create();
     if (secretChatsEnabled != null) result.secretChatsEnabled = secretChatsEnabled;
@@ -78,6 +79,7 @@ class ClientConfig_Response extends $pb.GeneratedMessage {
     if (ticketsDisabled != null) result.ticketsDisabled = ticketsDisabled;
     if (screenShareEnabled != null) result.screenShareEnabled = screenShareEnabled;
     if (voiceDictationEnabled != null) result.voiceDictationEnabled = voiceDictationEnabled;
+    if (videoMessagesEnabled != null) result.videoMessagesEnabled = videoMessagesEnabled;
     return result;
   }
 
@@ -103,6 +105,7 @@ class ClientConfig_Response extends $pb.GeneratedMessage {
     ..aOB(11, _omitFieldNames ? '' : 'ticketsDisabled', protoName: 'ticketsDisabled')
     ..aOB(12, _omitFieldNames ? '' : 'screenShareEnabled', protoName: 'screenShareEnabled')
     ..aOB(13, _omitFieldNames ? '' : 'voiceDictationEnabled', protoName: 'voiceDictationEnabled')
+    ..aOB(14, _omitFieldNames ? '' : 'videoMessagesEnabled', protoName: 'videoMessagesEnabled')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -259,6 +262,19 @@ class ClientConfig_Response extends $pb.GeneratedMessage {
   $core.bool hasVoiceDictationEnabled() => $_has(12);
   @$pb.TagNumber(13)
   void clearVoiceDictationEnabled() => $_clearField(13);
+
+  /// chats.videoMessagesEnabled — видео-сообщения в чате (короткое нажатие
+  /// на микрофон переключает кнопку в режим видео, удержание записывает
+  /// круглое видео). По умолчанию выключены: 0 и старые серверы без поля —
+  /// кнопка записи остаётся только микрофоном.
+  @$pb.TagNumber(14)
+  $core.bool get videoMessagesEnabled => $_getBF(13);
+  @$pb.TagNumber(14)
+  set videoMessagesEnabled($core.bool value) => $_setBool(13, value);
+  @$pb.TagNumber(14)
+  $core.bool hasVideoMessagesEnabled() => $_has(13);
+  @$pb.TagNumber(14)
+  void clearVideoMessagesEnabled() => $_clearField(14);
 }
 
 /// Настройки приложения с сервера (админка → «Настройки», этап 5б плана

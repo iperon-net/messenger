@@ -115,6 +115,23 @@ final $typed_data.Uint8List messageKindDescriptor =
         '9UTxABEhYKEk1FU1NBR0VfS0lORF9WSURFTxACEhUKEU1FU1NBR0VfS0lORF9GSUxFEAMSFgoS'
         'TUVTU0FHRV9LSU5EX1ZPSUNFEAQSFQoRTUVTU0FHRV9LSU5EX1BPTEwQBQ==');
 
+@$core.Deprecated('Use videoMessageShapeDescriptor instead')
+const VideoMessageShape$json = {
+  '1': 'VideoMessageShape',
+  '2': [
+    {'1': 'VIDEO_MESSAGE_SHAPE_UNSPECIFIED', '2': 0},
+    {'1': 'VIDEO_MESSAGE_SHAPE_CIRCLE', '2': 1},
+    {'1': 'VIDEO_MESSAGE_SHAPE_ROUNDED_SQUARE', '2': 2},
+    {'1': 'VIDEO_MESSAGE_SHAPE_STAR', '2': 3},
+  ],
+};
+
+/// Descriptor for `VideoMessageShape`. Decode as a `google.protobuf.EnumDescriptorProto`.
+final $typed_data.Uint8List videoMessageShapeDescriptor =
+    $convert.base64Decode('ChFWaWRlb01lc3NhZ2VTaGFwZRIjCh9WSURFT19NRVNTQUdFX1NIQVBFX1VOU1BFQ0lGSUVEEA'
+        'ASHgoaVklERU9fTUVTU0FHRV9TSEFQRV9DSVJDTEUQARImCiJWSURFT19NRVNTQUdFX1NIQVBF'
+        'X1JPVU5ERURfU1FVQVJFEAISHAoYVklERU9fTUVTU0FHRV9TSEFQRV9TVEFSEAM=');
+
 @$core.Deprecated('Use chatInfoDescriptor instead')
 const ChatInfo$json = {
   '1': 'ChatInfo',
@@ -483,6 +500,7 @@ const MessageMedia$json = {
     {'1': 'file', '3': 12, '4': 1, '5': 11, '6': '.iperon.v1.CDN', '10': 'file'},
     {'1': 'thumbCdnID', '3': 13, '4': 1, '5': 12, '10': 'thumbCdnID'},
     {'1': 'thumbFile', '3': 14, '4': 1, '5': 11, '6': '.iperon.v1.CDN', '10': 'thumbFile'},
+    {'1': 'videoMessageShape', '3': 15, '4': 1, '5': 14, '6': '.iperon.v1.VideoMessageShape', '10': 'videoMessageShape'},
   ],
 };
 
@@ -495,7 +513,9 @@ final $typed_data.Uint8List messageMediaDescriptor =
         'ZHVyYXRpb24SGgoIZmlsZU5hbWUYCSABKAlSCGZpbGVOYW1lEhoKCG1pbWVUeXBlGAogASgJUg'
         'htaW1lVHlwZRIaCgh3YXZlZm9ybRgLIAEoDFIId2F2ZWZvcm0SIgoEZmlsZRgMIAEoCzIOLmlw'
         'ZXJvbi52MS5DRE5SBGZpbGUSHgoKdGh1bWJDZG5JRBgNIAEoDFIKdGh1bWJDZG5JRBIsCgl0aH'
-        'VtYkZpbGUYDiABKAsyDi5pcGVyb24udjEuQ0ROUgl0aHVtYkZpbGU=');
+        'VtYkZpbGUYDiABKAsyDi5pcGVyb24udjEuQ0ROUgl0aHVtYkZpbGUSSgoRdmlkZW9NZXNzYWdl'
+        'U2hhcGUYDyABKA4yHC5pcGVyb24udjEuVmlkZW9NZXNzYWdlU2hhcGVSEXZpZGVvTWVzc2FnZV'
+        'NoYXBl');
 
 @$core.Deprecated('Use messageReplyToDescriptor instead')
 const MessageReplyTo$json = {
@@ -642,6 +662,7 @@ const ChatTyping_Action$json = {
     {'1': 'UPLOAD_PHOTO', '2': 3},
     {'1': 'UPLOAD_VIDEO', '2': 4},
     {'1': 'UPLOAD_FILE', '2': 5},
+    {'1': 'RECORD_VIDEO', '2': 6},
   ],
 };
 
@@ -649,8 +670,9 @@ const ChatTyping_Action$json = {
 final $typed_data.Uint8List chatTypingDescriptor =
     $convert.base64Decode('CgpDaGF0VHlwaW5nEhYKBmNoYXRJRBgBIAEoDFIGY2hhdElEEhYKBnVzZXJJRBgCIAEoDFIGdX'
         'NlcklEEjQKBmFjdGlvbhgDIAEoDjIcLmlwZXJvbi52MS5DaGF0VHlwaW5nLkFjdGlvblIGYWN0'
-        'aW9uImcKBkFjdGlvbhIKCgZDQU5DRUwQABIKCgZUWVBJTkcQARIQCgxSRUNPUkRfVk9JQ0UQAh'
-        'IQCgxVUExPQURfUEhPVE8QAxIQCgxVUExPQURfVklERU8QBBIPCgtVUExPQURfRklMRRAF');
+        'aW9uInkKBkFjdGlvbhIKCgZDQU5DRUwQABIKCgZUWVBJTkcQARIQCgxSRUNPUkRfVk9JQ0UQAh'
+        'IQCgxVUExPQURfUEhPVE8QAxIQCgxVUExPQURfVklERU8QBBIPCgtVUExPQURfRklMRRAFEhAK'
+        'DFJFQ09SRF9WSURFTxAG');
 
 @$core.Deprecated('Use messagePollDescriptor instead')
 const MessagePoll$json = {
