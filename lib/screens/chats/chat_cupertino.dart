@@ -110,6 +110,8 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
     canStart: () => checkNewcomer(context, media: true),
     onDenied: _micDenied,
     dictation: _dictation,
+    // Диктовка в настройках устройства и серверный флаг (план 31) — читается на нажатии.
+    dictationEnabled: () => voiceDictationOn(context.read<CommonCubit>().state),
     onDictation: _dictated,
     onDictationFailed: _dictationFailed,
     onRecordFailed: _recordFailed,
@@ -546,9 +548,15 @@ class _ChatCupertinoState extends State<ChatCupertino> with UnreadBackCount {
   Widget build(BuildContext context) {
     final t = context.t;
     // Защита содержимого — экран не попадает на скриншоты и запись.
-    return BlocSelector<ChatCubit, ChatState, bool>(
-      selector: (state) => state.chat?.noForwards ?? false,
-      builder: (context, noForwards) => ChatScreenProtector(enabled: noForwards, child: _body(context, t)),
+    return BlocListener<CommonCubit, CommonState>(
+      // Диктовку включили в настройках, пока чат открыт (план 31): движок готовим
+      // сразу — первое нажатие будет уже с текстом.
+      listenWhen: dictationTurnedOn,
+      listener: (context, state) => _recorder.prepareDictation(),
+      child: BlocSelector<ChatCubit, ChatState, bool>(
+        selector: (state) => state.chat?.noForwards ?? false,
+        builder: (context, noForwards) => ChatScreenProtector(enabled: noForwards, child: _body(context, t)),
+      ),
     );
   }
 

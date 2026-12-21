@@ -68,6 +68,12 @@ class VoiceRecorder extends ChangeNotifier {
   /// «Текст» нет и жесты как раньше. Текст из диктовки — в [onDictation].
   final VoiceDictation? dictation;
 
+  /// Включена ли диктовка в настройках (план 31: «Данные и память → Голосовые
+  /// сообщения»); `null` — включена. Читается на каждом нажатии, так что
+  /// переключатель действует сразу и в открытом чате; идущую запись не рвёт.
+  /// Выключена — нет ни записи с текстом, ни жеста «Текст», движок не готовится.
+  final bool Function()? dictationEnabled;
+
   /// Надиктованный текст: вставить в поле ввода у курсора.
   final void Function(String text)? onDictation;
 
@@ -105,6 +111,7 @@ class VoiceRecorder extends ChangeNotifier {
     required this.onDenied,
     this.canStart,
     this.dictation,
+    this.dictationEnabled,
     this.onDictation,
     this.onDictationFailed,
     this.onRecordFailed,
@@ -221,11 +228,14 @@ class VoiceRecorder extends ChangeNotifier {
   bool _transcribing = false;
   bool get transcribing => _transcribing;
 
+  /// Диктовка включена в настройках (план 31); без переключателя — включена.
+  bool get _dictationOn => dictationEnabled?.call() ?? true;
+
   /// Жест «Текст» (план 28) — только когда распознаватель слушает микрофон сам
   /// (Android). Где звук отдаёт запись (iOS, план 29), после классической
   /// первой записи цели нет: вход в неё стирал бы голосовое, а текста нет —
   /// распознаватель ждёт порций, которых не будет.
-  bool get _canDictate => !_transcribing && (dictation?.ready ?? false) && !(dictation?.fed ?? false);
+  bool get _canDictate => !_transcribing && _dictationOn && (dictation?.ready ?? false) && !(dictation?.fed ?? false);
 
   /// Завершение записи с текстом уже идёт (остановили захват, ждём текст):
   /// повторный тап по кругу, отпускание и «Отмена» до его конца — мимо:
@@ -297,8 +307,10 @@ class VoiceRecorder extends ChangeNotifier {
   /// Готовит диктовку заранее — при открытии чата: разрешения уже даны, и
   /// первое нажатие сразу с текстом, а не классической записью (готовность
   /// всё равно узнаём на нажатии). Без системного запроса: разрешений нет —
-  /// молча ничего не делает, их спросит нажатие.
+  /// молча ничего не делает, их спросит нажатие. Диктовка выключена в
+  /// настройках (план 31) — тоже ничего не делает.
   void prepareDictation() {
+    if (!_dictationOn) return;
     unawaited(dictation?.prepareIfPermitted(languageCode: dictationLanguage) ?? Future<void>.value());
   }
 
@@ -335,8 +347,9 @@ class VoiceRecorder extends ChangeNotifier {
       // Диктовку готовим при открытии чата ([prepareDictation]); здесь —
       // страховка, если тогда разрешений ещё не было (на iOS первый вызов
       // спросит разрешение на распознавание речи) или подготовка не успела: не
-      // ждём — запись не должна ждать системный диалог.
-      unawaited(dictation?.prepare(languageCode: dictationLanguage) ?? Future.value());
+      // ждём — запись не должна ждать системный диалог. Выключена в настройках
+      // (план 31) — не готовим: право на распознавание спрашивает переключатель.
+      if (_dictationOn) unawaited(dictation?.prepare(languageCode: dictationLanguage) ?? Future.value());
       // Новая запись заменяет превью: неотправленный файл больше не нужен.
       await discardPreview();
       await _discarding;
@@ -355,7 +368,8 @@ class VoiceRecorder extends ChangeNotifier {
     // Где распознавателю отдаём звук самой записи — диктуем сразу, без
     // цели «Текст» (план 29); готовность узнаём на нажатии — пока распознаватель
     // не готов (только что дали разрешение, готовится), запись классическая.
-    final transcribing = _transcribing = (dictation?.ready ?? false) && (dictation?.fed ?? false);
+    // Выключена в настройках (план 31) — всегда классическая.
+    final transcribing = _transcribing = _dictationOn && (dictation?.ready ?? false) && (dictation?.fed ?? false);
     _finalTranscript = null;
     _feeds = transcribing ? _Feeds() : null;
     try {
@@ -1212,8 +1226,7 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
     final locked = recorder.state == VoiceRecordState.locked;
     final dictation = recorder.dictation;
     // Жест «Текст» — только где распознаватель слушает сам (см. VoiceRecorder._canDictate).
-    final canDictate =
-        !locked && !recorder.dictating && !recorder.transcribing && (dictation?.ready ?? false) && !(dictation?.fed ?? false);
+    final canDictate = !locked && !recorder.dictating && recorder._canDictate;
     final dictating = recorder.dictating;
     final pulse = _circle * (1 + 0.45 * recorder.level);
     // В диктовке круг не выше места, где над ним ещё целиком помещается

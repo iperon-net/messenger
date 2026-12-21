@@ -24,12 +24,14 @@ Future<VoiceRecorder> _recorder(
   void Function(DictationFailure failure)? onDictationFailed,
   void Function()? onRecordFailed,
   Future<void> Function(String path, int seconds, List<int> waveform)? onSend,
+  bool Function()? dictationEnabled,
 }) async {
   final dictation = VoiceDictation(api: api, fed: false, startTimeout: const Duration(milliseconds: 40));
   final recorder = VoiceRecorder(
     onSend: onSend ?? (_, _, _) async {},
     onDenied: (_) async {},
     dictation: dictation,
+    dictationEnabled: dictationEnabled,
     onDictation: onDictation,
     onDictationFailed: onDictationFailed,
     onRecordFailed: onRecordFailed,
@@ -75,6 +77,47 @@ void main() {
     VoiceDictation.debugResetOwner();
     await getIt.reset();
     getIt.registerSingleton<Logger>(Logger());
+  });
+
+  group('переключатель в настройках (план 31)', () {
+    test('выключена — при открытии чата движок не готовится', () async {
+      final api = FakeSpeechApi();
+      final dictation = VoiceDictation(api: api, fed: false);
+      final recorder = VoiceRecorder(
+        onSend: (_, _, _) async {},
+        onDenied: (_) async {},
+        dictation: dictation,
+        dictationEnabled: () => false,
+        dictationLanguage: 'ru',
+      );
+      recorder.prepareDictation();
+      await Future<void>.delayed(Duration.zero);
+      expect(api.permissionCalls, 0);
+      expect(api.initializeCalls, 0);
+      expect(dictation.ready, isFalse);
+    });
+
+    test('выключена — жест «Текст» не работает, запись голосового не трогается', () async {
+      final api = FakeSpeechApi();
+      api.onStart = (_) => _recordCalls.add('speech.start');
+      var enabled = false;
+      final recorder = await _recorder(api, dictationEnabled: () => enabled);
+      _recordCalls.add('record.start');
+
+      recorder.move(const Offset(-70, -95)); // палец там, где была цель «Текст»
+      await _switched();
+      expect(recorder.dictating, isFalse);
+      expect(api.startedLocaleIds, isEmpty);
+      // Зоны как без диктовки: диагональ — это замок.
+      expect(recorder.state, VoiceRecordState.locked);
+
+      // Включили, не выходя из приложения: следующая запись уже с жестом.
+      enabled = true;
+      final again = await _recorder(api, dictationEnabled: () => enabled);
+      again.move(const Offset(-70, -95));
+      expect(again.dictating, isTrue);
+      await again.release();
+    });
   });
 
   group('зоны жеста от точки нажатия', () {

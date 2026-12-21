@@ -82,6 +82,7 @@ Future<TranscribingRig> transcribingRig({
   Future<void> Function(bool permanentlyDenied)? onDenied,
   VoidCallback? onPreviewSent,
   bool prepared = true,
+  bool Function()? dictationEnabled,
 }) async {
   final api = FakeSpeechApi();
   final dictation = VoiceDictation(
@@ -100,6 +101,7 @@ Future<TranscribingRig> transcribingRig({
     onSend: onSend ?? (_, _, _) async {},
     onDenied: onDenied ?? (_) async {},
     dictation: dictation,
+    dictationEnabled: dictationEnabled,
     dictationLanguage: 'ru',
     capture: capture,
     onDictationFailed: onDictationFailed,

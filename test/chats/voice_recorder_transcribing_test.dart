@@ -49,6 +49,39 @@ void main() {
     getIt.registerSingleton<Logger>(Logger());
   });
 
+  group('переключатель в настройках (план 31)', () {
+    test('выключена — при открытии чата движок не готовится, нажатие готовит его', () async {
+      final (recorder, _, api, dictation) = await transcribingRig(prepared: false, dictationEnabled: () => false);
+      recorder.prepareDictation();
+      await _settled();
+      expect(api.permissionCalls, 0);
+      expect(api.initializeCalls, 0);
+      expect(dictation.ready, isFalse);
+
+      // Нажатие — тоже не готовит: запись классическая, отпущенное — отправляется.
+      await recorder.press();
+      await _started();
+      expect(api.initializeCalls, 0);
+      expect(recorder.transcribing, isFalse);
+    });
+
+    test('выключена — нажатие идёт классическим путём: захват с текстом не трогают', () async {
+      // Хост теста — десктоп: классическая ветка ищет микрофон в настройках
+      // (`DeviceRepositories` здесь не зарегистрирован) и оканчивается сбоем
+      // записи — сам сбой и доказывает, что ветка классическая, а не захвата.
+      var failed = false;
+      final (recorder, capture, api, _) = await transcribingRig(onRecordFailed: () => failed = true, dictationEnabled: () => false);
+      addTearDown(recorder.dispose);
+      expect(recorder.dictation!.ready, isTrue); // без переключателя нажатие было бы с текстом
+
+      await recorder.press();
+      expect(recorder.transcribing, isFalse);
+      expect(capture.calls, isEmpty);
+      expect(api.startedLocaleIds, isEmpty);
+      expect(failed, isTrue);
+    });
+  });
+
   group('запись с текстом', () {
     test('нажатие: захват потоком, звук уходит распознавателю, цели «Текст» нет', () async {
       final (recorder, capture, api, _) = await transcribingRig();

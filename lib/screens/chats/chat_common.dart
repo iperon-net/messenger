@@ -1548,6 +1548,16 @@ VoiceDictation? newVoiceDictation() {
   return enabled && AppPlatform.isMobile ? VoiceDictation() : null;
 }
 
+/// Диктовка при записи включена и в настройках устройства (план 31: «Данные и
+/// память → Голосовые сообщения»), и серверным флагом — тот главный выключатель.
+/// Рекордер читает это на каждом нажатии: действует сразу и в открытом чате.
+bool voiceDictationOn(CommonState state) => state.settingsDevice.voiceDictation && getIt.get<Settings>().voiceDictationEnabled;
+
+/// Диктовку только что включили в настройках, пока чат открыт: движок готовим
+/// сразу, чтобы первое нажатие было уже с текстом, а не классической записью.
+bool dictationTurnedOn(CommonState previous, CommonState current) =>
+    !previous.settingsDevice.voiceDictation && current.settingsDevice.voiceDictation;
+
 /// Вставить надиктованный текст у курсора, не трогая набранное. Поле было
 /// скрыто панелью записи — выделение недействительно, пишем в конец; курсор
 /// остаётся после вставки.
