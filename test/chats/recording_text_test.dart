@@ -318,7 +318,13 @@ void main() {
     });
   });
 
-  group('отправляемый текст — надиктованный этой записью (тогда превью уходит с ним)', () {
+  group('превью уходит вместе с отправкой (RecordingText.goesWithSend)', () {
+    // Текст отправлен новым сообщением — превью уходит всегда (решение
+    // пользователя 2026-12-21 после 0.0.720); правка сообщения и пересылка без
+    // текста — только вместе с надиктованным этой записью.
+    bool send(RecordingText text, {bool hasText = true}) => text.goesWithSend(editing: false, hasText: hasText);
+    bool edit(RecordingText text) => text.goesWithSend(editing: true, hasText: true);
+
     /// Запись с [words] осталась превью; надиктованное — в поле.
     Future<(VoiceRecorder, RecordingText)> previewed(TextEditingController input, {String words = 'Привет'}) async {
       final (recorder, _, api, _) = await transcribingRig();
@@ -340,31 +346,43 @@ void main() {
 
       input.text = 'Черновик Привет, как дела';
       expect(text.dictated, isTrue);
+      expect(send(text), isTrue);
+      expect(edit(text), isTrue);
     });
 
-    test('надиктованное стёрли — отправляется другое, превью не трогаем', () async {
+    test('надиктованное стёрли и отправили другое — превью всё равно уходит', () async {
       final input = _input('');
       final (_, text) = await previewed(input);
 
       input.text = 'Другое';
       expect(text.dictated, isFalse);
+      expect(send(text), isTrue, reason: 'отправили текст — голосовое убирается, какое бы текст ни был');
+      expect(edit(text), isFalse, reason: 'правка чужого сообщения — не отправка текста');
     });
 
-    test('в надиктованном правили — это уже не текст записи', () async {
+    test('в надиктованном правили — превью уходит с любым отправленным текстом', () async {
       final input = _input('');
       final (_, text) = await previewed(input, words: 'Првет'); // распознаватель ошибся
       expect(text.dictated, isTrue);
 
       input.text = 'Привет'; // поправили
       expect(text.dictated, isFalse);
+      expect(send(text), isTrue);
+      expect(edit(text), isFalse);
     });
 
-    test('записи не было текста (молчали, распознаватель сорвался) — превью не касается отправленного', () async {
-      final input = _input('Черновик');
-      final (_, text) = await previewed(input, words: '');
-      expect(input.text, 'Черновик');
-      expect(text.dictated, isFalse);
-    });
+    test(
+      'записи не было текста (молчали, распознаватель сорвался): текст отправлен — превью уходит, правка и пересылка без текста — нет',
+      () async {
+        final input = _input('Черновик');
+        final (_, text) = await previewed(input, words: '');
+        expect(input.text, 'Черновик');
+        expect(text.dictated, isFalse);
+        expect(send(text), isTrue);
+        expect(edit(text), isFalse);
+        expect(send(text, hasText: false), isFalse, reason: 'пересылка без текста — голосовое не теряем');
+      },
+    );
 
     test('превью ушло — следующая запись считается заново', () async {
       final input = _input('Привет');

@@ -556,10 +556,10 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
     if (!checkNewcomer(context, raw: text, forwarding: _cubit.state.forwarding)) return;
     // Правка с вложениями: текст остаётся в поле, пока она не сохранится (без
     // сети / отказ — остаётся как был).
-    // Превью — второй вариант надиктованного текста: текст этой записи уходит
-    // в очередь — уходит и превью. Отправляется другое (надиктованное стёрли,
-    // записи текста не было) — превью не трогаем.
-    final preview = _recordingText.dictated ? _recorder.preview : null;
+    // Превью — второй вариант текста: отправили текст — уходит и превью, какое
+    // бы текст ни было (правка и пересылка без текста — не отправка текста,
+    // см. RecordingText.goesWithSend).
+    final preview = _recordingText.goesWithSend(editing: editing != null, hasText: text.trim().isNotEmpty) ? _recorder.preview : null;
     if (editing != null && _cubit.state.editMedia != null) {
       unawaited(
         _cubit.send(text, mentions: _mentions.take()).then((saved) {
@@ -579,8 +579,8 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
     );
   }
 
-  /// Текст записи встал в очередь — убрать превью голосового. Не встал —
-  /// остаётся; за время отправки превью могла сменить новая запись — чужое не трогаем.
+  /// Отправка встала в очередь — убрать превью голосового. Не встал — остаётся;
+  /// за время отправки превью могла сменить новая запись — чужое не трогаем.
   void _discardPreview(VoicePreview? preview) {
     if (preview != null && mounted && identical(_recorder.preview, preview)) unawaited(_recorder.discardPreview());
   }
