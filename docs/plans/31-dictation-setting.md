@@ -85,25 +85,25 @@
 
 ## Шаги
 
-- [ ] 1. Хранение: миграция `DeviceDatabase` 13 (`settingsDevice.voiceDictation`, `INTEGER NOT NULL DEFAULT 0`),
+- [x] 1. Хранение: миграция `DeviceDatabase` 13 (`settingsDevice.voiceDictation`, `INTEGER NOT NULL DEFAULT 0`),
   поле `SettingsDeviceModel.voiceDictation` (`dart run build_runner build --delete-conflicting-outputs`),
-  `SettingsDeviceRepository.setVoiceDictation`, `CommonCubit.setVoiceDictation`.
-- [ ] 2. Действие настройки: `VoiceRecorder` получает `dictationEnabled` (как `canStart`), чаты (Cupertino и
+  `SettingsDeviceRepository.setVoiceDictation`, `CommonCubit.setVoiceDictation`. (коммит 12a17aa)
+- [x] 2. Действие настройки: `VoiceRecorder` получает `dictationEnabled` (как `canStart`), чаты (Cupertino и
   Material) передают `voiceDictationOn(state)` — настройку устройства и серверный флаг; выключено — нет ни
   записи с текстом, ни жеста «Текст», `prepareDictation` и подготовка на нажатии не готовят движок. Чат,
   где диктовку только что включили, готовит движок сразу (`BlocListener`). Тесты рекордера на выключенную
-  настройку, тесты обеих функций — в `dictation_setting_test`.
-- [ ] 3. Экран «Данные и память» (Cupertino и Material): секция «Воспроизведение» → «Голосовые сообщения» с
+  настройку, тесты обеих функций — в `dictation_setting_test`. (коммит f7a4df7)
+- [x] 3. Экран «Данные и память» (Cupertino и Material): секция «Воспроизведение» → «Голосовые сообщения» с
   «Скорость голосовых» и переключателем; условие показа, запрос `Permission.speech` на iOS, строка
   «Нет доступа» с «Разрешить» / «Открыть настройки», «ограничено системой» без кнопок, подписи для
   Android 13+ и Android 12, многострочные подписи в Cupertino. Строки в `en.i18n.yaml` и `ru.i18n.yaml`
-  (`dart run slang`). Тесты общей логики переключателя и обеих строк (`test/settings/dictation_setting_test.dart`).
-- [ ] 4. Обновить локальный `AGENTS.md` (диктовка включается в настройках, право — там же), план 29 (ссылка
+  (`dart run slang`). Тесты общей логики переключателя и обеих строк (`test/settings/dictation_setting_test.dart`). (коммит c237b1c)
+- [x] 4. Обновить локальный `AGENTS.md` (диктовка включается в настройках, право — там же), план 29 (ссылка
   на план 31 у открытого вопроса о языке). Прекоммиты (`dart format lib`, `flutter analyze`,
   `flutter test`), регенерация `INDEX.md` перед docs-коммитами. `INDEX.md` в рабочем дереве изменён другой
   работой (план 30, не закоммичен): индекс для коммита генерируется сценарием во временном worktree от
   HEAD + план 31 и кладётся в индекс блобом — рабочая копия другой работы не тронута (пользователь занят,
-  спросить некому; отражено в отчёте).
+  спросить некому; отражено в отчёте). (коммит 6bf64e2)
 
 ## Тестирование
 
