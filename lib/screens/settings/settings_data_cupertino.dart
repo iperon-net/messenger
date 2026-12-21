@@ -1,14 +1,19 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../split_layout.dart';
 import '../../components.dart';
 import '../../components/chats/voice_rate.dart';
 import '../../cubit.dart';
+import '../../device_performance.dart';
 import '../../i18n/translations.g.dart';
 import '../../themes.dart';
+import 'settings_data_common.dart';
 
 /// «Данные и память»: «Использование памяти» и «Использование трафика».
 class SettingsDataCupertino extends StatelessWidget {
@@ -63,17 +68,26 @@ class SettingsDataCupertino extends StatelessWidget {
                 ),
               ],
             ),
-            CupertinoListSection.insetGrouped(
-              header: Text(
-                t.playback,
-                style: TextStyle(fontSize: AppFontSizes.base, fontWeight: FontWeight.normal),
+            // Условия показа диктовки (серверный флаг, сервис распознавания)
+            // могут измениться, пока настройки открыты (план 31).
+            DictationConditionsBuilder(
+              builder: (context) => CupertinoListSection.insetGrouped(
+                header: Text(
+                  t.voiceMessages,
+                  style: TextStyle(fontSize: AppFontSizes.base, fontWeight: FontWeight.normal),
+                ),
+                backgroundColor: ThemesCupertino.groupedBackground.resolveFrom(context),
+                decoration: BoxDecoration(
+                  color: ThemesCupertino.groupedCard.resolveFrom(context),
+                  borderRadius: const BorderRadius.all(Radius.circular(10)),
+                ),
+                children: [
+                  const _VoiceSpeedTile(),
+                  // Диктовка включается вручную (план 31): телефон, серверный флаг, на Android — сервис распознавания.
+                  if (dictationSettingShown())
+                    DictationTileCupertino(android: Platform.isAndroid, sdk: DevicePerformance.instance.speechCapability.sdk),
+                ],
               ),
-              backgroundColor: ThemesCupertino.groupedBackground.resolveFrom(context),
-              decoration: BoxDecoration(
-                color: ThemesCupertino.groupedCard.resolveFrom(context),
-                borderRadius: const BorderRadius.all(Radius.circular(10)),
-              ),
-              children: [const _VoiceSpeedTile()],
             ),
           ],
         ),
@@ -110,3 +124,55 @@ class _VoiceSpeedTile extends StatelessWidget {
     );
   }
 }
+
+/// «Диктовка в голосовых сообщениях» (план 31): включение на iOS спрашивает
+/// разрешение на распознавание речи; под строкой — подпись по платформе, а без
+/// доступа — «Нет доступа» и «Разрешить» / «Открыть настройки».
+class DictationTileCupertino extends DictationTile {
+  const DictationTileCupertino({super.key, required super.android, required super.sdk, super.permission});
+
+  @override
+  State<DictationTileCupertino> createState() => _DictationTileCupertinoState();
+}
+
+class _DictationTileCupertinoState extends DictationTileState<DictationTileCupertino> {
+  @override
+  Widget build(BuildContext context) {
+    final t = context.t.screenSettingsData;
+    final secondary = CupertinoColors.secondaryLabel.resolveFrom(context);
+    final Widget subtitle;
+    if (restricted) {
+      subtitle = _multiline(t.speechRestrictedTitle);
+    } else if (blocked) {
+      subtitle = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _multiline(t.speechNoAccessTitle),
+          CupertinoButton(
+            minimumSize: Size.zero,
+            padding: EdgeInsets.zero,
+            onPressed: () => unawaited(allow()),
+            child: Text(allowLabel(context)),
+          ),
+        ],
+      );
+    } else {
+      subtitle = _multiline(note(context), style: TextStyle(color: secondary));
+    }
+    return CupertinoListTile(
+      title: _multiline(t.dictation),
+      subtitle: subtitle,
+      trailing: CupertinoSwitch(value: enabled, onChanged: (value) => unawaited(turn(value))),
+    );
+  }
+}
+
+/// Текст без ограничения одной строкой: `CupertinoListTile` режет название и
+/// подпись до неё, а подписи переключателя длинные и зависят от языка и
+/// размера шрифта системы. `null` наследует одну строку строки списка — поэтому
+/// число, заведомо больше любого текста.
+Widget _multiline(String text, {TextStyle? style}) => DefaultTextStyle.merge(
+  maxLines: 100,
+  overflow: TextOverflow.ellipsis,
+  child: Text(text, style: style),
+);

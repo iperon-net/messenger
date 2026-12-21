@@ -2443,11 +2443,29 @@ class Translations$screenSettingsData$en {
 	/// en: 'Usage'
 	String get usage => 'Usage';
 
-	/// en: 'Playback'
-	String get playback => 'Playback';
+	/// en: 'Voice messages'
+	String get voiceMessages => 'Voice messages';
 
 	/// en: 'Voice message speed'
 	String get voiceSpeed => 'Voice message speed';
+
+	/// en: 'Dictation in voice messages'
+	String get dictation => 'Dictation in voice messages';
+
+	/// en: 'When turned on, the system asks for permission to recognize speech. Recognition stays on the device'
+	String get dictationNoteSpeech => 'When turned on, the system asks for permission to recognize speech. Recognition stays on the device';
+
+	/// en: 'The voice message is recorded together with its text. This needs an offline language in Speech Services by Google'
+	String get dictationNoteBridge => 'The voice message is recorded together with its text. This needs an offline language in Speech Services by Google';
+
+	/// en: 'Hold the microphone and drag to “Text” to dictate text instead of a voice message'
+	String get dictationNoteGesture => 'Hold the microphone and drag to “Text” to dictate text instead of a voice message';
+
+	/// en: 'No access to speech recognition'
+	String get speechNoAccessTitle => 'No access to speech recognition';
+
+	/// en: 'Speech recognition is restricted on this device'
+	String get speechRestrictedTitle => 'Speech recognition is restricted on this device';
 
 	/// en: 'Storage usage'
 	String get storageUsage => 'Storage usage';
@@ -6803,8 +6821,14 @@ extension on Translations {
 			'screenSettingsNotifications.retry' => 'Retry',
 			'screenSettingsData.dataAndStorage' => 'Data and storage',
 			'screenSettingsData.usage' => 'Usage',
-			'screenSettingsData.playback' => 'Playback',
+			'screenSettingsData.voiceMessages' => 'Voice messages',
 			'screenSettingsData.voiceSpeed' => 'Voice message speed',
+			'screenSettingsData.dictation' => 'Dictation in voice messages',
+			'screenSettingsData.dictationNoteSpeech' => 'When turned on, the system asks for permission to recognize speech. Recognition stays on the device',
+			'screenSettingsData.dictationNoteBridge' => 'The voice message is recorded together with its text. This needs an offline language in Speech Services by Google',
+			'screenSettingsData.dictationNoteGesture' => 'Hold the microphone and drag to “Text” to dictate text instead of a voice message',
+			'screenSettingsData.speechNoAccessTitle' => 'No access to speech recognition',
+			'screenSettingsData.speechRestrictedTitle' => 'Speech recognition is restricted on this device',
 			'screenSettingsData.storageUsage' => 'Storage usage',
 			'screenSettingsData.networkUsage' => 'Network usage',
 			'screenSettingsData.storageNote' => 'How much space chat files take on this device and how much data Iperon has used.',
@@ -7084,14 +7108,14 @@ extension on Translations {
 			'screenTickets.card.openFile' => 'Open',
 			'screenTickets.card.downloading' => 'Downloading…',
 			'screenTickets.card.device' => 'Device info',
+			_ => null,
+		} ?? switch (path) {
 			'screenTickets.card.deviceValue' => ({required Object kind, required Object os, required Object app}) => '${kind}, ${os}, Iperon ${app}',
 			'screenTickets.card.devicePhone' => 'Phone',
 			'screenTickets.card.deviceTablet' => 'Tablet',
 			'screenTickets.card.deviceComputer' => 'Computer',
 			'screenTickets.card.deviceModel' => 'Model',
 			'screenTickets.card.deviceSystem' => 'System',
-			_ => null,
-		} ?? switch (path) {
 			'screenTickets.card.deviceApp' => 'App',
 			'screenTickets.card.deviceLocale' => 'Language',
 			'screenTickets.card.deviceEmulator' => 'Emulator (not a physical device)',
@@ -7598,14 +7622,14 @@ extension on Translations {
 			'chatAction.channelPhoto' => 'Channel photo updated',
 			'chatAction.channelPhotoRemoved' => 'Channel photo removed',
 			'chatAction.ownerYou' => ({required Object names}) => 'You transferred group ownership: ${names}',
+			_ => null,
+		} ?? switch (path) {
 			'chatAction.owner' => ({required Object name, required Object names}) => '${name} transferred group ownership: ${names}',
 			'chatAction.rightsTooWide' => 'You can\'t grant rights you don\'t have.',
 			'chatAction.rankInvalid' => 'The title must be 16 characters or fewer.',
 			'chatAction.membersLimit' => 'The group has reached the member limit.',
 			'chatAction.chatWriteForbidden' => 'You can only read this group.',
 			'chatAction.chatBlocked' => 'This chat is blocked by moderation for violating the rules.',
-			_ => null,
-		} ?? switch (path) {
 			'chatAction.passwordInvalid' => 'Wrong cloud password.',
 			'chatAction.permissionDenied' => 'You don\'t have permission for this action.',
 			'chatAction.banned' => 'You are banned from this group.',

@@ -1027,8 +1027,14 @@ class _Translations$screenSettingsData$ru extends Translations$screenSettingsDat
 	// Translations
 	@override String get dataAndStorage => 'Данные и память';
 	@override String get usage => 'Использование';
-	@override String get playback => 'Воспроизведение';
+	@override String get voiceMessages => 'Голосовые сообщения';
 	@override String get voiceSpeed => 'Скорость голосовых';
+	@override String get dictation => 'Диктовка в голосовых сообщениях';
+	@override String get dictationNoteSpeech => 'При включении система спросит разрешение на распознавание речи. Распознавание — на устройстве';
+	@override String get dictationNoteBridge => 'Голосовое записывается вместе с текстом. Для этого в Speech Services by Google нужен офлайн-язык';
+	@override String get dictationNoteGesture => 'Удерживайте микрофон и потяните к «Текст», чтобы продиктовать текст вместо голосового';
+	@override String get speechNoAccessTitle => 'Нет доступа к распознаванию речи';
+	@override String get speechRestrictedTitle => 'Распознавание речи ограничено системой';
 	@override String get storageUsage => 'Использование памяти';
 	@override String get networkUsage => 'Использование трафика';
 	@override String get storageNote => 'Сколько места занимают файлы чатов на этом устройстве и сколько трафика потратил Iperon.';
@@ -3348,8 +3354,14 @@ extension on TranslationsRu {
 			'screenSettingsNotifications.retry' => 'Повторить',
 			'screenSettingsData.dataAndStorage' => 'Данные и память',
 			'screenSettingsData.usage' => 'Использование',
-			'screenSettingsData.playback' => 'Воспроизведение',
+			'screenSettingsData.voiceMessages' => 'Голосовые сообщения',
 			'screenSettingsData.voiceSpeed' => 'Скорость голосовых',
+			'screenSettingsData.dictation' => 'Диктовка в голосовых сообщениях',
+			'screenSettingsData.dictationNoteSpeech' => 'При включении система спросит разрешение на распознавание речи. Распознавание — на устройстве',
+			'screenSettingsData.dictationNoteBridge' => 'Голосовое записывается вместе с текстом. Для этого в Speech Services by Google нужен офлайн-язык',
+			'screenSettingsData.dictationNoteGesture' => 'Удерживайте микрофон и потяните к «Текст», чтобы продиктовать текст вместо голосового',
+			'screenSettingsData.speechNoAccessTitle' => 'Нет доступа к распознаванию речи',
+			'screenSettingsData.speechRestrictedTitle' => 'Распознавание речи ограничено системой',
 			'screenSettingsData.storageUsage' => 'Использование памяти',
 			'screenSettingsData.networkUsage' => 'Использование трафика',
 			'screenSettingsData.storageNote' => 'Сколько места занимают файлы чатов на этом устройстве и сколько трафика потратил Iperon.',
@@ -3629,14 +3641,14 @@ extension on TranslationsRu {
 			'screenTickets.card.openFile' => 'Открыть',
 			'screenTickets.card.downloading' => 'Загрузка…',
 			'screenTickets.card.device' => 'Сведения об устройстве',
+			_ => null,
+		} ?? switch (path) {
 			'screenTickets.card.deviceValue' => ({required Object kind, required Object os, required Object app}) => '${kind}, ${os}, Iperon ${app}',
 			'screenTickets.card.devicePhone' => 'Телефон',
 			'screenTickets.card.deviceTablet' => 'Планшет',
 			'screenTickets.card.deviceComputer' => 'Компьютер',
 			'screenTickets.card.deviceModel' => 'Модель',
 			'screenTickets.card.deviceSystem' => 'Система',
-			_ => null,
-		} ?? switch (path) {
 			'screenTickets.card.deviceApp' => 'Приложение',
 			'screenTickets.card.deviceLocale' => 'Язык',
 			'screenTickets.card.deviceEmulator' => 'Эмулятор (не физическое устройство)',
@@ -4143,14 +4155,14 @@ extension on TranslationsRu {
 			'chatAction.channelPhoto' => 'Фото канала изменено',
 			'chatAction.channelPhotoRemoved' => 'Фото канала удалено',
 			'chatAction.ownerYou' => ({required Object names}) => 'Вы передали владение группой: ${names}',
+			_ => null,
+		} ?? switch (path) {
 			'chatAction.owner' => ({required Object name, required Object names}) => '${name} передал(а) владение группой: ${names}',
 			'chatAction.rightsTooWide' => 'Нельзя выдать права, которых нет у вас.',
 			'chatAction.rankInvalid' => 'Звание — не длиннее 16 символов.',
 			'chatAction.membersLimit' => 'В группе уже максимальное число участников.',
 			'chatAction.chatWriteForbidden' => 'В этой группе вы можете только читать.',
 			'chatAction.chatBlocked' => 'Чат заблокирован модерацией за нарушение правил.',
-			_ => null,
-		} ?? switch (path) {
 			'chatAction.passwordInvalid' => 'Неверный облачный пароль.',
 			'chatAction.permissionDenied' => 'Недостаточно прав для этого действия.',
 			'chatAction.banned' => 'Вы заблокированы в этой группе.',

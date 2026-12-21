@@ -10,6 +10,11 @@ import 'logger.dart';
 /// эффекты (анимированные эмодзи и т.п.) упрощаются или выключаются.
 enum PerformanceClass { low, average, high }
 
+/// Сервис распознавания речи в устройстве и версия Android (SDK): по ним
+/// решают, показывать ли «Диктовку в голосовых сообщениях» (план 31) и какую
+/// подпись дать. До [DevicePerformance.init] и без натива — сервис есть, SDK 0.
+typedef SpeechCapability = ({bool recognizer, int sdk});
+
 /// Класс производительности: железо (память, ядра, частота, версия ОС — канал
 /// `net.iperon.messenger/device_performance`, натив: DevicePerformance.kt /
 /// AppDelegate.swift) + режим энергосбережения (тогда — [PerformanceClass.low]
@@ -21,6 +26,11 @@ class DevicePerformance extends ChangeNotifier {
   static final DevicePerformance instance = DevicePerformance._();
 
   static const _channel = MethodChannel('net.iperon.messenger/device_performance');
+
+  /// Сервис распознавания речи и SDK Android — из того же `info` (натив
+  /// Android; iOS ключа не шлёт — там сервис есть всегда).
+  SpeechCapability get speechCapability => _speechCapability;
+  SpeechCapability _speechCapability = (recognizer: true, sdk: 0);
 
   /// По железу; до [init] и без канала — мощное (как было до класса).
   PerformanceClass get hardware => _hardware;
@@ -58,6 +68,13 @@ class DevicePerformance extends ChangeNotifier {
       if (info == null) return;
       final hardware = classify(info, android: Platform.isAndroid);
       final powerSave = info['powerSave'] == true;
+      final speech = (recognizer: info['speechRecognizer'] != false, sdk: (info['sdk'] as num?)?.toInt() ?? 0);
+      // Сервис распознавания могли поставить или убрать — показ переключателя
+      // диктовки зависит от него.
+      if (speech != _speechCapability) {
+        _speechCapability = speech;
+        notifyListeners();
+      }
       if (hardware != _hardware || powerSave != _powerSave) {
         _hardware = hardware;
         _powerSave = powerSave;

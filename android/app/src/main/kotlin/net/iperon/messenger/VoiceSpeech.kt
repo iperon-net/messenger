@@ -880,6 +880,11 @@ class VoiceSpeech(private val context: Context, private val messenger: BinaryMes
          * тот стартует не раньше. */
         const val CANCEL_TAIL_MS = 100L
 
+        /** Есть ли в устройстве сервис распознавания речи: без него не работает
+         * ни запись с текстом, ни жест «Текст» (план 28). Для переключателя в
+         * настройках (план 31) — экземпляр распознавателя не нужен. */
+        fun hasRecognitionService(context: Context): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
+
         /** Распознаватель закрыл свой конец трубы, ни байта не взяв: столько ждём
          * его ответа (ошибка, результат) или нашей отмены, прежде чем решить, что
          * трубу он не читает. */

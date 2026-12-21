@@ -1,9 +1,19 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../../components.dart' show formatBytes;
+import '../../cubit.dart';
+import '../../device_performance.dart';
+import '../../di.dart';
+import '../../logger.dart';
+import '../../platform.dart';
+import '../../settings.dart';
 import '../../i18n/translations.g.dart';
 import '../../models.dart' as models;
 
@@ -174,3 +184,284 @@ List<UsageSegment> storageSegments(models.StorageReport report) => [
 List<UsageSegment> trafficSegments(Map<models.TrafficCategory, models.TrafficCounter> usage) => [
   for (final category in models.TrafficCategory.values) (value: usage[category]?.total ?? 0, color: trafficCategoryColor(category)),
 ];
+
+// «Голосовые сообщения»: «Скорость голосовых» и переключатель «Диктовка в
+// голосовых сообщениях» (docs/plans/31-dictation-setting.md) — общее для
+// Cupertino и Material.
+
+/// Android 13 (API 33): с него распознавателю отдают звук самой записи —
+/// голосовое записывается вместе с текстом; старше — только жест «Текст» плана 28.
+const androidVoiceWithTextSdk = 33;
+
+/// Показывать ли переключатель «Диктовка в голосовых сообщениях»: только на
+/// телефоне и только при включённом серверном флаге (он — главный выключатель);
+/// на Android — когда в устройстве есть сервис распознавания речи: без него не
+/// работает ни запись с текстом, ни жест «Текст».
+bool dictationSettingAvailable({
+  required bool mobile,
+  required bool serverFlag,
+  required bool android,
+  required SpeechCapability capability,
+}) => mobile && serverFlag && (!android || capability.recognizer);
+
+/// Показывается ли переключатель на этом устройстве сейчас (для экранов).
+bool dictationSettingShown() {
+  final capability = DevicePerformance.instance.speechCapability;
+  return dictationSettingAvailable(
+    mobile: AppPlatform.isMobile,
+    serverFlag: getIt.get<Settings>().voiceDictationEnabled,
+    android: Platform.isAndroid,
+    capability: capability,
+  );
+}
+
+/// Подпись под переключателем: iOS — про право, Android 13 и новее — про
+/// офлайн-язык, старше — про жест «Текст».
+String dictationNote(Translations t, {required bool android, required int sdk}) => !android
+    ? t.screenSettingsData.dictationNoteSpeech
+    : sdk >= androidVoiceWithTextSdk
+    ? t.screenSettingsData.dictationNoteBridge
+    : t.screenSettingsData.dictationNoteGesture;
+
+/// Доступ к распознаванию речи на устройстве.
+enum SpeechAccess {
+  /// Ещё не узнали (или проверка сорвалась — тогда включение спросит само).
+  checking,
+
+  granted,
+  denied,
+
+  /// Система больше не спросит — только настройки.
+  permanentlyDenied,
+
+  /// Ограничено системой (Screen Time, MDM): ни запрос, ни настройки не помогут.
+  restricted,
+}
+
+/// Право на распознавание речи для переключателя. На iOS — системное
+/// разрешение, на Android его нет (микрофон и так спрашивается при нажатии).
+abstract interface class DictationSpeechPermission {
+  /// Дано ли сейчас.
+  Future<bool> granted();
+
+  /// Спросить систему; `true` — дано.
+  Future<bool> request();
+
+  /// Отказано окончательно: система больше не спросит — только настройки.
+  Future<bool> permanentlyDenied();
+
+  /// Ограничено системой: ни запрос, ни настройки ничего не изменят.
+  Future<bool> restricted();
+
+  /// Системные настройки приложения; `false` — открыть не вышло.
+  Future<bool> openSettings();
+}
+
+class PermissionHandlerSpeechPermission implements DictationSpeechPermission {
+  const PermissionHandlerSpeechPermission();
+
+  @override
+  Future<bool> granted() async => await Permission.speech.status == PermissionStatus.granted;
+
+  @override
+  Future<bool> request() async => await Permission.speech.request() == PermissionStatus.granted;
+
+  @override
+  Future<bool> permanentlyDenied() async => (await Permission.speech.status).isPermanentlyDenied;
+
+  @override
+  Future<bool> restricted() async => await Permission.speech.status == PermissionStatus.restricted;
+
+  @override
+  Future<bool> openSettings() => openAppSettings();
+}
+
+/// Перестраивает [builder], когда меняются условия показа переключателя:
+/// серверный флаг (`Settings`) и, на Android, сервис распознавания
+/// (`DevicePerformance`) — например, его поставили, пока настройки открыты.
+class DictationConditionsBuilder extends StatelessWidget {
+  const DictationConditionsBuilder({required this.builder, super.key});
+
+  final Widget Function(BuildContext context) builder;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([getIt.get<Settings>(), DevicePerformance.instance]),
+    builder: (context, _) => builder(context),
+  );
+}
+
+/// Логика переключателя: значение пишет кубит ([setEnabled]), а на iOS включение
+/// сначала спрашивает право — не дано, остаётся выключенной.
+class DictationSetting {
+  DictationSetting({required this.permission, required this.setEnabled, required this.android});
+
+  final DictationSpeechPermission permission;
+  final Future<void> Function(bool value) setEnabled;
+
+  /// Android: права нет, доступ всегда дан.
+  final bool android;
+
+  SpeechAccess access = SpeechAccess.checking;
+  bool _busy = false;
+
+  /// Счётчик проверок и запросов права: ответ проверки, начатой раньше запроса
+  /// или более новой проверки, устарел и не применяется.
+  int _generation = 0;
+
+  /// Права нет — под строкой «Нет доступа» и что делать.
+  bool get blocked => access == SpeechAccess.denied || access == SpeechAccess.permanentlyDenied;
+
+  /// Ограничено системой — только сообщение, без кнопок.
+  bool get restricted => access == SpeechAccess.restricted;
+
+  /// Узнаёт доступ: при открытии экрана и по возвращении из системы. Пока идёт
+  /// запрос права — не мешает: доступ узнаёт сам запрос.
+  Future<void> loadAccess() async {
+    if (_busy) return;
+    await _readAccess();
+  }
+
+  Future<void> _readAccess() async {
+    if (android) {
+      access = SpeechAccess.granted;
+      return;
+    }
+    final generation = ++_generation;
+    SpeechAccess read;
+    try {
+      read = await permission.granted()
+          ? SpeechAccess.granted
+          : await permission.restricted()
+          ? SpeechAccess.restricted
+          : await permission.permanentlyDenied()
+          ? SpeechAccess.permanentlyDenied
+          : SpeechAccess.denied;
+    } catch (error, stackTrace) {
+      // Проверка сорвалась — доступ остаётся неизвестным: включение спросит
+      // систему само, а не включится молча (иначе диалог права выскочил бы в чате).
+      getIt.get<Logger>().handle(error, stackTrace);
+      read = SpeechAccess.checking;
+    }
+    if (generation == _generation) access = read;
+  }
+
+  /// Переключили. Выключение права не касается; включение на iOS без права
+  /// спрашивает систему и без разрешения остаётся выключенным.
+  Future<void> turn(bool value) async {
+    if (_busy) return;
+    if (!value || android) return setEnabled(value);
+    if (access == SpeechAccess.restricted) return; // системе не спросить
+    if (access != SpeechAccess.granted && !await _request()) return;
+    await setEnabled(true);
+  }
+
+  /// «Разрешить» (спросить ещё раз; дали — включаем) или «Открыть настройки».
+  Future<void> allow() async {
+    if (access == SpeechAccess.restricted) return; // системе не спросить
+    if (access == SpeechAccess.permanentlyDenied) {
+      if (!await permission.openSettings()) getIt.get<Logger>().warning('dictation: could not open the app settings');
+      return;
+    }
+    if (await _request()) await setEnabled(true);
+  }
+
+  /// Спрашивает право. Ответ системы «дано» — считаем данным, не дожидаясь
+  /// повторной проверки (возврат из системы при закрытии диалога приходит
+  /// раньше неё и может прочитать старое); иначе узнаём, окончательный ли отказ.
+  Future<bool> _request() async {
+    if (_busy) return false;
+    _busy = true;
+    _generation++; // проверки, начатые до запроса, отменены — их ответ устареет
+    try {
+      if (await permission.request()) {
+        access = SpeechAccess.granted;
+        return true;
+      }
+      await _readAccess();
+      return false;
+    } finally {
+      _busy = false;
+    }
+  }
+}
+
+/// Строка-переключатель «Диктовка в голосовых сообщениях»: общая часть для
+/// Cupertino и Material. [android] — права не спрашиваем; [sdk] — для подписи;
+/// [permission] — доступ к распознаванию речи (тесты подменяют).
+abstract class DictationTile extends StatefulWidget {
+  const DictationTile({super.key, required this.android, required this.sdk, this.permission});
+
+  final bool android;
+  final int sdk;
+  final DictationSpeechPermission? permission;
+}
+
+abstract class DictationTileState<T extends DictationTile> extends State<T> with WidgetsBindingObserver {
+  late final DictationSetting dictation;
+
+  // Кубит берём один раз: строку могли убрать, пока открыт системный диалог
+  // права (например, вышли из учётной записи), — контекст после этого недействителен.
+  late final CommonCubit _cubit;
+
+  @override
+  void initState() {
+    super.initState();
+    _cubit = context.read<CommonCubit>();
+    dictation = DictationSetting(
+      permission: widget.permission ?? const PermissionHandlerSpeechPermission(),
+      setEnabled: _cubit.setVoiceDictation,
+      android: widget.android,
+    );
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_loadAccess());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Вернулись из системных настроек — доступ могли дать там.
+    if (state == AppLifecycleState.resumed) unawaited(_loadAccess());
+  }
+
+  Future<void> _loadAccess() async {
+    await dictation.loadAccess();
+    if (mounted) setState(() {});
+  }
+
+  /// Включена ли диктовка (настройка устройства). Только из build.
+  bool get enabled => context.select<CommonCubit, bool>((cubit) => cubit.state.settingsDevice.voiceDictation);
+
+  String note(BuildContext context) => dictationNote(context.t, android: widget.android, sdk: widget.sdk);
+
+  /// Права нет: под строкой сообщение, а не подпись.
+  bool get blocked => dictation.blocked;
+
+  /// Ограничено системой: сообщение без кнопок.
+  bool get restricted => dictation.restricted;
+
+  /// Под «Нет доступа»: окончательно отказано — только системные настройки.
+  String allowLabel(BuildContext context) => dictation.access == SpeechAccess.permanentlyDenied
+      ? context.t.screenSettingsGeneral.openSettings
+      : context.t.screenSettingsGeneral.allow;
+
+  /// Действие переключателя. Сбой (плагин права не ответил, не записалась
+  /// настройка) — в лог, строка остаётся как была.
+  Future<void> _act(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (error, stackTrace) {
+      getIt.get<Logger>().handle(error, stackTrace);
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> turn(bool value) => _act(() => dictation.turn(value));
+
+  Future<void> allow() => _act(dictation.allow);
+}

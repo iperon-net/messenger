@@ -18,7 +18,9 @@ import java.io.File
  * тот же протокол, что у iOS (AppDelegate.swift, DevicePerformanceBridge):
  *  - `info` → {ram (байты), lowRam, cores, maxFreqKHz (0 — неизвестно), sdk,
  *    mediaClass (Build.VERSION.MEDIA_PERFORMANCE_CLASS, 0 — не заявлен),
- *    powerSave};
+ *    powerSave, speechRecognizer (есть ли в устройстве сервис распознавания
+ *    речи — по нему решают, показывать ли «Диктовку в голосовых сообщениях»,
+ *    docs/plans/31-dictation-setting.md)};
  *  - из натива: `powerSave` (bool) — включили / выключили экономию батареи.
  */
 class DevicePerformance(private val context: Context, messenger: BinaryMessenger) {
@@ -59,6 +61,7 @@ class DevicePerformance(private val context: Context, messenger: BinaryMessenger
             "sdk" to Build.VERSION.SDK_INT,
             "mediaClass" to if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.VERSION.MEDIA_PERFORMANCE_CLASS else 0,
             "powerSave" to power.isPowerSaveMode,
+            "speechRecognizer" to VoiceSpeech.hasRecognitionService(context),
         )
     }
 

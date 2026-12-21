@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -9,10 +10,12 @@ import 'package:go_router/go_router.dart';
 import '../../chats/media_files.dart';
 import '../../components/chats/voice_rate.dart';
 import '../../cubit.dart';
+import '../../device_performance.dart';
 import '../../split_layout.dart';
 import '../../components.dart';
 import '../../i18n/translations.g.dart';
 import '../../themes.dart';
+import 'settings_data_common.dart';
 
 /// «Данные и память»: «Использование памяти» и «Использование трафика».
 class SettingsDataMaterial extends StatelessWidget {
@@ -66,11 +69,27 @@ class SettingsDataMaterial extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
               child: Text(
-                t.playback,
+                t.voiceMessages,
                 style: TextStyle(fontSize: AppFontSizes.caption, color: muted),
               ),
             ),
-            const Card(margin: EdgeInsets.symmetric(horizontal: 12), child: _VoiceSpeedTile()),
+            // Условия показа переключателя диктовки (серверный флаг, сервис
+            // распознавания) могут измениться, пока настройки открыты (план 31).
+            DictationConditionsBuilder(
+              builder: (context) => Card(
+                margin: const EdgeInsets.symmetric(horizontal: 12),
+                child: Column(
+                  children: [
+                    const _VoiceSpeedTile(),
+                    // Диктовка включается вручную (план 31): телефон, серверный флаг, на Android — сервис распознавания.
+                    if (dictationSettingShown()) ...[
+                      const Divider(height: 1),
+                      DictationTileMaterial(android: Platform.isAndroid, sdk: DevicePerformance.instance.speechCapability.sdk),
+                    ],
+                  ],
+                ),
+              ),
+            ),
             if (Platform.isMacOS) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
@@ -157,5 +176,36 @@ class _DownloadsDirTile extends StatelessWidget {
         if (clean.isNotEmpty) await cubit.setDownloadsDir(clean);
       },
     );
+  }
+}
+
+/// «Диктовка в голосовых сообщениях» (план 31): включение на iOS спрашивает
+/// разрешение на распознавание речи; под строкой — подпись по платформе, а без
+/// доступа — «Нет доступа» и «Разрешить» / «Открыть настройки».
+class DictationTileMaterial extends DictationTile {
+  const DictationTileMaterial({super.key, required super.android, required super.sdk, super.permission});
+
+  @override
+  State<DictationTileMaterial> createState() => _DictationTileMaterialState();
+}
+
+class _DictationTileMaterialState extends DictationTileState<DictationTileMaterial> {
+  @override
+  Widget build(BuildContext context) {
+    final t = context.t.screenSettingsData;
+    final Widget subtitle;
+    if (restricted) {
+      subtitle = Text(t.speechRestrictedTitle);
+    } else if (blocked) {
+      subtitle = Row(
+        children: [
+          Expanded(child: Text(t.speechNoAccessTitle)),
+          TextButton(onPressed: () => unawaited(allow()), child: Text(allowLabel(context))),
+        ],
+      );
+    } else {
+      subtitle = Text(note(context));
+    }
+    return SwitchListTile(title: Text(t.dictation), subtitle: subtitle, value: enabled, onChanged: (value) => unawaited(turn(value)));
   }
 }
