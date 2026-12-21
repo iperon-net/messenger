@@ -159,7 +159,11 @@ class _DictationTileCupertinoState extends DictationTileState<DictationTileCuper
     } else {
       subtitle = _multiline(note(context), style: TextStyle(color: secondary));
     }
+    // Отступы как у строки с иконкой (`CupertinoListTileIcon`): текст — вровень
+    // с иконкой строки выше и не прижат к её линии. По умолчанию строка без
+    // иконки даёт 20 слева и ничего сверху.
     return CupertinoListTile(
+      padding: const EdgeInsets.all(10),
       title: _multiline(t.dictation),
       subtitle: subtitle,
       trailing: CupertinoSwitch(value: enabled, onChanged: (value) => unawaited(turn(value))),

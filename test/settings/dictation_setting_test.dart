@@ -505,6 +505,20 @@ void main() {
       expect(truncated(tester, t.screenSettingsData.dictationNoteBridge), isFalse);
     });
 
+    testWidgets('Cupertino: текст — вровень с иконкой строки выше (10 от края) и с отступом от её линии', (tester) async {
+      await pump(tester, DictationTileCupertino(android: true, sdk: 36), _Cubit(), material: false);
+      await tester.pump();
+      final tile = tester.getRect(find.byType(c.CupertinoListTile));
+      final title = tester.getRect(find.text(t.screenSettingsData.dictation));
+      final note = tester.getRect(find.text(t.screenSettingsData.dictationNoteBridge));
+      final control = tester.getRect(find.byType(c.CupertinoSwitch));
+      // Как у CupertinoListTileIcon (padding 10): иконка строки выше — на тех же 10.
+      expect(title.left - tile.left, 10);
+      expect(note.left - tile.left, 10);
+      expect(title.top - tile.top, 10);
+      expect(tile.right - control.right, 10);
+    });
+
     testWidgets('Cupertino, iOS: отказали — «Нет доступа» и «Разрешить»; дали — включается', (tester) async {
       final permission = _Permission()
         ..grantedNow = false
