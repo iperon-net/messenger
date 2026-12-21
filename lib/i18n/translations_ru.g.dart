@@ -218,6 +218,7 @@ class _Translations$screenChats$ru extends Translations$screenChats$en {
 	@override String get file => 'Файл';
 	@override String get voice => 'Голосовое сообщение';
 	@override String get videoMessage => 'Видеосообщение';
+	@override late final _Translations$screenChats$videoMessageShape$ru videoMessageShape = _Translations$screenChats$videoMessageShape$ru._(_root);
 	@override String get pin => 'Закрепить';
 	@override String get unpin => 'Открепить';
 	@override String get pinnedLimitTitle => 'Закреплено слишком много чатов';
@@ -874,6 +875,18 @@ class _Translations$screenChat$ru extends Translations$screenChat$en {
 	@override String get voiceSpeed => 'Скорость воспроизведения';
 	@override String get micDeniedTitle => 'Нет доступа к микрофону';
 	@override String get micDeniedMessage => 'Разрешите доступ к микрофону в настройках, чтобы записывать голосовые сообщения.';
+	@override String get cameraDeniedTitle => 'Нет доступа к камере';
+	@override String get cameraDeniedMessage => 'Разрешите доступ к камере в настройках, чтобы записывать видео-сообщения.';
+	@override String get videoHoldHint => 'Удерживайте, чтобы записать видео';
+	@override String get videoRecordFailed => 'Не удалось записать видео-сообщение';
+	@override String get videoSendFailed => 'Видео-сообщение не отправлено';
+	@override String get videoPreparing => 'Обработка видео…';
+	@override String get videoShape => 'Форма видео';
+	@override String get videoFlipCamera => 'Сменить камеру';
+	@override String get videoMute => 'Выключить звук';
+	@override String get videoUnmute => 'Включить звук';
+	@override String get videoPreviewDelete => 'Удалить видео';
+	@override String get videoPreviewSend => 'Отправить видео';
 	@override String get openSettings => 'Настройки';
 	@override String get hideWithSpoiler => 'Скрыть под спойлер';
 	@override String get removeSpoiler => 'Убрать спойлер';
@@ -2441,6 +2454,18 @@ class _Translations$accountDeletion$ru extends Translations$accountDeletion$en {
 	@override String get deletedAccount => 'Удалённый аккаунт';
 }
 
+// Path: screenChats.videoMessageShape
+class _Translations$screenChats$videoMessageShape$ru extends Translations$screenChats$videoMessageShape$en {
+	_Translations$screenChats$videoMessageShape$ru._(TranslationsRu root) : this._root = root, super.internal(root);
+
+	final TranslationsRu _root; // ignore: unused_field
+
+	// Translations
+	@override String get circle => 'Круг';
+	@override String get roundedSquare => 'Квадрат';
+	@override String get star => 'Звезда';
+}
+
 // Path: screenChat.textMenu
 class _Translations$screenChat$textMenu$ru extends Translations$screenChat$textMenu$en {
 	_Translations$screenChat$textMenu$ru._(TranslationsRu root) : this._root = root, super.internal(root);
@@ -2683,6 +2708,9 @@ extension on TranslationsRu {
 			'screenChats.file' => 'Файл',
 			'screenChats.voice' => 'Голосовое сообщение',
 			'screenChats.videoMessage' => 'Видеосообщение',
+			'screenChats.videoMessageShape.circle' => 'Круг',
+			'screenChats.videoMessageShape.roundedSquare' => 'Квадрат',
+			'screenChats.videoMessageShape.star' => 'Звезда',
 			'screenChats.pin' => 'Закрепить',
 			'screenChats.unpin' => 'Открепить',
 			'screenChats.pinnedLimitTitle' => 'Закреплено слишком много чатов',
@@ -3128,11 +3156,11 @@ extension on TranslationsRu {
 			'screenChat.edited' => 'изм.',
 			'screenChat.delete' => 'Удалить',
 			'screenChat.deleteTitle' => 'Удалить сообщение?',
+			_ => null,
+		} ?? switch (path) {
 			'screenChat.deleteMessage' => 'Сообщение будет удалено у всех участников чата.',
 			'screenChat.you' => 'Вы',
 			'screenChat.mute' => 'Выключить звук',
-			_ => null,
-		} ?? switch (path) {
 			'screenChat.unmute' => 'Включить звук',
 			'screenChat.photo' => _root.screenChats.photo,
 			'screenChat.video' => _root.screenChats.video,
@@ -3224,6 +3252,18 @@ extension on TranslationsRu {
 			'screenChat.voiceSpeed' => 'Скорость воспроизведения',
 			'screenChat.micDeniedTitle' => 'Нет доступа к микрофону',
 			'screenChat.micDeniedMessage' => 'Разрешите доступ к микрофону в настройках, чтобы записывать голосовые сообщения.',
+			'screenChat.cameraDeniedTitle' => 'Нет доступа к камере',
+			'screenChat.cameraDeniedMessage' => 'Разрешите доступ к камере в настройках, чтобы записывать видео-сообщения.',
+			'screenChat.videoHoldHint' => 'Удерживайте, чтобы записать видео',
+			'screenChat.videoRecordFailed' => 'Не удалось записать видео-сообщение',
+			'screenChat.videoSendFailed' => 'Видео-сообщение не отправлено',
+			'screenChat.videoPreparing' => 'Обработка видео…',
+			'screenChat.videoShape' => 'Форма видео',
+			'screenChat.videoFlipCamera' => 'Сменить камеру',
+			'screenChat.videoMute' => 'Выключить звук',
+			'screenChat.videoUnmute' => 'Включить звук',
+			'screenChat.videoPreviewDelete' => 'Удалить видео',
+			'screenChat.videoPreviewSend' => 'Отправить видео',
 			'screenChat.openSettings' => 'Настройки',
 			'screenChat.hideWithSpoiler' => 'Скрыть под спойлер',
 			'screenChat.removeSpoiler' => 'Убрать спойлер',
@@ -3630,6 +3670,8 @@ extension on TranslationsRu {
 			'screenTickets.create.category' => 'Категория',
 			'screenTickets.create.subject' => 'Тема',
 			'screenTickets.create.subjectPlaceholder' => 'Коротко: что случилось',
+			_ => null,
+		} ?? switch (path) {
 			'screenTickets.create.description' => 'Описание',
 			'screenTickets.create.descriptionPlaceholder' => 'Что вы делали, что ожидали и что получилось',
 			'screenTickets.create.attachments' => 'Вложения',
@@ -3645,8 +3687,6 @@ extension on TranslationsRu {
 			'screenTickets.card.created' => ({required Object date}) => 'Создано ${date}',
 			'screenTickets.card.category' => 'Категория',
 			'screenTickets.card.description' => 'Описание',
-			_ => null,
-		} ?? switch (path) {
 			'screenTickets.card.attachments' => 'Вложения',
 			'screenTickets.card.openFile' => 'Открыть',
 			'screenTickets.card.downloading' => 'Загрузка…',
@@ -4144,6 +4184,8 @@ extension on TranslationsRu {
 			'chatAction.removedYou' => ({required Object names}) => 'Вы исключили ${names}',
 			'chatAction.removed' => ({required Object name, required Object names}) => '${name} исключил(а) ${names}',
 			'chatAction.titleYou' => ({required Object title}) => 'Вы изменили название группы на «${title}»',
+			_ => null,
+		} ?? switch (path) {
 			'chatAction.title' => ({required Object name, required Object title}) => '${name} изменил(а) название группы на «${title}»',
 			'chatAction.photoYou' => 'Вы изменили фото группы',
 			'chatAction.photo' => ({required Object name}) => '${name} изменил(а) фото группы',
@@ -4159,8 +4201,6 @@ extension on TranslationsRu {
 			'chatAction.groupsDisabled' => 'Группы сейчас недоступны.',
 			'chatAction.channelsDisabled' => 'Каналы сейчас недоступны.',
 			'chatAction.channelCreated' => ({required Object title}) => 'Канал «${title}» создан',
-			_ => null,
-		} ?? switch (path) {
 			'chatAction.channelTitle' => ({required Object title}) => 'Название канала изменено на «${title}»',
 			'chatAction.channelPhoto' => 'Фото канала изменено',
 			'chatAction.channelPhotoRemoved' => 'Фото канала удалено',

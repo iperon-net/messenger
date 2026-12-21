@@ -347,6 +347,8 @@ class Translations$screenChats$en {
 	/// en: 'Video message'
 	String get videoMessage => 'Video message';
 
+	late final Translations$screenChats$videoMessageShape$en videoMessageShape = Translations$screenChats$videoMessageShape$en.internal(_root);
+
 	/// en: 'Pin'
 	String get pin => 'Pin';
 
@@ -2056,6 +2058,42 @@ class Translations$screenChat$en {
 
 	/// en: 'Allow microphone access in Settings to record voice messages.'
 	String get micDeniedMessage => 'Allow microphone access in Settings to record voice messages.';
+
+	/// en: 'No camera access'
+	String get cameraDeniedTitle => 'No camera access';
+
+	/// en: 'Allow camera access in Settings to record video messages.'
+	String get cameraDeniedMessage => 'Allow camera access in Settings to record video messages.';
+
+	/// en: 'Hold to record a video'
+	String get videoHoldHint => 'Hold to record a video';
+
+	/// en: 'Could not record the video message'
+	String get videoRecordFailed => 'Could not record the video message';
+
+	/// en: 'Video message not sent'
+	String get videoSendFailed => 'Video message not sent';
+
+	/// en: 'Processing video…'
+	String get videoPreparing => 'Processing video…';
+
+	/// en: 'Video shape'
+	String get videoShape => 'Video shape';
+
+	/// en: 'Flip camera'
+	String get videoFlipCamera => 'Flip camera';
+
+	/// en: 'Mute'
+	String get videoMute => 'Mute';
+
+	/// en: 'Unmute'
+	String get videoUnmute => 'Unmute';
+
+	/// en: 'Delete video'
+	String get videoPreviewDelete => 'Delete video';
+
+	/// en: 'Send video'
+	String get videoPreviewSend => 'Send video';
 
 	/// en: 'Settings'
 	String get openSettings => 'Settings';
@@ -5738,6 +5776,24 @@ class Translations$accountDeletion$en {
 	String get deletedAccount => 'Deleted account';
 }
 
+// Path: screenChats.videoMessageShape
+class Translations$screenChats$videoMessageShape$en {
+	Translations$screenChats$videoMessageShape$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'Circle'
+	String get circle => 'Circle';
+
+	/// en: 'Square'
+	String get roundedSquare => 'Square';
+
+	/// en: 'Star'
+	String get star => 'Star';
+}
+
 // Path: screenChat.textMenu
 class Translations$screenChat$textMenu$en {
 	Translations$screenChat$textMenu$en.internal(this._root);
@@ -6158,6 +6214,9 @@ extension on Translations {
 			'screenChats.file' => 'File',
 			'screenChats.voice' => 'Voice message',
 			'screenChats.videoMessage' => 'Video message',
+			'screenChats.videoMessageShape.circle' => 'Circle',
+			'screenChats.videoMessageShape.roundedSquare' => 'Square',
+			'screenChats.videoMessageShape.star' => 'Star',
 			'screenChats.pin' => 'Pin',
 			'screenChats.unpin' => 'Unpin',
 			'screenChats.pinnedLimitTitle' => 'Too many pinned chats',
@@ -6603,11 +6662,11 @@ extension on Translations {
 			'screenChat.edited' => 'edited',
 			'screenChat.delete' => 'Delete',
 			'screenChat.deleteTitle' => 'Delete message?',
+			_ => null,
+		} ?? switch (path) {
 			'screenChat.deleteMessage' => 'The message will be deleted for everyone in the chat.',
 			'screenChat.you' => 'You',
 			'screenChat.mute' => 'Mute',
-			_ => null,
-		} ?? switch (path) {
 			'screenChat.unmute' => 'Unmute',
 			'screenChat.photo' => _root.screenChats.photo,
 			'screenChat.video' => _root.screenChats.video,
@@ -6699,6 +6758,18 @@ extension on Translations {
 			'screenChat.voiceSpeed' => 'Playback speed',
 			'screenChat.micDeniedTitle' => 'No microphone access',
 			'screenChat.micDeniedMessage' => 'Allow microphone access in Settings to record voice messages.',
+			'screenChat.cameraDeniedTitle' => 'No camera access',
+			'screenChat.cameraDeniedMessage' => 'Allow camera access in Settings to record video messages.',
+			'screenChat.videoHoldHint' => 'Hold to record a video',
+			'screenChat.videoRecordFailed' => 'Could not record the video message',
+			'screenChat.videoSendFailed' => 'Video message not sent',
+			'screenChat.videoPreparing' => 'Processing video…',
+			'screenChat.videoShape' => 'Video shape',
+			'screenChat.videoFlipCamera' => 'Flip camera',
+			'screenChat.videoMute' => 'Mute',
+			'screenChat.videoUnmute' => 'Unmute',
+			'screenChat.videoPreviewDelete' => 'Delete video',
+			'screenChat.videoPreviewSend' => 'Send video',
 			'screenChat.openSettings' => 'Settings',
 			'screenChat.hideWithSpoiler' => 'Hide with spoiler',
 			'screenChat.removeSpoiler' => 'Remove spoiler',
@@ -7105,6 +7176,8 @@ extension on Translations {
 			'screenTickets.create.category' => 'Category',
 			'screenTickets.create.subject' => 'Subject',
 			'screenTickets.create.subjectPlaceholder' => 'In short: what happened',
+			_ => null,
+		} ?? switch (path) {
 			'screenTickets.create.description' => 'Description',
 			'screenTickets.create.descriptionPlaceholder' => 'What you did, what you expected and what happened',
 			'screenTickets.create.attachments' => 'Attachments',
@@ -7120,8 +7193,6 @@ extension on Translations {
 			'screenTickets.card.created' => ({required Object date}) => 'Created ${date}',
 			'screenTickets.card.category' => 'Category',
 			'screenTickets.card.description' => 'Description',
-			_ => null,
-		} ?? switch (path) {
 			'screenTickets.card.attachments' => 'Attachments',
 			'screenTickets.card.openFile' => 'Open',
 			'screenTickets.card.downloading' => 'Downloading…',
@@ -7619,6 +7690,8 @@ extension on Translations {
 			'chatAction.removedYou' => ({required Object names}) => 'You removed ${names}',
 			'chatAction.removed' => ({required Object name, required Object names}) => '${name} removed ${names}',
 			'chatAction.titleYou' => ({required Object title}) => 'You changed the group name to «${title}»',
+			_ => null,
+		} ?? switch (path) {
 			'chatAction.title' => ({required Object name, required Object title}) => '${name} changed the group name to «${title}»',
 			'chatAction.photoYou' => 'You changed the group photo',
 			'chatAction.photo' => ({required Object name}) => '${name} changed the group photo',
@@ -7634,8 +7707,6 @@ extension on Translations {
 			'chatAction.groupsDisabled' => 'Groups are unavailable right now.',
 			'chatAction.channelsDisabled' => 'Channels are unavailable right now.',
 			'chatAction.channelCreated' => ({required Object title}) => 'Channel «${title}» created',
-			_ => null,
-		} ?? switch (path) {
 			'chatAction.channelTitle' => ({required Object title}) => 'Channel name changed to «${title}»',
 			'chatAction.channelPhoto' => 'Channel photo updated',
 			'chatAction.channelPhotoRemoved' => 'Channel photo removed',
