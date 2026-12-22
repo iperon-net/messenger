@@ -65,18 +65,6 @@ Future<void> main() async {
     _initCrashReports();
   }
 
-  // Registration tasks
-  // await NativeWorkManager.initialize(debugMode: true);
-  //
-  // NativeWorkManager.registerDartWorker('helloWorld', helloWorldWorker);
-  //
-  // await NativeWorkManager.enqueue(
-  //   taskId: 'hello-world-sync',
-  //   trigger: TaskTrigger.oneTime(),
-  //   constraints: const Constraints(requiresNetwork: true),
-  //   worker: DartWorker(callbackId: 'helloWorld'),
-  // );
-
   // Dependencies
   await registerCommonDependencies();
   if (!AppPlatform.hasFirebase) await CrashReports.instance.attach(getIt.get<DeviceRepositories>().db);
