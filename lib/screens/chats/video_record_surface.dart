@@ -232,8 +232,9 @@ class VideoRecordSurface extends StatelessWidget {
               children: [
                 sample(shape, 22, style.primary),
                 const SizedBox(width: 10),
-                // Как в Cupertino-меню: длинное имя не переполняет строку.
-                Flexible(child: Text(videoMessageShapeName(context.t, shape), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                // Как в Cupertino-меню: длинное имя переносится на вторую
+                // строку, не переполняя пункт.
+                Flexible(child: Text(videoMessageShapeName(context.t, shape), maxLines: 2, overflow: TextOverflow.ellipsis)),
                 if (shape == recorder.shape) ...[const SizedBox(width: 14), Icon(m.Icons.check, size: 20, color: style.primary)],
               ],
             ),
