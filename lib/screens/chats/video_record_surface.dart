@@ -201,7 +201,13 @@ class VideoRecordSurface extends StatelessWidget {
               onPressed: () => recorder.setShape(shape),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
-                children: [sample(shape, 22, style.primary), const SizedBox(width: 10), Text(videoMessageShapeName(context.t, shape))],
+                children: [
+                  sample(shape, 22, style.primary),
+                  const SizedBox(width: 10),
+                  // Имя в одну строку с многоточием: «Ёлочка, но мы не
+                  // уверены» переполняло узкое меню (0.0.725).
+                  Flexible(child: Text(videoMessageShapeName(context.t, shape), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                ],
               ),
             ),
         ],
@@ -226,7 +232,8 @@ class VideoRecordSurface extends StatelessWidget {
               children: [
                 sample(shape, 22, style.primary),
                 const SizedBox(width: 10),
-                Text(videoMessageShapeName(context.t, shape)),
+                // Как в Cupertino-меню: длинное имя не переполняет строку.
+                Flexible(child: Text(videoMessageShapeName(context.t, shape), maxLines: 1, overflow: TextOverflow.ellipsis)),
                 if (shape == recorder.shape) ...[const SizedBox(width: 14), Icon(m.Icons.check, size: 20, color: style.primary)],
               ],
             ),
