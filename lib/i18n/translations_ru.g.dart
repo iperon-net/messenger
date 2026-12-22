@@ -2464,7 +2464,7 @@ class _Translations$screenChats$videoMessageShape$ru extends Translations$screen
 	@override String get circle => 'Круг';
 	@override String get roundedSquare => 'Квадрат';
 	@override String get star => 'Звезда';
-	@override String get poop => 'Какашка';
+	@override String get poop => 'Ёлочка, но мы не уверены';
 }
 
 // Path: screenChat.textMenu
@@ -2712,7 +2712,7 @@ extension on TranslationsRu {
 			'screenChats.videoMessageShape.circle' => 'Круг',
 			'screenChats.videoMessageShape.roundedSquare' => 'Квадрат',
 			'screenChats.videoMessageShape.star' => 'Звезда',
-			'screenChats.videoMessageShape.poop' => 'Какашка',
+			'screenChats.videoMessageShape.poop' => 'Ёлочка, но мы не уверены',
 			'screenChats.pin' => 'Закрепить',
 			'screenChats.unpin' => 'Открепить',
 			'screenChats.pinnedLimitTitle' => 'Закреплено слишком много чатов',

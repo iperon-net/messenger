@@ -5793,8 +5793,8 @@ class Translations$screenChats$videoMessageShape$en {
 	/// en: 'Star'
 	String get star => 'Star';
 
-	/// en: 'Poo'
-	String get poop => 'Poo';
+	/// en: 'Christmas tree (maybe)'
+	String get poop => 'Christmas tree (maybe)';
 }
 
 // Path: screenChat.textMenu
@@ -6220,7 +6220,7 @@ extension on Translations {
 			'screenChats.videoMessageShape.circle' => 'Circle',
 			'screenChats.videoMessageShape.roundedSquare' => 'Square',
 			'screenChats.videoMessageShape.star' => 'Star',
-			'screenChats.videoMessageShape.poop' => 'Poo',
+			'screenChats.videoMessageShape.poop' => 'Christmas tree (maybe)',
 			'screenChats.pin' => 'Pin',
 			'screenChats.unpin' => 'Unpin',
 			'screenChats.pinnedLimitTitle' => 'Too many pinned chats',
