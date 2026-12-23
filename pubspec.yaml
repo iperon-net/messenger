@@ -270,6 +270,7 @@ flutter:
     - packages/animated_emoji/lottie/handshake.json
     - packages/animated_emoji/lottie/muscle.json
     - .env
+    - .env.development
     - assets/images/
     - assets/icons/
     - assets/icons/maps/

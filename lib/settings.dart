@@ -82,7 +82,10 @@ class Settings extends ChangeNotifier {
     // не вызывали. Раньше (до fd0770e) загрузка была безусловной; ограничение
     // её дебагом ломало release-старт (крэш в Repositories на settings.databaseName).
     // isOptional: true — если ассета .env нет, load всё равно инициализирует dotenv.
-    await dotenv.load(isOptional: true);
+    // Debug-сборка поверх читает `.env.development` (его значения побеждают):
+    // оверрайды локальной разработки и e2e-переключатели (план 33).
+    // isOptional — в CI файл создаётся пустым (touch).
+    await dotenv.load(isOptional: true, overrideWithFiles: kDebugMode ? ['.env.development'] : const []);
   }
 
   String get databaseName => dotenv.get('DATABASE_NAME', fallback: "iperon.db");
