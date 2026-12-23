@@ -2,10 +2,10 @@ import 'dart:typed_data';
 
 import 'package:bloc/bloc.dart';
 import 'package:grpc/grpc.dart';
-import 'package:pqcrypto/pqcrypto.dart';
 
 import '../../api.dart';
 import '../../constants.dart';
+import '../../crypto/session_key.dart';
 import '../../di.dart';
 import '../../logger.dart';
 
@@ -13,7 +13,6 @@ import '../../utils.dart';
 import '../../repositories.dart';
 import '../../auth.dart';
 import '../../protobuf.dart';
-import 'server_key.dart';
 
 import 'auth_moderation_application_store_state.dart';
 
@@ -24,9 +23,6 @@ class AuthModerationApplicationStoreCubit extends Cubit<AuthModerationApplicatio
   final utils = getIt.get<Utils>();
   final api = getIt.get<API>();
   final repositories = getIt.get<Repositories>();
-
-  final kem = PqcKem.kyber768;
-  final mlDsa65 = DilithiumParams.mlDsa65;
 
   Future<void> initialization({required String phoneNumber, required String moderationApplicationStoreSession}) async {
     emit(state.copyWith(status: Status.loading));
@@ -47,28 +43,19 @@ class AuthModerationApplicationStoreCubit extends Cubit<AuthModerationApplicatio
     final deviceInfo = await utils.deviceInfo();
     final deviceID = await utils.deviceID();
 
-    // Meta data info
-    final messageMetaDataInfoRequest = Message(messageType: MessageType.META_DATA_INFO);
-
-    late Message metaDataResponse;
-    final metaDataGrpcError = await api.call(() async {
-      metaDataResponse = await api.client.unary(messageMetaDataInfoRequest);
-    });
-
-    if (metaDataGrpcError.status == APIStatus.error) {
-      emit(state.copyWith(status: Status.success, error: metaDataGrpcError.error));
+    // Обмен ключом — общий с входом и пересозданием (session_key.dart).
+    final Uint8List serverPublicKey;
+    final SessionKeyPairs pairs;
+    try {
+      serverPublicKey = await sessionServerPublicKey();
+      pairs = generateSessionKeyPairs();
+    } on SessionKeyExchangeError catch (error) {
+      emit(state.copyWith(status: Status.success, error: error.error));
       return;
-    }
-
-    final metaData = MetadataInfo_Response.fromBuffer(metaDataResponse.message);
-    // Чужой ключ — дальше не идём: сессия входа не уходит посреднику.
-    if (!await serverKeyTrusted(metaData.mldsa.publicKey)) {
+    } on ServerKeyMismatchError {
       emit(state.copyWith(status: Status.success, error: 'screenAuthModerationApplicationStore.serverKeyMismatch'));
       return;
     }
-
-    final (publicKeySharedKey, privateKeySharedKey) = kem.generateKeyPair();
-    final (publicKeySalt, privateKeySalt) = kem.generateKeyPair();
 
     //
     final messageAuthModerationApplicationStoreConfirmationRequest = Message(
@@ -127,8 +114,8 @@ class AuthModerationApplicationStoreCubit extends Cubit<AuthModerationApplicatio
       messageType: MessageType.AUTH_CONFIRMATION,
       message: AuthConfirmation_Request(
         confirmationSession: authModerationApplicationStoreConfirmationResponse.confirmationSession,
-        publicKeySharedKey: publicKeySharedKey,
-        publicKeySalt: publicKeySalt,
+        publicKeySharedKey: pairs.publicKeySharedKey,
+        publicKeySalt: pairs.publicKeySalt,
         deviceModel: deviceInfo.deviceModel,
         os: deviceInfo.osCode,
         osVersion: deviceInfo.osVersion,
@@ -154,34 +141,21 @@ class AuthModerationApplicationStoreCubit extends Cubit<AuthModerationApplicatio
 
     final authConfirmationResponse = AuthConfirmation_Response.fromBuffer(messageAuthConfirmationResponse.message);
 
-    // Exchange
-    // ML-DSA-65 (FIPS 204) signatures over the ML-KEM ciphertexts, verified with
-    // the server's ML-DSA public key from the metadata response. MlDsa.verify
-    // never throws — it returns false for any malformed/short input.
-    final serverPublicKey = Uint8List.fromList(metaData.mldsa.publicKey);
-
-    final checkSharedKey = MlDsa.verify(
-      serverPublicKey,
-      Uint8List.fromList(authConfirmationResponse.ciphertextSharedKey),
-      Uint8List.fromList(authConfirmationResponse.signatureSharedKey),
-      mlDsa65,
-    );
-
-    final checkSalt = MlDsa.verify(
-      serverPublicKey,
-      Uint8List.fromList(authConfirmationResponse.ciphertextSalt),
-      Uint8List.fromList(authConfirmationResponse.signatureSalt),
-      mlDsa65,
-    );
-
-    if (!checkSharedKey || !checkSalt) {
-      logger.error('mlkem ciphertext signature verification failed');
+    final List<int> sharedKey;
+    final List<int> sharedSalt;
+    try {
+      (sharedKey: sharedKey, sharedSalt: sharedSalt) = completeSessionKeyExchange(
+        serverPublicKey: serverPublicKey,
+        pairs: pairs,
+        ciphertextSharedKey: authConfirmationResponse.ciphertextSharedKey,
+        signatureSharedKey: authConfirmationResponse.signatureSharedKey,
+        ciphertextSalt: authConfirmationResponse.ciphertextSalt,
+        signatureSalt: authConfirmationResponse.signatureSalt,
+      );
+    } on SessionKeySignatureError {
       emit(state.copyWith(status: Status.success, error: 'screenAuthModerationApplicationStore.signatureVerificationFailed'));
       return;
     }
-
-    final sharedKey = kem.decapsulate(privateKeySharedKey, Uint8List.fromList(authConfirmationResponse.ciphertextSharedKey));
-    final sharedSalt = kem.decapsulate(privateKeySalt, Uint8List.fromList(authConfirmationResponse.ciphertextSalt));
 
     // Create or update user
     await repositories.users.createOrUpdate(userID: authConfirmationResponse.userID, phoneNumber: authConfirmationResponse.phoneNumber);

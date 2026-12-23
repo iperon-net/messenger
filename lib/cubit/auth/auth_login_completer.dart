@@ -1,17 +1,16 @@
 import 'dart:typed_data';
 
 import 'package:grpc/grpc.dart';
-import 'package:pqcrypto/pqcrypto.dart';
 
 import '../../accounts.dart';
 import '../../api.dart';
 import '../../auth.dart';
+import '../../crypto/session_key.dart';
 import '../../di.dart';
 import '../../logger.dart';
 import '../../repositories/repositories.dart';
 import '../../utils.dart';
 import '../../protobuf.dart';
-import 'server_key.dart';
 
 /// Ответ сервера на вход в аккаунт, заблокированный модерацией
 /// (PermissionDenied; подробности — в трейлере, см. [accountBlockedURI]).
@@ -37,9 +36,10 @@ typedef AuthLoginCompletionResult = ({String error, String redirectURI});
 
 /// Общая финальная последовательность входа: META_DATA_INFO → AUTH_CONFIRMATION →
 /// проверка подписей ML-DSA → расшифровка ключей ML-KEM → запись сессии в SQLite →
-/// [Auth.refresh]. Вынесена из [AuthCallpasswordConfirmationCubit], чтобы её мог
-/// переиспользовать шаг облачного пароля ([AuthCloudPasswordCubit]) после
-/// успешной проверки пароля — обе точки завершают вход идентично.
+/// [Auth.refresh]. Обмен ключом — общий с пересозданием ключа сессии
+/// ([sessionServerPublicKey], [generateSessionKeyPairs],
+/// [completeSessionKeyExchange]); специфичные для входа шаги (запрос
+/// AUTH_CONFIRMATION с устройством, обработка блокировки модерацией) — здесь.
 ///
 /// Никогда не бросает: любые ошибки (в т.ч. сбой записи в SQLite) возвращаются как
 /// [AuthLoginCompletionResult], т.к. вызывается в т.ч. из onData-колбэка стрима,
@@ -50,30 +50,17 @@ class AuthLoginCompleter {
   final api = getIt.get<API>();
   final repositories = getIt.get<Repositories>();
 
-  final kem = PqcKem.kyber768;
-  final mlDsa65 = DilithiumParams.mlDsa65;
-
   Future<AuthLoginCompletionResult> complete(List<int> confirmationSession) async {
-    // Meta data info
-    final messageMetaDataInfoRequest = Message(messageType: MessageType.META_DATA_INFO);
-
-    late Message metaDataResponse;
-    final metaDataGrpcError = await api.call(() async {
-      metaDataResponse = await api.client.unary(messageMetaDataInfoRequest);
-    }, retryTransient: true);
-
-    if (metaDataGrpcError.status == APIStatus.error) {
-      return (error: metaDataGrpcError.error, redirectURI: "");
-    }
-
-    final metaData = MetadataInfo_Response.fromBuffer(metaDataResponse.message);
-    // Чужой ключ — дальше не идём: сессия входа не уходит посреднику.
-    if (!await serverKeyTrusted(metaData.mldsa.publicKey)) {
+    final Uint8List serverPublicKey;
+    final SessionKeyPairs pairs;
+    try {
+      serverPublicKey = await sessionServerPublicKey();
+      pairs = generateSessionKeyPairs();
+    } on SessionKeyExchangeError catch (error) {
+      return (error: error.error, redirectURI: "");
+    } on ServerKeyMismatchError {
       return (error: 'screenAuthCallpasswordConfirmation.serverKeyMismatch', redirectURI: "");
     }
-
-    final (publicKeySharedKey, privateKeySharedKey) = kem.generateKeyPair();
-    final (publicKeySalt, privateKeySalt) = kem.generateKeyPair();
 
     final packageInfo = await utils.packageInfo();
     final deviceInfo = await utils.deviceInfo();
@@ -85,8 +72,8 @@ class AuthLoginCompleter {
       messageType: MessageType.AUTH_CONFIRMATION,
       message: AuthConfirmation_Request(
         confirmationSession: confirmationSession,
-        publicKeySharedKey: publicKeySharedKey,
-        publicKeySalt: publicKeySalt,
+        publicKeySharedKey: pairs.publicKeySharedKey,
+        publicKeySalt: pairs.publicKeySalt,
         deviceModel: deviceInfo.deviceModel,
         os: deviceInfo.osCode,
         osVersion: deviceInfo.osVersion,
@@ -113,33 +100,21 @@ class AuthLoginCompleter {
 
     final authConfirmationResponse = AuthConfirmation_Response.fromBuffer(messageAuthConfirmationResponse.message);
 
-    // Exchange
-    // ML-DSA-65 (FIPS 204) signatures over the ML-KEM ciphertexts, verified with
-    // the server's ML-DSA public key from the metadata response. MlDsa.verify
-    // never throws — it returns false for any malformed/short input.
-    final serverPublicKey = Uint8List.fromList(metaData.mldsa.publicKey);
-
-    final checkSharedKey = MlDsa.verify(
-      serverPublicKey,
-      Uint8List.fromList(authConfirmationResponse.ciphertextSharedKey),
-      Uint8List.fromList(authConfirmationResponse.signatureSharedKey),
-      mlDsa65,
-    );
-
-    final checkSalt = MlDsa.verify(
-      serverPublicKey,
-      Uint8List.fromList(authConfirmationResponse.ciphertextSalt),
-      Uint8List.fromList(authConfirmationResponse.signatureSalt),
-      mlDsa65,
-    );
-
-    if (!checkSharedKey || !checkSalt) {
-      logger.error('mlkem ciphertext signature verification failed');
+    // Расшифровка ключей: подписи ML-DSA и декапсуляция ML-KEM — общий шаг 3.
+    final List<int> sharedKey;
+    final List<int> sharedSalt;
+    try {
+      (sharedKey: sharedKey, sharedSalt: sharedSalt) = completeSessionKeyExchange(
+        serverPublicKey: serverPublicKey,
+        pairs: pairs,
+        ciphertextSharedKey: authConfirmationResponse.ciphertextSharedKey,
+        signatureSharedKey: authConfirmationResponse.signatureSharedKey,
+        ciphertextSalt: authConfirmationResponse.ciphertextSalt,
+        signatureSalt: authConfirmationResponse.signatureSalt,
+      );
+    } on SessionKeySignatureError {
       return (error: 'screenAuthCallpasswordConfirmation.signatureVerificationFailed', redirectURI: "");
     }
-
-    final sharedKey = kem.decapsulate(privateKeySharedKey, Uint8List.fromList(authConfirmationResponse.ciphertextSharedKey));
-    final sharedSalt = kem.decapsulate(privateKeySalt, Uint8List.fromList(authConfirmationResponse.ciphertextSalt));
 
     // Персистентность сессии обёрнута в try/catch: вызывается в т.ч. из
     // onData-колбэка стрима, поэтому любое исключение (например, сбой записи в
