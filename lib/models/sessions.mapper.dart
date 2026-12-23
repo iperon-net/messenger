@@ -15,7 +15,7 @@ class SessionMapper extends ClassMapperBase<Session> {
   static SessionMapper ensureInitialized() {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = SessionMapper._());
-      MapperContainer.globals.useAll([BoolMapper()]);
+      MapperContainer.globals.useAll([BoolMapper(), EpochDateTimeMapper()]);
     }
     return _instance!;
   }
@@ -71,6 +71,20 @@ class SessionMapper extends ClassMapperBase<Session> {
     _$createAt,
     opt: true,
   );
+  static int _$keyEpoch(Session v) => v.keyEpoch;
+  static const Field<Session, int> _f$keyEpoch = Field(
+    'keyEpoch',
+    _$keyEpoch,
+    opt: true,
+    def: 0,
+  );
+  static int _$keyCreateAt(Session v) => v.keyCreateAt;
+  static const Field<Session, int> _f$keyCreateAt = Field(
+    'keyCreateAt',
+    _$keyCreateAt,
+    opt: true,
+    def: 0,
+  );
 
   @override
   final MappableFields<Session> fields = const {
@@ -81,6 +95,8 @@ class SessionMapper extends ClassMapperBase<Session> {
     #salt: _f$salt,
     #isActive: _f$isActive,
     #createAt: _f$createAt,
+    #keyEpoch: _f$keyEpoch,
+    #keyCreateAt: _f$keyCreateAt,
   };
 
   static Session _instantiate(DecodingData data) {
@@ -92,6 +108,8 @@ class SessionMapper extends ClassMapperBase<Session> {
       salt: data.dec(_f$salt),
       isActive: data.dec(_f$isActive),
       createAt: data.dec(_f$createAt),
+      keyEpoch: data.dec(_f$keyEpoch),
+      keyCreateAt: data.dec(_f$keyCreateAt),
     );
   }
 
@@ -165,6 +183,8 @@ abstract class SessionCopyWith<$R, $In extends Session, $Out>
     List<int>? salt,
     bool? isActive,
     DateTime? createAt,
+    int? keyEpoch,
+    int? keyCreateAt,
   });
   SessionCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
@@ -220,6 +240,8 @@ class _SessionCopyWithImpl<$R, $Out>
     List<int>? salt,
     bool? isActive,
     Object? createAt = $none,
+    int? keyEpoch,
+    int? keyCreateAt,
   }) => $apply(
     FieldCopyWithData({
       if (sessionID != null) #sessionID: sessionID,
@@ -229,6 +251,8 @@ class _SessionCopyWithImpl<$R, $Out>
       if (salt != null) #salt: salt,
       if (isActive != null) #isActive: isActive,
       if (createAt != $none) #createAt: createAt,
+      if (keyEpoch != null) #keyEpoch: keyEpoch,
+      if (keyCreateAt != null) #keyCreateAt: keyCreateAt,
     }),
   );
   @override
@@ -240,6 +264,8 @@ class _SessionCopyWithImpl<$R, $Out>
     salt: data.get(#salt, or: $value.salt),
     isActive: data.get(#isActive, or: $value.isActive),
     createAt: data.get(#createAt, or: $value.createAt),
+    keyEpoch: data.get(#keyEpoch, or: $value.keyEpoch),
+    keyCreateAt: data.get(#keyCreateAt, or: $value.keyCreateAt),
   );
 
   @override

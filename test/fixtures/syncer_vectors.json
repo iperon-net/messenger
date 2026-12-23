@@ -1,0 +1,38 @@
+{
+  "comment": "Тест-векторы заголовка конверта (версии 1 и 2, эпохи ключа; см. internal/crypto/syncer.go и lib/crypto/syncer.dart). Эталон — сервер internal/crypto/testdata/syncer_vectors.json, копия — клиент test/fixtures/syncer_vectors.json. Конверты сняты настоящим Syncer.Encrypt сервера: header — первые 128 байт (associated data GCM и info HKDF), envelope — заголовок и шифротекст; plaintext — ожидаемый результат расшифровки на sharedKey/sharedSalt. Укороченный заголовок — HeaderParse и Decrypt обеих реализаций обязаны отказать.",
+  "truncatedHeaders": [
+    "010000001f000001a2a0766ee8f0e1d2c3b4a5968778695a4b3c2d1e0ff0e1d2c3b4a5968778695a4b3c2d1e0fcef665b05d2550d108725b1dfab54aeaa5ae2464358e735994a5c7023214e3a3aa7b316cff6183bbdf1c0e71298bc1364ad084e79cc55267806cc45e3ec17f5ca5130ada45c482da868707700d1d3291ac86"
+  ],
+  "vectors": [
+    {
+      "sharedKey": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "sharedSalt": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+      "session": "f0e1d2c3b4a5968778695a4b3c2d1e0ff0e1d2c3b4a5968778695a4b3c2d1e0f",
+      "epoch": 0,
+      "version": 1,
+      "plaintext": "iperon syncer vector v1 epoch 0",
+      "header": "010000001f000001a2a0766ee8f0e1d2c3b4a5968778695a4b3c2d1e0ff0e1d2c3b4a5968778695a4b3c2d1e0fcef665b05d2550d108725b1dfab54aeaa5ae2464358e735994a5c7023214e3a3aa7b316cff6183bbdf1c0e71298bc1364ad084e79cc55267806cc45e3ec17f5ca5130ada45c482da868707700d1d3291ac86fd",
+      "envelope": "010000001f000001a2a0766ee8f0e1d2c3b4a5968778695a4b3c2d1e0ff0e1d2c3b4a5968778695a4b3c2d1e0fcef665b05d2550d108725b1dfab54aeaa5ae2464358e735994a5c7023214e3a3aa7b316cff6183bbdf1c0e71298bc1364ad084e79cc55267806cc45e3ec17f5ca5130ada45c482da868707700d1d3291ac86fdafbe9c47b62c6de3bfc94cedd90e76279bb60845ac412079bb66fa122ef9ed0dfdec9a8936a3aea7f5960b4ab79ee2"
+    },
+    {
+      "sharedKey": "1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100",
+      "sharedSalt": "0102030405060708090a0b0c0d0e0f10",
+      "session": "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899",
+      "epoch": 1,
+      "version": 2,
+      "plaintext": "iperon syncer vector v2 epoch 1",
+      "header": "020000001f000001a2a0766ee8aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899ac6741007df551f4ab602fc4f85372afcfa567b3bd4788585b4ab6ff5b389fc395601ee2abe10629c7776bc900000001f4b2166cb29b50354bfdf4728ec4379c947d9af3754f755077a2b813f0050141324167",
+      "envelope": "020000001f000001a2a0766ee8aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899ac6741007df551f4ab602fc4f85372afcfa567b3bd4788585b4ab6ff5b389fc395601ee2abe10629c7776bc900000001f4b2166cb29b50354bfdf4728ec4379c947d9af3754f755077a2b813f00501413241674bb6a1fb61e2ceb9f99845de7c64681bca230ed8b74afe57c76f3b23e5b93f1e0e58fa8b69c705a7f8814202f60c00"
+    },
+    {
+      "sharedKey": "201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a090807060504030201",
+      "sharedSalt": "b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "session": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+      "epoch": 7,
+      "version": 2,
+      "plaintext": "iperon syncer vector v2 epoch 7",
+      "header": "020000001f000001a2a0766ee800112233445566778899aabbccddeeff00112233445566778899aabbccddeeff8dd84bdd6c062fa4a0bb34023908cafe67d8648a199c9db096b1f568a9fa0951703ac93b3471f56206a40c4b000000077a527c4711973a8203f83a31133941def47764ca6be6e0dfae889b17bef4ef1f51e7e0",
+      "envelope": "020000001f000001a2a0766ee800112233445566778899aabbccddeeff00112233445566778899aabbccddeeff8dd84bdd6c062fa4a0bb34023908cafe67d8648a199c9db096b1f568a9fa0951703ac93b3471f56206a40c4b000000077a527c4711973a8203f83a31133941def47764ca6be6e0dfae889b17bef4ef1f51e7e0ecbf4abeae52bf8220e0d66fe5cc29a33c812d03b8d58cc07a8324cf6421384266820d483c6fc3c688c443261e0c77"
+    }
+  ]
+}
