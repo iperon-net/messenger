@@ -34,7 +34,8 @@ void main() {
     await account.execute('''
       CREATE TABLE sessions (
         sessionID BLOB NOT NULL, session BLOB NOT NULL, userID BLOB NOT NULL,
-        sharedKey BLOB NOT NULL, salt BLOB NOT NULL, isActive INTEGER NOT NULL DEFAULT 0, createAt INTEGER NOT NULL
+        sharedKey BLOB NOT NULL, salt BLOB NOT NULL, isActive INTEGER NOT NULL DEFAULT 0, createAt INTEGER NOT NULL,
+        keyEpoch INTEGER NOT NULL DEFAULT 0, keyCreateAt INTEGER NOT NULL DEFAULT 0
       );
     ''');
   });
@@ -69,7 +70,10 @@ void main() {
 
   test('активная сессия становится активным аккаунтом', () async {
     await account.execute("INSERT INTO users (userID, phoneNumber) VALUES (?, '79990000001');", [user]);
-    await account.execute('INSERT INTO sessions VALUES (x\'01\', x\'02\', ?, x\'03\', x\'04\', 1, 1000);', [user]);
+    await account.execute(
+      'INSERT INTO sessions (sessionID, session, userID, sharedKey, salt, isActive, createAt) VALUES (x\'01\', x\'02\', ?, x\'03\', x\'04\', 1, 1000);',
+      [user],
+    );
     await migrate();
     final active = await Accounts(logger: Logger(), db: device).active();
     expect(active?.userID, user);
@@ -133,7 +137,10 @@ void main() {
 
   test('окружение: вошедшие до миграции — staging, новый слот — по умолчанию до входа', () async {
     await account.execute("INSERT INTO users (userID, phoneNumber) VALUES (?, '79990000001');", [user]);
-    await account.execute('INSERT INTO sessions VALUES (x\'01\', x\'02\', ?, x\'03\', x\'04\', 1, 1000);', [user]);
+    await account.execute(
+      'INSERT INTO sessions (sessionID, session, userID, sharedKey, salt, isActive, createAt) VALUES (x\'01\', x\'02\', ?, x\'03\', x\'04\', 1, 1000);',
+      [user],
+    );
     await migrate();
     final accounts = Accounts(logger: Logger(), db: device);
     expect((await accounts.all()).single.environment, 'staging');

@@ -1131,6 +1131,18 @@ class Repositories {
       }),
     );
 
+    migrations.add(
+      SqliteMigration(57, (tx) async {
+        // План 33-session-key-rotation: пересоздание ключа сессии. keyEpoch —
+        // номер эпохи (0 — ключ от входа, +1 на каждое пересоздание; выше 0 —
+        // заголовки конвертов версии 2), keyCreateAt — время создания
+        // текущего ключа (эпоха-миллисекунды; 0 — ключ от входа, время берётся
+        // из createAt). Срок пересоздания считается по нему.
+        await tx.execute('ALTER TABLE sessions ADD COLUMN keyEpoch INTEGER NOT NULL DEFAULT 0;');
+        await tx.execute('ALTER TABLE sessions ADD COLUMN keyCreateAt INTEGER NOT NULL DEFAULT 0;');
+      }),
+    );
+
     return migrations;
   }
 }

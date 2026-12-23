@@ -35,9 +35,36 @@ class Sessions {
   }
 
   Future<models.Session> getActive() async {
-    final sqlSession = await db.execute("SELECT sessionID, userID, session, sharedKey, salt, isActive FROM sessions WHERE isActive = 1;");
+    // Единственное чтение строки сессии (device.sessionOf открывает этим же
+    // getActive базу неактивного аккаунта): newEpoch/keyCreateAt — срок
+    // пересоздания, createAt — время ключа от входа.
+    final sqlSession = await db.execute(
+      "SELECT sessionID, userID, session, sharedKey, salt, isActive, createAt, keyEpoch, keyCreateAt FROM sessions WHERE isActive = 1;",
+    );
     if (sqlSession.isEmpty) return models.Session();
     return models.SessionMapper.fromMap(sqlSession.first);
+  }
+
+  /// rotateKey — пересоздание ключа сессии (SessionKeyRotate): одной
+  /// транзакцией записывает новый ключ, эпоху и время создания. Вызывается
+  /// после успешного обмена с сервером; сам ключ на сервере активирует первый
+  /// конверт новой эпохи — до него клиент шлёт конверты прежним ключом.
+  Future<void> rotateKey({
+    required List<int> sessionID,
+    required List<int> sharedKey,
+    required List<int> sharedSalt,
+    required int keyEpoch,
+    required DateTime keyCreateAt,
+  }) async {
+    await db.writeTransaction((txn) async {
+      await txn.execute("UPDATE sessions SET sharedKey = ?, salt = ?, keyEpoch = ?, keyCreateAt = ? WHERE sessionID = ?;", [
+        sharedKey,
+        sharedSalt,
+        keyEpoch,
+        keyCreateAt.millisecondsSinceEpoch,
+        sessionID,
+      ]);
+    });
   }
 
   Future<void> deleteActive() async {

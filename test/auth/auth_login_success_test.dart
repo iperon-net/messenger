@@ -47,7 +47,9 @@ void main() {
         sharedKey BLOB NOT NULL,
         salt BLOB NOT NULL,
         isActive INTEGER NOT NULL,
-        createAt INTEGER NOT NULL
+        createAt INTEGER NOT NULL,
+        keyEpoch INTEGER NOT NULL DEFAULT 0,
+        keyCreateAt INTEGER NOT NULL DEFAULT 0
       )
     ''');
     users = Users(logger: Logger(), db: db);

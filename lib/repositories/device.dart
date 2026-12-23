@@ -202,6 +202,9 @@ class DeviceRepositories {
     if (!await File(path).exists()) return null;
     final account = await openAccountDatabase(accountID, path);
     try {
+      // База неактивного аккаунта может быть на прежней схеме (мигрирует при
+      // входе) — догоняем, иначе getActive с новыми колонками упадёт.
+      await Repositories.accountMigrations().migrate(account);
       final session = await Sessions(logger: logger, db: account, accounts: accounts).getActive();
       return session.sessionID.isEmpty ? null : session;
     } finally {
