@@ -12,7 +12,8 @@ import Security
 /// по каналу `net.iperon.messenger/push`; ищется по keyID — первые 8 байт сессии
 /// из заголовка `p`. Аккаунтов несколько (docs/plans/multi-account.md, этап
 /// 3.3): ключ хранится вместе с аккаунтом (accountID слота) — по нему пуш
-/// знает, чей он; новый ключ аккаунта заменяет только его прежние.
+/// знает, чей он; ключ прежней эпохи (после пересоздания ключа сессии) живёт
+/// до конца серверного окна — стирает Dart по keyID.
 ///
 /// Доступность — `AfterFirstUnlockThisDeviceOnly`: пуши приходят и на
 /// заблокированный телефон, а NSE должен их расшифровать; в бэкапы/на другое
@@ -53,11 +54,23 @@ enum PushKeychain {
   // MARK: - Ключи пушей
 
   static func putKey(keyId: Data, key: Data, account: String, accountName: String) {
-    removeKeys(account: account)
+    // Прежние ключи аккаунта НЕ стираем: в окне после пересоздания ключа
+    // сессии (план 33) сервер ещё запечатывает пуши прежней эпохой — их
+    // стирает Dart ([PushManager.removePushKey]) по истечении окна. Выход
+    // аккаунта чистит всё (removeAccount).
     let id = hex(keyId)
     write(account: keyPrefix + id, value: key)
     write(account: accountPrefix + id, value: Data(account.utf8))
     write(account: namePrefix + account, value: Data(accountName.utf8))
+  }
+
+  /// Один ключ по [keyId] (ключ и его принадлежность аккаунту) — прежняя эпоха
+  /// после серверного окна (5 минут). Отсутствие — не ошибка (SecItemDelete).
+  static func removeKey(keyId: Data, account: String) {
+    let id = hex(keyId)
+    guard let owner = read(account: accountPrefix + id), String(decoding: owner, as: UTF8.self) == account else { return }
+    delete(account: accountPrefix + id)
+    delete(account: keyPrefix + id)
   }
 
   static func key(forId keyId: Data) -> Data? {

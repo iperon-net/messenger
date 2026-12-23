@@ -55,6 +55,16 @@ final class PushBridge {
         accountName: (args["accountName"] as? String) ?? ""
       )
       result(nil)
+    case "removePushKey":
+      // Прежняя эпоха ключа пушей после серверного окна (план 33).
+      guard let args = call.arguments as? [String: Any],
+            let keyId = (args["keyId"] as? FlutterStandardTypedData)?.data
+      else {
+        result(FlutterError(code: "bad_args", message: "keyId required", details: nil))
+        return
+      }
+      PushKeychain.removeKey(keyId: keyId, account: (args["account"] as? String) ?? "")
+      result(nil)
     case "removeAccount":
       // Аккаунт вышел / удалён с устройства: его ключи, аватары, уведомления.
       let account = ((call.arguments as? [String: Any])?["account"] as? String) ?? ""

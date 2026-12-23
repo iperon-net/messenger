@@ -65,6 +65,17 @@ object PushChannel {
                         result.success(null)
                     }
                 }
+                // Прежняя эпоха ключа пушей после серверного окна (план 33).
+                "removePushKey" -> {
+                    val keyId = call.argument<ByteArray>("keyId")
+                    val account = call.argument<String>("account").orEmpty()
+                    if (keyId == null) {
+                        result.error("args", "keyId is required", null)
+                    } else {
+                        PushKeyStore.remove(app, keyId, account)
+                        result.success(null)
+                    }
+                }
                 // Аккаунт вышел / удалён с устройства: его ключи, аватары,
                 // уведомления и шорткаты.
                 "removeAccount" -> {

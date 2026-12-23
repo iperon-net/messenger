@@ -19,8 +19,9 @@ import javax.crypto.spec.GCMParameterSpec
 ///
 /// Аккаунтов на устройстве несколько (docs/plans/multi-account.md, этап 3.3):
 /// ключ хранится на keyID вместе с аккаунтом (локальный `accountID` слота) — по
-/// нему пуш знает, чей он (теги, скрытые профили, переход по тапу). Новый ключ
-/// аккаунта заменяет его прежние (перелогин), ключи других аккаунтов не трогает.
+/// нему пуш знает, чей он (теги, скрытые профили, переход по тапу). Ключ
+/// прежней эпохи (после пересоздания ключа сессии) живёт до конца серверного
+/// окна — стирает Dart по keyID; выход аккаунта чистит всё.
 ///
 /// Здесь же — флаг «включён код-пароль»: тогда уведомления показываются без
 /// имени и текста (аналог Telegram updateDeviceLocked, только на клиенте), — и
@@ -47,8 +48,10 @@ object PushKeyStore {
 
         val prefs = prefs(context)
         val editor = prefs.edit()
-        // Прежние ключи этого аккаунта (до перелогина) — больше не нужны.
-        removeKeys(prefs, editor, account)
+        // Прежние ключи аккаунта НЕ стираем: в окне после пересоздания ключа
+        // сессии (план 33) сервер ещё запечатывает пуши прежней эпохой — их
+        // стирает Dart (PushManager.removePushKey) по истечении окна. Выход
+        // аккаунта чистит всё (removeAccount).
         val id = hex(keyId)
         editor.putString(KEY_PREFIX + id, Base64.encodeToString(wrapped, Base64.NO_WRAP))
         editor.putString(ACCOUNT_PREFIX + id, account)
@@ -91,6 +94,18 @@ object PushKeyStore {
         for (name in prefs.all.keys) {
             if (name.startsWith(KEY_PREFIX) && !prefs.contains(ACCOUNT_PREFIX + name.removePrefix(KEY_PREFIX))) editor.remove(name)
         }
+    }
+
+    /// Один ключ по [keyId] (ключ и его принадлежность аккаунту) — прежняя
+    /// эпоха после серверного окна (5 минут). Отсутствие — не ошибка.
+    fun remove(context: Context, keyId: ByteArray, account: String) {
+        val prefs = prefs(context)
+        val editor = prefs.edit()
+        val id = hex(keyId)
+        if (prefs.getString(ACCOUNT_PREFIX + id, null) != account) return
+        editor.remove(ACCOUNT_PREFIX + id)
+        editor.remove(KEY_PREFIX + id)
+        editor.apply()
     }
 
     fun get(context: Context, keyId: ByteArray): ByteArray? {

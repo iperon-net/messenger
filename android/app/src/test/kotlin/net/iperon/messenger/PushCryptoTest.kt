@@ -18,9 +18,9 @@ class PushCryptoTest {
     fun decryptsAllVectors() {
         for (i in 0 until vectors.length()) {
             val vector = vectors.getJSONObject(i)
-            val session = hex(vector.getString("session"))
-            val opened = PushCrypto.open(vector.getString("p")) { keyId ->
-                assertArrayEquals(session.copyOfRange(0, PushCrypto.KEY_ID_LENGTH), keyId)
+            val keyId = hex(vector.getString("keyId"))
+            val opened = PushCrypto.open(vector.getString("p")) { headerKeyId ->
+                assertArrayEquals(keyId, headerKeyId)
                 hex(vector.getString("pushKey"))
             }
             assertArrayEquals("vector #$i", hex(vector.getString("plaintext")), opened)

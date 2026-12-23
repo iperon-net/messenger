@@ -19,6 +19,7 @@ import 'di.dart';
 import 'platform.dart';
 import 'desktop.dart';
 import 'logger.dart';
+import 'models.dart' as models;
 import 'protobuf.dart';
 import 'protobuf/protos/chats_v1.pb.dart' as pb;
 import 'repositories.dart';
@@ -102,6 +103,11 @@ class PushManager {
   static const _pushKeyInfo = 'iperon-push-v1';
   static const _pushKeyIdLength = 8;
 
+  // Серверное окно прежнего ключа пушей (план 33): 5 минут после активации
+  // нового ключа сервер ещё принимает конверты прежнего — native-хранилище
+  // держит его до конца окна (стирает [removePushKey]).
+  static const _pushKeyWindow = Duration(minutes: 5);
+
   /// Канал `net.iperon.messenger/push` есть на обеих мобильных платформах.
   static bool get _hasNativePush => Platform.isAndroid || Platform.isIOS;
 
@@ -117,6 +123,9 @@ class PushManager {
   // неизменен — в кэш скачиваний за ним не ходим повторно.
   final _avatarPaths = <String, String>{};
   Timer? _apnsRetryTimer;
+  // Таймер стирания пуш-ключа прежней эпохи по истечении серверного окна
+  // (план 33) — один, перезапланируется при повторной синхронизации.
+  Timer? _previousPushKeyTimer;
   bool _started = false;
 
   void Function(String route)? _routeHandler;
@@ -217,33 +226,112 @@ class PushManager {
 
   /// Отдаёт нативу ключ расшифровки пушей текущей сессии, а на разлогине —
   /// стирает (пуши старой сессии больше не расшифруются и не покажутся).
-  /// Ключ = HKDF-SHA256(sharedKey, salt, "iperon-push-v1"), keyID — первые 8 байт
-  /// сессии; формат — internal/crypto/push.go на сервере.
+  /// Ключ = HKDF-SHA256(sharedKey, salt, "iperon-push-v1"), keyID — по эпохе
+  /// ([models.Session.pushKeyID]); формат — internal/crypto/push.go на сервере.
   Future<void> _syncPushKey() async {
     if (!_hasNativePush) return;
 
     try {
       final session = auth.session;
-      if (!auth.isAuthorized || session.session.length < _pushKeyIdLength || session.sharedKey.isEmpty) {
+      if (!auth.isAuthorized || session.sharedKey.isEmpty) {
         await forgetAccount(_account);
         // Разлогинились — непрочитанные старой сессии на иконке не нужны.
         await setBadge(0);
         return;
       }
 
-      final key = await Hkdf(
-        hmac: Hmac.sha256(),
-        outputLength: 32,
-      ).deriveKey(secretKey: SecretKey(session.sharedKey), nonce: session.salt, info: utf8.encode(_pushKeyInfo));
-      await _channel.invokeMethod<void>('setPushKey', {
-        'keyId': Uint8List.fromList(session.session.sublist(0, _pushKeyIdLength)),
-        'key': Uint8List.fromList(await key.extractBytes()),
-        'account': _account,
-        'accountName': await _accountName(),
-      });
+      await _registerPushKey(session);
+      await _forgetPreviousPushKey(session);
     } catch (error, stackTrace) {
       logger.handle(error, stackTrace);
     }
+  }
+
+  /// Регистрирует пуш-ключ сессии [session] в нативе, минуя `auth.session` —
+  /// после пересоздания ключа сессии и ДО отправки `Subscribe`: первый конверт
+  /// новой эпохи активирует ключ на сервере, и пуши, запечатанные новым keyId,
+  /// должны найти его в native-хранилище сразу. Вызывается из [API._rotateSessionKey].
+  Future<void> syncPushKeyFor(models.Session session) async {
+    if (!_hasNativePush) return;
+
+    try {
+      await _registerPushKey(session);
+    } catch (error, stackTrace) {
+      logger.handle(error, stackTrace);
+    }
+  }
+
+  /// Записывает ключ сессии [session] в native-хранилище. Прежние ключи
+  /// аккаунта не стираются: в окне [_pushKeyWindow] сервер ещё запечатывает
+  /// пуши прежним ключом (стирает [_forgetPreviousPushKey]).
+  Future<void> _registerPushKey(models.Session session) async {
+    final keyId = session.pushKeyID;
+    if (keyId.length < _pushKeyIdLength) return;
+
+    final key = await Hkdf(
+      hmac: Hmac.sha256(),
+      outputLength: 32,
+    ).deriveKey(secretKey: SecretKey(session.sharedKey), nonce: session.salt, info: utf8.encode(_pushKeyInfo));
+    await _channel.invokeMethod<void>('setPushKey', {
+      'keyId': Uint8List.fromList(keyId),
+      'key': Uint8List.fromList(await key.extractBytes()),
+      'account': _account,
+      'accountName': await _accountName(),
+    });
+  }
+
+  /// Стирает из native-хранилища ключ прежней эпохи: по истечении
+  /// [_pushKeyWindow] после активации нового — сразу, до конца окна — таймером;
+  /// если приложение умерло до очистки, та же проверка проходит при старте
+  /// ([_syncPushKey]). Эпоха 0 — прежнего нет.
+  Future<void> _forgetPreviousPushKey(models.Session session) async {
+    final epoch = session.keyEpoch;
+    if (epoch <= 0) return;
+
+    final createdAt = session.keyCreatedAt;
+    if (createdAt == null) return;
+
+    final elapsed = DateTime.now().difference(createdAt);
+    if (elapsed >= _pushKeyWindow) {
+      await _forgetPreviousPushKeys(session);
+      return;
+    }
+
+    // Один таймер окна: повторная синхронизация (resume, auth change)
+    // перезапланирует его, а не наслоит.
+    _previousPushKeyTimer?.cancel();
+    _previousPushKeyTimer = Timer(_pushKeyWindow - elapsed, () {
+      _previousPushKeyTimer = null;
+      unawaited(
+        _forgetPreviousPushKeys(session).catchError((Object error, StackTrace stackTrace) {
+          logger.handle(error, stackTrace, "push: remove previous key failed");
+        }),
+      );
+    });
+  }
+
+  /// Стирает ключ прежней эпохи и, если оставались (перезапуски приложения
+  /// между пересозданиями чаще окна), все более старые — их окна давно вышли.
+  Future<void> _forgetPreviousPushKeys(models.Session session) async {
+    for (var e = session.keyEpoch - 1; e >= 0; e--) {
+      await removePushKey(_pushKeyIDForEpoch(session, e));
+    }
+  }
+
+  /// keyId эпохи [epoch] той же сессии: первые 4 байта id сессии + номер эпохи
+  /// (u32 big-endian); для эпохи 0 — первые 8 байт id сессии.
+  Uint8List _pushKeyIDForEpoch(models.Session session, int epoch) {
+    if (epoch == 0) return Uint8List.fromList(session.session.sublist(0, _pushKeyIdLength));
+    final data = ByteData(4)..setUint32(0, epoch, Endian.big);
+    return Uint8List.fromList([...session.session.sublist(0, 4), ...data.buffer.asUint8List()]);
+  }
+
+  /// Стирает из native-хранилища один ключ по [keyId] (ключ и его
+  /// принадлежность аккаунту) — прежнюю эпоху после серверного окна. Отсутствие
+  /// ключа не ошибка: повторные стирания (resume, старт) — no-op.
+  Future<void> removePushKey(Uint8List keyId) async {
+    if (!_hasNativePush) return;
+    await _channel.invokeMethod<void>('removePushKey', {'keyId': keyId, 'account': _account});
   }
 
   /// Подпись аккаунта в уведомлениях (когда их несколько): имя профиля,
@@ -804,6 +892,8 @@ class PushManager {
   static String _hex(List<int> bytes) => bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
 
   Future<void> dispose() async {
+    _previousPushKeyTimer?.cancel();
+    _previousPushKeyTimer = null;
     auth.removeListener(_onAuthChanged);
     _apnsRetryTimer?.cancel();
     _apnsRetryTimer = null;
