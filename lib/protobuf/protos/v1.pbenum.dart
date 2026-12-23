@@ -243,6 +243,11 @@ class MessageType extends $pb.ProtobufEnum {
   static const MessageType TICKET_CLOSE = MessageType._(118, _omitEnumNames ? '' : 'TICKET_CLOSE');
   static const MessageType TICKET_UPDATE = MessageType._(119, _omitEnumNames ? '' : 'TICKET_UPDATE');
 
+  /// Пересоздание ключа сессии (ротация): зашифрованный unary на текущем ключе,
+  /// сервер инкапсулирует под новые пары ML-KEM-768 и подписывает ML-DSA-65.
+  /// См. SessionKeyRotate в auth_v1.proto.
+  static const MessageType SESSION_KEY_ROTATE = MessageType._(120, _omitEnumNames ? '' : 'SESSION_KEY_ROTATE');
+
   static const $core.List<MessageType> values = <MessageType>[
     HEALTHCHECK,
     META_DATA_INFO,
@@ -357,9 +362,10 @@ class MessageType extends $pb.ProtobufEnum {
     TICKET_COMMENT_ADD,
     TICKET_CLOSE,
     TICKET_UPDATE,
+    SESSION_KEY_ROTATE,
   ];
 
-  static final $core.List<MessageType?> _byValue = $pb.ProtobufEnum.$_initByValueList(values, 119);
+  static final $core.List<MessageType?> _byValue = $pb.ProtobufEnum.$_initByValueList(values, 120);
   static MessageType? valueOf($core.int value) => value < 0 || value >= _byValue.length ? null : _byValue[value];
 
   const MessageType._(super.value, super.name);

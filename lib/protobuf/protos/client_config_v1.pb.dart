@@ -64,6 +64,8 @@ class ClientConfig_Response extends $pb.GeneratedMessage {
     $core.bool? screenShareEnabled,
     $core.bool? voiceDictationEnabled,
     $core.bool? videoMessagesEnabled,
+    $core.bool? sessionKeyRotationEnabled,
+    $core.int? sessionKeyRotationDays,
   }) {
     final result = create();
     if (secretChatsEnabled != null) result.secretChatsEnabled = secretChatsEnabled;
@@ -80,6 +82,8 @@ class ClientConfig_Response extends $pb.GeneratedMessage {
     if (screenShareEnabled != null) result.screenShareEnabled = screenShareEnabled;
     if (voiceDictationEnabled != null) result.voiceDictationEnabled = voiceDictationEnabled;
     if (videoMessagesEnabled != null) result.videoMessagesEnabled = videoMessagesEnabled;
+    if (sessionKeyRotationEnabled != null) result.sessionKeyRotationEnabled = sessionKeyRotationEnabled;
+    if (sessionKeyRotationDays != null) result.sessionKeyRotationDays = sessionKeyRotationDays;
     return result;
   }
 
@@ -106,6 +110,8 @@ class ClientConfig_Response extends $pb.GeneratedMessage {
     ..aOB(12, _omitFieldNames ? '' : 'screenShareEnabled', protoName: 'screenShareEnabled')
     ..aOB(13, _omitFieldNames ? '' : 'voiceDictationEnabled', protoName: 'voiceDictationEnabled')
     ..aOB(14, _omitFieldNames ? '' : 'videoMessagesEnabled', protoName: 'videoMessagesEnabled')
+    ..aOB(15, _omitFieldNames ? '' : 'sessionKeyRotationEnabled', protoName: 'sessionKeyRotationEnabled')
+    ..aI(16, _omitFieldNames ? '' : 'sessionKeyRotationDays', protoName: 'sessionKeyRotationDays')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -275,6 +281,31 @@ class ClientConfig_Response extends $pb.GeneratedMessage {
   $core.bool hasVideoMessagesEnabled() => $_has(13);
   @$pb.TagNumber(14)
   void clearVideoMessagesEnabled() => $_clearField(14);
+
+  /// session.keyRotationEnabled — пересоздание ключа сессии включено (новый
+  /// ключ из свежей инкапсуляции ML-KEM-768, заголовок версии 2). По
+  /// умолчанию выключено: 0 и старые серверы без поля — клиент живёт на
+  /// ключе от входа до завершения сессии.
+  @$pb.TagNumber(15)
+  $core.bool get sessionKeyRotationEnabled => $_getBF(14);
+  @$pb.TagNumber(15)
+  set sessionKeyRotationEnabled($core.bool value) => $_setBool(14, value);
+  @$pb.TagNumber(15)
+  $core.bool hasSessionKeyRotationEnabled() => $_has(14);
+  @$pb.TagNumber(15)
+  void clearSessionKeyRotationEnabled() => $_clearField(15);
+
+  /// session.keyRotationDays — срок жизни ключа сессии в днях, после него
+  /// пересоздание при следующем открытии стрима. 0 — срок клиента по
+  /// умолчанию.
+  @$pb.TagNumber(16)
+  $core.int get sessionKeyRotationDays => $_getIZ(15);
+  @$pb.TagNumber(16)
+  set sessionKeyRotationDays($core.int value) => $_setSignedInt32(15, value);
+  @$pb.TagNumber(16)
+  $core.bool hasSessionKeyRotationDays() => $_has(15);
+  @$pb.TagNumber(16)
+  void clearSessionKeyRotationDays() => $_clearField(16);
 }
 
 /// Настройки приложения с сервера (админка → «Настройки», этап 5б плана

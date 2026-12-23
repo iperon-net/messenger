@@ -208,6 +208,10 @@ enum MessageType {
   TICKET_COMMENT_ADD = 117;
   TICKET_CLOSE = 118;
   TICKET_UPDATE = 119;
+  // Пересоздание ключа сессии (ротация): зашифрованный unary на текущем ключе,
+  // сервер инкапсулирует под новые пары ML-KEM-768 и подписывает ML-DSA-65.
+  // См. SessionKeyRotate в auth_v1.proto.
+  SESSION_KEY_ROTATE = 120;
 }
 
 service Iperon {

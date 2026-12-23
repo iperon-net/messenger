@@ -118,3 +118,31 @@ message AuthConfirmation {
   }
 
 }
+
+// Пересоздание ключа сессии (SESSION_KEY_ROTATE): зашифрованный unary на
+// текущем ключе сессии, внутри уже зашифрованного канала. Обмен повторяет
+// вход: свежие пары ML-KEM-768, сервер инкапсулирует под оба публичных ключа
+// и подписывает оба шифротекста тем же ML-DSA-65, что подписывает вход.
+// Новый ключ активируется первым конвертом его эпохи (версия 2 заголовка,
+// обычно Subscribe) — до этого сервер продолжает отвечать прежним.
+message SessionKeyRotate {
+
+  message Request {
+    // Публичные ключи свежих пар ML-KEM-768: декапсуляция первого даёт новый
+    // sharedKey, второго — новую соль (как publicKeySharedKey/publicKeySalt
+    // в AuthConfirmation).
+    bytes publicKeySharedKey = 1;
+    bytes publicKeySalt = 2;
+  }
+
+  message Response {
+    bytes ciphertextSharedKey = 1;
+    bytes ciphertextSalt = 2;
+
+    bytes signatureSharedKey = 3;
+    bytes signatureSalt = 4;
+
+    // Номер эпохи нового ключа: текущая + 1. 0 — ключ от входа.
+    uint32 epoch = 5;
+  }
+}

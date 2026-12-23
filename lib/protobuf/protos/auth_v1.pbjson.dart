@@ -216,3 +216,39 @@ final $typed_data.Uint8List authConfirmationDescriptor =
         'YXR1cmVTaGFyZWRLZXkYBSABKAxSEnNpZ25hdHVyZVNoYXJlZEtleRIkCg1zaWduYXR1cmVTYW'
         'x0GAYgASgMUg1zaWduYXR1cmVTYWx0EhYKBnVzZXJJRBgHIAEoDFIGdXNlcklEEiAKC3Bob25l'
         'TnVtYmVyGAggASgJUgtwaG9uZU51bWJlcg==');
+
+@$core.Deprecated('Use sessionKeyRotateDescriptor instead')
+const SessionKeyRotate$json = {
+  '1': 'SessionKeyRotate',
+  '3': [SessionKeyRotate_Request$json, SessionKeyRotate_Response$json],
+};
+
+@$core.Deprecated('Use sessionKeyRotateDescriptor instead')
+const SessionKeyRotate_Request$json = {
+  '1': 'Request',
+  '2': [
+    {'1': 'publicKeySharedKey', '3': 1, '4': 1, '5': 12, '10': 'publicKeySharedKey'},
+    {'1': 'publicKeySalt', '3': 2, '4': 1, '5': 12, '10': 'publicKeySalt'},
+  ],
+};
+
+@$core.Deprecated('Use sessionKeyRotateDescriptor instead')
+const SessionKeyRotate_Response$json = {
+  '1': 'Response',
+  '2': [
+    {'1': 'ciphertextSharedKey', '3': 1, '4': 1, '5': 12, '10': 'ciphertextSharedKey'},
+    {'1': 'ciphertextSalt', '3': 2, '4': 1, '5': 12, '10': 'ciphertextSalt'},
+    {'1': 'signatureSharedKey', '3': 3, '4': 1, '5': 12, '10': 'signatureSharedKey'},
+    {'1': 'signatureSalt', '3': 4, '4': 1, '5': 12, '10': 'signatureSalt'},
+    {'1': 'epoch', '3': 5, '4': 1, '5': 13, '10': 'epoch'},
+  ],
+};
+
+/// Descriptor for `SessionKeyRotate`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List sessionKeyRotateDescriptor =
+    $convert.base64Decode('ChBTZXNzaW9uS2V5Um90YXRlGl8KB1JlcXVlc3QSLgoScHVibGljS2V5U2hhcmVkS2V5GAEgAS'
+        'gMUhJwdWJsaWNLZXlTaGFyZWRLZXkSJAoNcHVibGljS2V5U2FsdBgCIAEoDFINcHVibGljS2V5'
+        'U2FsdBrQAQoIUmVzcG9uc2USMAoTY2lwaGVydGV4dFNoYXJlZEtleRgBIAEoDFITY2lwaGVydG'
+        'V4dFNoYXJlZEtleRImCg5jaXBoZXJ0ZXh0U2FsdBgCIAEoDFIOY2lwaGVydGV4dFNhbHQSLgoS'
+        'c2lnbmF0dXJlU2hhcmVkS2V5GAMgASgMUhJzaWduYXR1cmVTaGFyZWRLZXkSJAoNc2lnbmF0dX'
+        'JlU2FsdBgEIAEoDFINc2lnbmF0dXJlU2FsdBIUCgVlcG9jaBgFIAEoDVIFZXBvY2g=');

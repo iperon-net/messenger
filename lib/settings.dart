@@ -55,6 +55,13 @@ class Settings extends ChangeNotifier {
     // Демонстрация экрана в звонке: пункт «Поделиться экраном» в меню «Ещё».
     // На старте выключен; сервер дублирует — calls.screenShareEnabled.
     "SCREEN_SHARE_ENABLED": false,
+    // Пересоздание ключа сессии (SessionKeyRotate, заголовок версии 2). На
+    // старте выключено; сервер дублирует — session.keyRotationEnabled.
+    "SESSION_KEY_ROTATION_ENABLED": false,
+    // Срок жизни ключа сессии в днях, после него пересоздание при следующем
+    // открытии стрима. Сервер заменяет — session.keyRotationDays; 0 там —
+    // этот дефолт.
+    "SESSION_KEY_ROTATION_DAYS": 7,
   };
 
   String _getString(String key) => _defaults[key] as String? ?? '';
@@ -183,6 +190,21 @@ class Settings extends ChangeNotifier {
   /// переключает её в режим видео, удержание записывает. Выключены — кнопка
   /// записи остаётся только микрофоном, полученные видео-сообщения играют.
   bool get videoMessagesEnabled => _flag('VIDEO_MESSAGES_ENABLED', (config) => config.videoMessagesEnabled);
+
+  /// Пересоздание ключа сессии включено (админка, `session.keyRotationEnabled`).
+  /// Пока пересозданий не было — заголовки версии 1; выключено — сессия живёт
+  /// на ключе от входа до завершения.
+  bool get sessionKeyRotationEnabled => _flag('SESSION_KEY_ROTATION_ENABLED', (config) => config.sessionKeyRotationEnabled);
+
+  /// Срок жизни ключа сессии в днях: сервер (`session.keyRotationDays`), иначе
+  /// клиентский дефолт — 7 дней. Срок наступил — пересоздание при следующем
+  /// открытии стрима.
+  int get sessionKeyRotationDays => _number('SESSION_KEY_ROTATION_DAYS', _serverConfig?.sessionKeyRotationDays ?? 0, 7);
+
+  /// Debug-переключатель принудительного пересоздания при каждом открытии
+  /// стрима (`.env.development`, только debug) — для e2e, чтобы не ждать срока.
+  /// Настоящий срок и флаг не трогает.
+  bool get debugForceKeyRotation => kDebugMode && dotenv.getBool('DEBUG_FORCE_KEY_ROTATION', fallback: false);
 
   /// Создавать секретные чаты может только Premium (принять — любой).
   bool get secretChatsPremiumOnly => _flag('SECRET_CHATS_PREMIUM_ONLY', (config) => config.secretChatsPremiumOnly);

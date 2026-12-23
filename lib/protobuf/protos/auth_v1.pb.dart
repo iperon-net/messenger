@@ -1045,5 +1045,205 @@ class AuthConfirmation extends $pb.GeneratedMessage {
   static AuthConfirmation? _defaultInstance;
 }
 
+class SessionKeyRotate_Request extends $pb.GeneratedMessage {
+  factory SessionKeyRotate_Request({
+    $core.List<$core.int>? publicKeySharedKey,
+    $core.List<$core.int>? publicKeySalt,
+  }) {
+    final result = create();
+    if (publicKeySharedKey != null) result.publicKeySharedKey = publicKeySharedKey;
+    if (publicKeySalt != null) result.publicKeySalt = publicKeySalt;
+    return result;
+  }
+
+  SessionKeyRotate_Request._();
+
+  factory SessionKeyRotate_Request.fromBuffer($core.List<$core.int> data, [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory SessionKeyRotate_Request.fromJson($core.String json, [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'SessionKeyRotate.Request',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'iperon.v1'), createEmptyInstance: create)
+    ..a<$core.List<$core.int>>(1, _omitFieldNames ? '' : 'publicKeySharedKey', $pb.PbFieldType.OY, protoName: 'publicKeySharedKey')
+    ..a<$core.List<$core.int>>(2, _omitFieldNames ? '' : 'publicKeySalt', $pb.PbFieldType.OY, protoName: 'publicKeySalt')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SessionKeyRotate_Request clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SessionKeyRotate_Request copyWith(void Function(SessionKeyRotate_Request) updates) =>
+      super.copyWith((message) => updates(message as SessionKeyRotate_Request)) as SessionKeyRotate_Request;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static SessionKeyRotate_Request create() => SessionKeyRotate_Request._();
+  @$core.override
+  SessionKeyRotate_Request createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static SessionKeyRotate_Request getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<SessionKeyRotate_Request>(create);
+  static SessionKeyRotate_Request? _defaultInstance;
+
+  /// Публичные ключи свежих пар ML-KEM-768: декапсуляция первого даёт новый
+  /// sharedKey, второго — новую соль (как publicKeySharedKey/publicKeySalt
+  /// в AuthConfirmation).
+  @$pb.TagNumber(1)
+  $core.List<$core.int> get publicKeySharedKey => $_getN(0);
+  @$pb.TagNumber(1)
+  set publicKeySharedKey($core.List<$core.int> value) => $_setBytes(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPublicKeySharedKey() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPublicKeySharedKey() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.List<$core.int> get publicKeySalt => $_getN(1);
+  @$pb.TagNumber(2)
+  set publicKeySalt($core.List<$core.int> value) => $_setBytes(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasPublicKeySalt() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearPublicKeySalt() => $_clearField(2);
+}
+
+class SessionKeyRotate_Response extends $pb.GeneratedMessage {
+  factory SessionKeyRotate_Response({
+    $core.List<$core.int>? ciphertextSharedKey,
+    $core.List<$core.int>? ciphertextSalt,
+    $core.List<$core.int>? signatureSharedKey,
+    $core.List<$core.int>? signatureSalt,
+    $core.int? epoch,
+  }) {
+    final result = create();
+    if (ciphertextSharedKey != null) result.ciphertextSharedKey = ciphertextSharedKey;
+    if (ciphertextSalt != null) result.ciphertextSalt = ciphertextSalt;
+    if (signatureSharedKey != null) result.signatureSharedKey = signatureSharedKey;
+    if (signatureSalt != null) result.signatureSalt = signatureSalt;
+    if (epoch != null) result.epoch = epoch;
+    return result;
+  }
+
+  SessionKeyRotate_Response._();
+
+  factory SessionKeyRotate_Response.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory SessionKeyRotate_Response.fromJson($core.String json, [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'SessionKeyRotate.Response',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'iperon.v1'), createEmptyInstance: create)
+    ..a<$core.List<$core.int>>(1, _omitFieldNames ? '' : 'ciphertextSharedKey', $pb.PbFieldType.OY, protoName: 'ciphertextSharedKey')
+    ..a<$core.List<$core.int>>(2, _omitFieldNames ? '' : 'ciphertextSalt', $pb.PbFieldType.OY, protoName: 'ciphertextSalt')
+    ..a<$core.List<$core.int>>(3, _omitFieldNames ? '' : 'signatureSharedKey', $pb.PbFieldType.OY, protoName: 'signatureSharedKey')
+    ..a<$core.List<$core.int>>(4, _omitFieldNames ? '' : 'signatureSalt', $pb.PbFieldType.OY, protoName: 'signatureSalt')
+    ..aI(5, _omitFieldNames ? '' : 'epoch', fieldType: $pb.PbFieldType.OU3)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SessionKeyRotate_Response clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SessionKeyRotate_Response copyWith(void Function(SessionKeyRotate_Response) updates) =>
+      super.copyWith((message) => updates(message as SessionKeyRotate_Response)) as SessionKeyRotate_Response;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static SessionKeyRotate_Response create() => SessionKeyRotate_Response._();
+  @$core.override
+  SessionKeyRotate_Response createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static SessionKeyRotate_Response getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<SessionKeyRotate_Response>(create);
+  static SessionKeyRotate_Response? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.List<$core.int> get ciphertextSharedKey => $_getN(0);
+  @$pb.TagNumber(1)
+  set ciphertextSharedKey($core.List<$core.int> value) => $_setBytes(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasCiphertextSharedKey() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearCiphertextSharedKey() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.List<$core.int> get ciphertextSalt => $_getN(1);
+  @$pb.TagNumber(2)
+  set ciphertextSalt($core.List<$core.int> value) => $_setBytes(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasCiphertextSalt() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearCiphertextSalt() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.List<$core.int> get signatureSharedKey => $_getN(2);
+  @$pb.TagNumber(3)
+  set signatureSharedKey($core.List<$core.int> value) => $_setBytes(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasSignatureSharedKey() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearSignatureSharedKey() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.List<$core.int> get signatureSalt => $_getN(3);
+  @$pb.TagNumber(4)
+  set signatureSalt($core.List<$core.int> value) => $_setBytes(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasSignatureSalt() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearSignatureSalt() => $_clearField(4);
+
+  /// Номер эпохи нового ключа: текущая + 1. 0 — ключ от входа.
+  @$pb.TagNumber(5)
+  $core.int get epoch => $_getIZ(4);
+  @$pb.TagNumber(5)
+  set epoch($core.int value) => $_setUnsignedInt32(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasEpoch() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearEpoch() => $_clearField(5);
+}
+
+/// Пересоздание ключа сессии (SESSION_KEY_ROTATE): зашифрованный unary на
+/// текущем ключе сессии, внутри уже зашифрованного канала. Обмен повторяет
+/// вход: свежие пары ML-KEM-768, сервер инкапсулирует под оба публичных ключа
+/// и подписывает оба шифротекста тем же ML-DSA-65, что подписывает вход.
+/// Новый ключ активируется первым конвертом его эпохи (версия 2 заголовка,
+/// обычно Subscribe) — до этого сервер продолжает отвечать прежним.
+class SessionKeyRotate extends $pb.GeneratedMessage {
+  factory SessionKeyRotate() => create();
+
+  SessionKeyRotate._();
+
+  factory SessionKeyRotate.fromBuffer($core.List<$core.int> data, [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory SessionKeyRotate.fromJson($core.String json, [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'SessionKeyRotate',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'iperon.v1'), createEmptyInstance: create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SessionKeyRotate clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SessionKeyRotate copyWith(void Function(SessionKeyRotate) updates) =>
+      super.copyWith((message) => updates(message as SessionKeyRotate)) as SessionKeyRotate;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static SessionKeyRotate create() => SessionKeyRotate._();
+  @$core.override
+  SessionKeyRotate createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static SessionKeyRotate getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<SessionKeyRotate>(create);
+  static SessionKeyRotate? _defaultInstance;
+}
+
 const $core.bool _omitFieldNames = $core.bool.fromEnvironment('protobuf.omit_field_names');
 const $core.bool _omitMessageNames = $core.bool.fromEnvironment('protobuf.omit_message_names');
