@@ -632,7 +632,12 @@ final class CdnFakeApi extends FakeApi {
   IperonClient get uploadClient => _uploadClient;
 
   @override
-  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(MessageType type, Uint8List payload, {Duration? timeout}) async {
+  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(
+    MessageType type,
+    Uint8List payload, {
+    Duration? timeout,
+    models.Session? session,
+  }) async {
     unaryCalls.add(FakeApiCall(type, payload));
     if (type == MessageType.UPLOAD_CONFIRM) {
       final request = pb.UploadConfirm_Request.fromBuffer(payload);

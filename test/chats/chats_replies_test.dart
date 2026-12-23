@@ -452,7 +452,12 @@ class _FakeApi implements API {
   final requests = <pb.Messages_Request>[];
 
   @override
-  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(MessageType type, Uint8List payload, {Duration? timeout}) async {
+  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(
+    MessageType type,
+    Uint8List payload, {
+    Duration? timeout,
+    models.Session? session,
+  }) async {
     final request = pb.Messages_Request.fromBuffer(payload);
     requests.add(request);
     return (const APICallStatus(status: APIStatus.success, statusCode: 0), respond!(request).writeToBuffer());

@@ -7,6 +7,7 @@ import 'package:messenger/protobuf/protos/device_info_update_v1.pb.dart';
 import 'package:talker_grpc_logger/talker_grpc_logger.dart';
 
 import 'account_scope.dart';
+import 'auth.dart';
 import 'cdn.dart';
 import 'calls.dart';
 import 'chats/chats_sync.dart';
@@ -16,6 +17,7 @@ import 'client_config.dart';
 import 'models.dart' as models;
 import 'utils.dart';
 import 'crypto.dart';
+import 'crypto/session_key.dart';
 import 'di.dart';
 import 'logger.dart';
 import 'platform.dart';
@@ -232,6 +234,22 @@ class API {
   // пересобирать gRPC-соединение.
   static const Duration _backgroundGrace = Duration(seconds: 3);
 
+  // Пересоздание ключа сессии (план 33): срок ведёт [Settings.sessionKeyRotationDays],
+  // попытка — при открытии стрима до [Subscribe]; обмен и запись — [_rotateSessionKey].
+  late final SessionKeyRotation _keyRotation = SessionKeyRotation(rotate: _rotateSessionKey, days: settings.sessionKeyRotationDays);
+
+  // Таймер «ключу исполнился срок» для долгоживущего соединения (Mac со
+  // свёрнутым окном): закрывает и переоткрывает стрим — пересоздание сделает
+  // [Subscribe] нового открытия. Во время звонка не срабатывает (откладывается
+  // до отбоя, [setCallActive]).
+  Timer? _keyRotationTimer;
+  // Гейт открытия стрима: создаётся синхронно в [_open] и завершается, когда
+  // [_subscribe] этого открытия отработал (пересоздание ключа + Subscribe).
+  // Отправки ждут его, чтобы не класть сообщения в стрим до его Subscribe —
+  // иначе запрос старым ключом встанет в очередь раньше Subscribe и ответ на
+  // него после переключения не расшифруется.
+  Completer<void>? _rotationGate;
+
   // Стрим должен работать, когда пользователь авторизован и приложение на
   // переднем плане ИЛИ идёт активный звонок (см. [_callActive]).
   bool get _shouldRun => _authorized && (_appActive || _callActive);
@@ -333,6 +351,7 @@ class API {
 
   API() {
     logger.debug('API channel target: secure=${settings.apiSecure} ${settings.apiHost}:${settings.apiPort}');
+    settings.addListener(_onSettingsChanged);
 
     client = _createMainClient();
 
@@ -596,11 +615,25 @@ class API {
     if (_callActive == value) return;
     _callActive = value;
     _reconcile();
+
+    // Отбой: таймер срока мог сработать во время звонка (и тогда не был
+    // переустановлен — [_maybeRotateSessionKey] в звонок не заходил) — заводим
+    // заново: при наступившем сроке он переоткроет стрим, иначе дождётся срока.
+    if (!value && settings.sessionKeyRotationEnabled) {
+      _armKeyRotationTimer();
+    }
+  }
+
+  /// Ключ старше срока ([Settings.sessionKeyRotationDays])?
+  bool _keyIsDue() {
+    _keyRotation.days = settings.sessionKeyRotationDays;
+    return _keyRotation.due(_session);
   }
 
   /// Полностью закрывает стрим (в т.ч. broadcast) при завершении приложения
   /// (`AppLifecycleState.detached`).
   Future<void> shutdown() async {
+    settings.removeListener(_onSettingsChanged);
     _appActive = false;
     _session = null;
     _callActive = false;
@@ -650,6 +683,7 @@ class API {
 
     _incoming ??= StreamController<IncomingMessage>.broadcast();
     _outgoing = StreamController<Message>();
+    _rotationGate = Completer<void>();
 
     // Стрим (пере)открывается — до первого входящего мы «соединяемся».
     _setConnectionStatus(ApiConnectionStatus.connecting);
@@ -714,58 +748,277 @@ class API {
   /// новый (живой) стрим, а не роняем подписку. Fire-and-forget: ошибки в лог,
   /// открытие стрима не роняем; прикладные [send] работают независимо.
   void _subscribe() {
+    // Свой гейт этого открытия: завершаем именно его (стрим мог смениться,
+    // пока шла подготовка, — текущий _rotationGate принадлежит уже новому
+    // открытию, и преждевременно открывать его нельзя).
+    final gate = _rotationGate;
     unawaited(
       () async {
-        // _open() вызывается ещё из Auth.initialization() (через setSession),
-        // когда Crypto ещё не зарегистрирован в get_it. Ждём готовности DI,
-        // иначе getIt.get<Crypto>() бросит «not ready yet» и подписка не уйдёт.
-        await getIt.allReady();
+            // _open() вызывается ещё из Auth.initialization() (через setSession),
+            // когда Crypto ещё не зарегистрирован в get_it. Ждём готовности DI,
+            // иначе getIt.get<Crypto>() бросит «not ready yet» и подписка не уйдёт.
+            await getIt.allReady();
 
-        final crypto = getIt.get<Crypto>();
-        final session = _currentSession;
+            final crypto = getIt.get<Crypto>();
 
-        // Send subscribe. background — запущены системой в фоне: стрим нужен, но
-        // presence online сервер не ставит (см. [_presenceForeground]).
-        final background = !await _resolvePresenceForeground();
-        if (background) logger.info('subscribe: background launch, presence stays offline');
-        final encodedSubscribe = await crypto.syncer.encode(
-          session: session,
-          message: Subscribe_Request(
-            background: background,
-            // Десктоп секретные чаты не умеет (docs/plans/desktop-client.md §3.7) —
-            // без capability сервер не выберет его устройством секретного чата.
-            capabilities: [
-              if (AppPlatform.hasSecretChats) secretChatsCapability,
-              callPushEncryptedCapability,
-              groupsCapability,
-              channelsCapability,
-              // Десктоп получает звонки только с этой capability
-              // (сервер, Session.ReceivesCalls); мобильные — всегда.
-              if (AppPlatform.isDesktop && AppPlatform.hasCalls) callsCapability,
-            ],
-          ).writeToBuffer(),
-        );
+            // Пересоздание ключа — до Subscribe: первый конверт новой эпохи
+            // (обычно этот Subscribe) активирует новый ключ на сервере, и переключений
+            // посреди соединения не бывает. Сессию перечитываем — после пересоздания
+            // она с новым ключом и эпохой (конверты версии 2).
+            await _maybeRotateSessionKey();
+            final session = _currentSession;
 
-        final outgoing = _outgoing;
-        if (outgoing == null || outgoing.isClosed) {
-          logger.debug('subscribe skipped: no open stream after encode');
-          return;
-        }
+            // Send subscribe. background — запущены системой в фоне: стрим нужен, но
+            // presence online сервер не ставит (см. [_presenceForeground]).
+            final background = !await _resolvePresenceForeground();
+            if (background) logger.info('subscribe: background launch, presence stays offline');
+            final encodedSubscribe = await crypto.syncer.encode(
+              session: session,
+              message: Subscribe_Request(
+                background: background,
+                // Десктоп секретные чаты не умеет (docs/plans/desktop-client.md §3.7) —
+                // без capability сервер не выберет его устройством секретного чата.
+                capabilities: [
+                  if (AppPlatform.hasSecretChats) secretChatsCapability,
+                  callPushEncryptedCapability,
+                  groupsCapability,
+                  channelsCapability,
+                  // Десктоп получает звонки только с этой capability
+                  // (сервер, Session.ReceivesCalls); мобильные — всегда.
+                  if (AppPlatform.isDesktop && AppPlatform.hasCalls) callsCapability,
+                ],
+              ).writeToBuffer(),
+            );
 
-        outgoing.add(Message(messageType: MessageType.SUBSCRIBE, message: encodedSubscribe));
-        // «queued», а не «sent»: gRPC-стрим ленивый, сообщение уходит из буфера
-        // _outgoing только когда соединение реально установится. Если коннект
-        // упадёт — буфер выбросится, и subscribe переотправится на следующем _open.
-        logger.debug('subscribe queued to stream');
+            final outgoing = _outgoing;
+            if (outgoing == null || outgoing.isClosed) {
+              logger.debug('subscribe skipped: no open stream after encode');
+              return;
+            }
 
-        // DEVICE_INFO_UPDATE троттлится (см. _deviceInfoUpdateInterval): SUBSCRIBE
-        // обязателен на каждое открытие стрима, а инфо об устройстве меняется
-        // редко — незачем слать её при каждом переподключении/resume из фона.
-        await _sendDeviceInfoUpdate(crypto: crypto, session: session);
-      }().catchError((Object error, StackTrace stackTrace) {
-        logger.handle(error, stackTrace);
-      }),
+            outgoing.add(Message(messageType: MessageType.SUBSCRIBE, message: encodedSubscribe));
+            // «queued», а не «sent»: gRPC-стрим ленивый, сообщение уходит из буфера
+            // _outgoing только когда соединение реально установится. Если коннект
+            // упадёт — буфер выбросится, и subscribe переотправится на следующем _open.
+            logger.debug('subscribe queued to stream');
+
+            // Гейт открываем сразу после Subscribe: пересоздание ключа уже
+            // отработало, и отправки могут идти. DEVICE_INFO_UPDATE ниже может
+            // быть медленным (SQLite, платформенные каналы) — отправки за ним
+            // стоять не должны. whenComplete ниже остаётся запасным: ошибка до
+            // этой точки всё равно откроет гейт.
+            _completeRotationGate();
+
+            // DEVICE_INFO_UPDATE троттлится (см. _deviceInfoUpdateInterval): SUBSCRIBE
+            // обязателен на каждое открытие стрима, а инфо об устройстве меняется
+            // редко — незачем слать её при каждом переподключении/resume из фона.
+            await _sendDeviceInfoUpdate(crypto: crypto, session: session);
+          }()
+          .catchError((Object error, StackTrace stackTrace) {
+            logger.handle(error, stackTrace);
+          })
+          .whenComplete(() {
+            if (gate != null && !gate.isCompleted) gate.complete();
+          }),
     );
+  }
+
+  /// Открывает гейт [_rotationGate]: подготовка этого открытия стрима
+  /// (пересоздание ключа + Subscribe) завершилась — или не понадобилась.
+  void _completeRotationGate() {
+    final gate = _rotationGate;
+    if (gate != null && !gate.isCompleted) gate.complete();
+  }
+
+  /// Пересоздание ключа при открытии стрима (план 33): флаг сервера
+  /// (`session.keyRotationEnabled`) включён и ключ старше срока — попытка;
+  /// debug-переключатель форсирует без ожидания срока. После решения заводим
+  /// таймер на момент «ключу исполнился срок» — для долгоживущего соединения.
+  /// Во время звонка пересоздание откладывается: таймер не срабатывает
+  /// ([_onKeyAgeElapsed]), [setCallActive] переоткроет стрим после отбоя.
+  Future<void> _maybeRotateSessionKey() async {
+    _keyRotation.days = settings.sessionKeyRotationDays;
+    if (!settings.sessionKeyRotationEnabled) {
+      _keyRotationTimer?.cancel();
+      _keyRotationTimer = null;
+      return;
+    }
+    // Во время звонка не трогаем — откладываем до отбоя ([setCallActive]
+    // переоткроет стрим, если срок настал): пересоздание переоткрывает стрим
+    // до Subscribe, а звонку важна непрерывность соединения.
+    if (_callActive) return;
+
+    await _keyRotation.run(_session, force: settings.debugForceKeyRotation);
+    _armKeyRotationTimer();
+  }
+
+  /// Сам обмен пересоздания ([SessionKeyRotation.rotate]): общий протокол с
+  /// входом (session_key.dart), запрос и ответ — unary под текущим ключом
+  /// (сервер отвечает тем, которым расшифровал запрос). Новый ключ пишется в
+  /// SQLite и в память — следующий конверт стрима ([Subscribe]) шифруется им
+  /// и активирует ключ на сервере. Неудача — null: клиент остаётся на текущем
+  /// ключе и повторяет при следующем открытии стрима, разлогина не бывает.
+  Future<models.Session?> _rotateSessionKey() async {
+    final session = _session;
+    if (session == null || session.sessionID.isEmpty) return null;
+    // Репозиторий снимаем до обмена: смена аккаунта среди асинхронных
+    // ожиданий подменила бы и его — писать новый ключ пришлось бы в базу
+    // уже другого аккаунта.
+    final repositories = getIt.get<Repositories>();
+
+    try {
+      final serverPublicKey = await sessionServerPublicKey();
+      // За время метаданных сессия могла смениться — обмен дальше ведётся
+      // зафиксированной сессией (и её репозиторием): запрос уйдёт её ключом,
+      // сервер пересоздаст её ключ, а не ключ случайно активной сессии.
+      // Сравнение по sessionID: объект сессии мог замениться тем же
+      // (Auth.refresh перечитал базу) — это не смена аккаунта.
+      final current = _session;
+      if (current == null || !listEquals(current.sessionID, session.sessionID)) {
+        logger.debug('session key: session changed during metadata, aborting');
+        return null;
+      }
+      final pairs = generateSessionKeyPairs();
+
+      final (status, responsePayload) = await unaryEncodedWithResponse(
+        MessageType.SESSION_KEY_ROTATE,
+        SessionKeyRotate_Request(publicKeySharedKey: pairs.publicKeySharedKey, publicKeySalt: pairs.publicKeySalt).writeToBuffer(),
+        session: session,
+      );
+      if (status.status != APIStatus.success || responsePayload == null) {
+        logger.debug('session key: rotate request failed (${status.error})');
+        return null;
+      }
+
+      final response = SessionKeyRotate_Response.fromBuffer(responsePayload);
+      final (:sharedKey, :sharedSalt) = completeSessionKeyExchange(
+        serverPublicKey: serverPublicKey,
+        pairs: pairs,
+        ciphertextSharedKey: response.ciphertextSharedKey,
+        signatureSharedKey: response.signatureSharedKey,
+        ciphertextSalt: response.ciphertextSalt,
+        signatureSalt: response.signatureSalt,
+      );
+
+      // Запись одной транзакцией и в память; Auth.refresh() перечитает сессию
+      // из БД (та же sessionID — стрим не переоткрывает, [API.setSession]).
+      final keyCreateAt = DateTime.now();
+      await repositories.sessions.rotateKey(
+        sessionID: session.sessionID,
+        sharedKey: sharedKey,
+        sharedSalt: sharedSalt,
+        keyEpoch: response.epoch,
+        keyCreateAt: keyCreateAt,
+      );
+
+      // За время обмена вышел логин или сменился аккаунт — ключ записан в базу
+      // своей сессии (там он подхватится при следующем входе), но память и
+      // пуш-ключ текущей сессии не трогаем.
+      if (!identical(_session, session)) {
+        logger.debug('session key: rotated session is no longer current');
+        return null;
+      }
+
+      final updated = session.copyWith(
+        sharedKey: sharedKey,
+        salt: sharedSalt,
+        keyEpoch: response.epoch,
+        keyCreateAt: keyCreateAt.millisecondsSinceEpoch,
+      );
+      // Пуш-ключ новой эпохи — в native-хранилище ДО публикации сессии в
+      // память (параллельный unary-запрос может активировать новый ключ на
+      // сервере раньше Subscribe) и ДО самого Subscribe: пуши под новым keyId
+      // должны находить его сразу. Ошибка регистрации не срывает ротацию —
+      // до следующей синхронизации пуши возьмут запасной текст; прежний ключ
+      // натив сотрёт PushManager по истечении окна.
+      if (getIt.isRegistered<PushManager>()) {
+        await getIt.get<PushManager>().syncPushKeyFor(updated);
+      }
+      // Регистрация — await: за это время вышел логин или сменился аккаунт.
+      // (Смена объекта при том же sessionID — Auth.refresh — не смена
+      // аккаунта: запись ниже идёт той же сессией.)
+      final sessionNow = _session;
+      if (sessionNow == null || !listEquals(sessionNow.sessionID, session.sessionID)) {
+        logger.debug('session key: session changed during push key sync, aborting');
+        return null;
+      }
+
+      _session = updated;
+      // Только номера: ключи и их производные в лог не попадают.
+      logger.info('session key: rotated ${session.keyEpoch} → ${response.epoch}');
+      unawaited(
+        getIt.get<Auth>().refresh().then(
+          (_) {},
+          onError: (Object error, StackTrace stackTrace) {
+            logger.handle(error, stackTrace, "session key: auth refresh failed");
+          },
+        ),
+      );
+
+      return updated;
+    } catch (error, stackTrace) {
+      logger.handle(error, stackTrace, "session key: rotation failed");
+      return null;
+    }
+  }
+
+  /// Таймер на момент «ключу исполнился срок»: долгоживущее соединение
+  /// закрывается и переоткрывается (`_close` → `_reconcile`) — пересоздание
+  /// сделает [Subscribe] нового открытия. Во время звонка таймер не срабатывает:
+  /// откладываем до отбоя ([setCallActive]); при закрытом стриме и так
+  /// пересоздаст следующее открытие.
+  void _armKeyRotationTimer() {
+    _keyRotationTimer?.cancel();
+    _keyRotationTimer = null;
+    if (!settings.sessionKeyRotationEnabled || !_authorized) return;
+
+    final createdAt = _session?.keyCreatedAt;
+    if (createdAt == null) return;
+
+    final delay = createdAt.add(Duration(days: settings.sessionKeyRotationDays)).difference(DateTime.now());
+    if (delay <= Duration.zero) {
+      // Срок уже наступил (например, был отложен звонком). Переоткрываем
+      // живой стрим без звонка, только если следующее открытие реально
+      // начнёт пересоздание: после неудачной попытки идёт часовая пауза —
+      // переоткрытие без ротации сложилось бы в цикл «открыл-закрыл».
+      final cooldown = _keyRotation.cooldownRemaining();
+      if (cooldown != null) {
+        _keyRotationTimer = Timer(cooldown, _onKeyAgeElapsed);
+        return;
+      }
+      if (_isRunning && !_callActive) unawaited(_pause().then((_) => _reconcile()));
+      return;
+    }
+    _keyRotationTimer = Timer(delay, _onKeyAgeElapsed);
+  }
+
+  void _onKeyAgeElapsed() {
+    _keyRotationTimer = null;
+    // Во время звонка не трогаем — отложим до отбоя ([setCallActive]).
+    if (_callActive || !_shouldRun || !_isRunning) return;
+    // Конфиг мог поменяться, пока таймер висел (срок увеличили, ротацию
+    // выключили) — срок всё ещё актуален?
+    if (!_keyIsDue()) {
+      _armKeyRotationTimer();
+      return;
+    }
+    // Мягкое переоткрытие (_pause, не _close): контроллер статуса соединения
+    // и broadcast incoming переживают его — подписчики ConnectionCubit и
+    // кубитов не остаются на закрытом стриме.
+    unawaited(_pause().then((_) => _reconcile()));
+  }
+
+  /// Флаг и срок пересоздания приходят с сервера через [Settings] — при их
+  /// изменении пересчитываем таймер срока (включение на живом стриме, снятие
+  /// при выключении).
+  void _onSettingsChanged() {
+    if (!_authorized) return;
+    if (!settings.sessionKeyRotationEnabled) {
+      _keyRotationTimer?.cancel();
+      _keyRotationTimer = null;
+      return;
+    }
+    if (_isRunning) _armKeyRotationTimer();
   }
 
   /// Ставит в очередь DEVICE_INFO_UPDATE, но не чаще раза в
@@ -1081,17 +1334,8 @@ class API {
   /// фон) — сообщение отбрасывается с логом, а не поднимает соединение «из
   /// ниоткуда». Если работать должен, но соединение сейчас переустанавливается,
   /// поднимает его и ставит сообщение в очередь.
-  void send(Message message) {
-    if (!_shouldRun) {
-      logger.warning('send() dropped: stream is not running (authorized=$_authorized, foreground=$_appActive)');
-      return;
-    }
-
-    if (!_isRunning) {
-      _open();
-    }
-
-    _outgoing?.add(message);
+  Future<void> send(Message message) {
+    return _sendWithBarrier((session) async => message);
   }
 
   /// Шифрует [payload] сессионным ключом, упаковывает в [Message] с заданным
@@ -1105,9 +1349,71 @@ class API {
   Future<void> sendEncoded(MessageType type, Uint8List payload) async {
     final crypto = getIt.get<Crypto>();
 
-    final encoded = await crypto.syncer.encode(session: _currentSession, message: payload);
+    return _sendWithBarrier((session) async {
+      // Шифруем ПОСЛЕ барьера — сессия на момент добавления в стрим
+      // актуальна: иначе сообщение, зашифрованное старым ключом до
+      // начавшегося пересоздания, попало бы в стрим, чей Subscribe уйдёт
+      // новым ключом, и ответ на него клиент не расшифровал бы.
+      final encoded = await crypto.syncer.encode(session: session, message: payload);
+      return Message(messageType: type, message: encoded);
+    });
+  }
 
-    send(Message(messageType: type, message: encoded));
+  /// Общий путь отправки в стрим с барьером пересоздания ключа (план 33):
+  /// пока идёт попытка, начатая при открытии стрима, отправка ждёт её —
+  /// запрос, ушедший под старым ключом по стриму, чей Subscribe уйдёт уже
+  /// новым ключом, получит ответ, который клиент после переключения не
+  /// откроет. Unary-вызовы барьер не проходят: они снимают сессию в момент
+  /// вызова, а окно прежнего ключа на сервере их покрывает. Сообщение строит
+  /// [build] после второго барьера — со свежей [_currentSession].
+  Future<void> _sendWithBarrier(Future<Message> Function(models.Session session) build) async {
+    // Сессия фиксируется на весь барьер: пока ждём ротацию/гейт, аккаунт мог
+    // смениться — запрос предыдущего аккаунта не должен уйти от нового.
+    final session = _currentSession;
+
+    await _keyRotation.busy;
+
+    if (!_shouldRun) {
+      logger.warning('send() dropped: stream is not running (authorized=$_authorized, foreground=$_appActive)');
+      return;
+    }
+
+    final opened = !_isRunning;
+    if (opened) {
+      _open();
+    }
+
+    // Стрим открыли из-под этого запроса (или его _subscribe ещё готовится —
+    // см. [_rotationGate]): ждём, пока это открытие отработает пересоздание
+    // и уйдёт Subscribe, — сообщение встанет в очередь уже после Subscribe
+    // и актуальным ключом.
+    await _keyRotation.busy;
+    final gate = _rotationGate;
+    if (gate != null && !gate.isCompleted) await gate.future;
+
+    // Аккаунт сменился за время ожиданий — сообщение не наше. Успешная ротация
+    // заменяет объект сессии новым (та же sessionID, новая эпоха) — это не
+    // смена аккаунта: шифруем актуальной сессией (ключ новой эпохи совпадает
+    // с тем, чем подписан стрим).
+    if (!listEquals(session.sessionID, _currentSession.sessionID)) {
+      logger.debug('send() dropped: session changed while waiting for the rotation barrier');
+      return;
+    }
+
+    final outgoing = _outgoing;
+    if (outgoing == null || outgoing.isClosed) {
+      logger.debug('send() dropped: stream is gone after rotation barrier');
+      return;
+    }
+
+    final message = await build(_currentSession);
+    // Пока строили, стрим мог смениться (пауза/переподключение) — в новый
+    // outgoing сообщение старым контроллером не кладём.
+    if (!identical(outgoing, _outgoing) || outgoing.isClosed) {
+      logger.debug('send() dropped: stream changed while encoding');
+      return;
+    }
+    outgoing.add(message);
   }
 
   /// Как [sendEncoded], но отправляет запрос unary-вызовом (`client.unary`), а не
@@ -1156,11 +1462,19 @@ class API {
   /// `UPLOAD_CONFIRM`, который должен вернуть `CDN`). [unaryEncoded] его
   /// специально отбрасывает и трогать не нужно — большинству unary-вызовов
   /// тело ответа не требуется.
-  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(MessageType type, Uint8List payload, {Duration? timeout}) async {
+  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(
+    MessageType type,
+    Uint8List payload, {
+    Duration? timeout,
+    models.Session? session,
+  }) async {
     final crypto = getIt.get<Crypto>();
-    final session = _currentSession;
+    // Явная сессия — для долгих обменов (пересоздание ключа): запрос и ответ
+    // обязаны пойти ключом сессии, зафиксированной в начале обмена, а не той,
+    // что окажется активной к моменту вызова.
+    final resolved = session ?? _currentSession;
 
-    final encoded = await crypto.syncer.encode(session: session, message: payload);
+    final encoded = await crypto.syncer.encode(session: resolved, message: payload);
 
     Uint8List? responsePayload;
     final status = await call(() async {
@@ -1168,9 +1482,9 @@ class API {
         Message(messageType: type, message: encoded),
         options: _unaryCallOptions(timeout),
       );
-      final decoded = await crypto.syncer.decode(session: session, message: Uint8List.fromList(response.message));
+      final decoded = await crypto.syncer.decode(session: resolved, message: Uint8List.fromList(response.message));
       responsePayload = Uint8List.fromList(decoded);
-    }, session: _session == null ? null : session);
+    }, session: _session == null ? null : resolved);
 
     return (status, responsePayload);
   }
@@ -1226,6 +1540,10 @@ class API {
 
     final outgoing = _outgoing;
     _outgoing = null;
+    // Ожидающие гейт отправки не должны зависнуть навсегда — завершаем его
+    // до обнуления; они после ожидания увидят сменившийся стрим и выйдут.
+    _completeRotationGate();
+    _rotationGate = null;
 
     await subscription?.cancel();
     if (outgoing != null && !outgoing.isClosed) {
@@ -1261,6 +1579,10 @@ class API {
     _reconnectTimer = null;
     _pauseTimer?.cancel();
     _pauseTimer = null;
+    // Пересоздание ключа планирует следующее открытие стрима — таймер срока
+    // при закрытии снимается, заново заведёт [Subscribe] ([_maybeRotateSessionKey]).
+    _keyRotationTimer?.cancel();
+    _keyRotationTimer = null;
 
     await _teardownStream();
 

@@ -1075,7 +1075,12 @@ final class CallsFakeApi extends FakeApi {
   void setCallActive(bool active) => callActive.add(active);
 
   @override
-  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(MessageType type, Uint8List payload, {Duration? timeout}) async {
+  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(
+    MessageType type,
+    Uint8List payload, {
+    Duration? timeout,
+    models.Session? session,
+  }) async {
     if (type != MessageType.CALL_TOKEN) return super.unaryEncodedWithResponse(type, payload, timeout: timeout);
     unaryCalls.add(FakeApiCall(type, payload));
     tokenTimeouts.add(timeout);

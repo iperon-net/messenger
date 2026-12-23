@@ -106,7 +106,12 @@ base class FakeApi implements API {
   }
 
   @override
-  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(MessageType type, Uint8List payload, {Duration? timeout}) async {
+  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(
+    MessageType type,
+    Uint8List payload, {
+    Duration? timeout,
+    Session? session,
+  }) async {
     unaryCalls.add(FakeApiCall(type, payload));
     unaryTimeouts.add(timeout);
     final results = _unaryResults[type];

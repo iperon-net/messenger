@@ -75,7 +75,12 @@ final class _GatedApi extends FakeApi {
   Completer<void>? hold;
 
   @override
-  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(MessageType type, Uint8List payload, {Duration? timeout}) async {
+  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(
+    MessageType type,
+    Uint8List payload, {
+    Duration? timeout,
+    Session? session,
+  }) async {
     final result = await super.unaryEncodedWithResponse(type, payload, timeout: timeout);
     final gate = hold;
     if (type == MessageType.TICKET_COMMENT_ADD && gate != null) await gate.future;

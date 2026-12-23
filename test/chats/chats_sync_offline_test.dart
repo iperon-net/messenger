@@ -1404,7 +1404,12 @@ final class GatedFakeApi extends FakeApi {
   }
 
   @override
-  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(MessageType type, Uint8List payload, {Duration? timeout}) async {
+  Future<(APICallStatus, Uint8List?)> unaryEncodedWithResponse(
+    MessageType type,
+    Uint8List payload, {
+    Duration? timeout,
+    models.Session? session,
+  }) async {
     if (type == MessageType.MESSAGES && _messageReleases.isNotEmpty) {
       await _messageReleases.first.future;
     }
