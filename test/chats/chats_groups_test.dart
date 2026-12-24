@@ -63,6 +63,15 @@ void main() {
       );
     ''');
     await db.execute('''
+      CREATE TABLE callLogs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, callID TEXT NOT NULL DEFAULT '', ownerID BLOB NOT NULL DEFAULT X'',
+        userID BLOB NOT NULL, displayName TEXT NOT NULL DEFAULT '', direction TEXT NOT NULL,
+        video INTEGER NOT NULL DEFAULT 0, missed INTEGER NOT NULL DEFAULT 0,
+        durationSeconds INTEGER NOT NULL DEFAULT 0, createdAt INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0,
+        chatID BLOB NULL
+      );
+    ''');
+    await db.execute('''
       CREATE TABLE chatPendingReactions (
         userID BLOB NOT NULL, chatID BLOB NOT NULL, messageID INTEGER NOT NULL, emojis TEXT NOT NULL, createdAt INTEGER NOT NULL,
         PRIMARY KEY (userID, chatID, messageID)

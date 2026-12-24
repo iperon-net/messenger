@@ -33,7 +33,7 @@ void main() {
     api = FakeApi();
     calls = HistoryFakeCalls();
     repositories = HistoryRepositories(SqliteDatabase(path: ':memory:'));
-    await repositories.db.execute('CREATE TABLE callLogs (id INTEGER);');
+    await repositories.db.execute('CREATE TABLE callLogs (id INTEGER, userID BLOB NOT NULL DEFAULT X\'\');');
     repositories.callLogs.items = [
       models.CallLog(
         id: 1,
@@ -157,7 +157,8 @@ void main() {
         id INTEGER PRIMARY KEY AUTOINCREMENT, callID TEXT NOT NULL DEFAULT '', ownerID BLOB NOT NULL DEFAULT X'',
         userID BLOB NOT NULL, displayName TEXT NOT NULL DEFAULT '', direction TEXT NOT NULL,
         video INTEGER NOT NULL DEFAULT 0, missed INTEGER NOT NULL DEFAULT 0,
-        durationSeconds INTEGER NOT NULL DEFAULT 0, createdAt INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0
+        durationSeconds INTEGER NOT NULL DEFAULT 0, createdAt INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0,
+        chatID BLOB NULL
       );
     ''');
     final store = CallLogs(logger: Logger(), db: db);

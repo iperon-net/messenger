@@ -1605,6 +1605,15 @@ Future<void> createSchema(SqliteDatabase db) async {
     );
   ''');
   await db.execute('''
+      CREATE TABLE callLogs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, callID TEXT NOT NULL DEFAULT '', ownerID BLOB NOT NULL DEFAULT X'',
+        userID BLOB NOT NULL, displayName TEXT NOT NULL DEFAULT '', direction TEXT NOT NULL,
+        video INTEGER NOT NULL DEFAULT 0, missed INTEGER NOT NULL DEFAULT 0,
+        durationSeconds INTEGER NOT NULL DEFAULT 0, createdAt INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0,
+        chatID BLOB NULL
+      );
+    ''');
+  await db.execute('''
     CREATE TABLE chatOutbox (
       userID BLOB NOT NULL, randomID INTEGER NOT NULL, chatID BLOB NULL, peerUserID BLOB NULL, content BLOB NOT NULL,
       silent INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0, createdAt INTEGER NOT NULL, media TEXT NOT NULL DEFAULT '',

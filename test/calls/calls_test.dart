@@ -1180,7 +1180,7 @@ final class FakeCallLogs implements CallLogs {
   final logs = <models.CallLog>[];
 
   @override
-  Future<void> insert({required List<int> ownerID, required models.CallLog log}) async {
+  Future<void> insert({required List<int> ownerID, required models.CallLog log, List<int>? chatID}) async {
     logs.add(log);
   }
 
