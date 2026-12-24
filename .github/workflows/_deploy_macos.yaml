@@ -61,7 +61,10 @@ env:
 jobs:
   macos:
     name: Build, notarize and publish
-    runs-on: xcode-27
+    # macOS-релиз на macos-26 (Xcode 26.6): 24.12.2026 xcode-27 не отдавал
+    # раннеры macOS-job'ам, macos-26 не подводил. Тёплый кэш читает у
+    # warm_cache (макос-половина тоже на macos-26, ключи без xcode27-токена).
+    runs-on: macos-26
     timeout-minutes: 60
     env:
       HAS_DEVELOPER_ID: ${{ secrets.macos_developer_id_p12_base64 != '' }}
@@ -101,10 +104,10 @@ jobs:
           path: |
             build/macos/Build
             build/macos/SourcePackages
-          key: dd-macos-${{ runner.os }}-xcode27-${{ inputs.flutter_version }}-${{ hashFiles('pubspec.lock', 'macos/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          key: dd-macos-${{ runner.os }}-${{ inputs.flutter_version }}-${{ hashFiles('pubspec.lock', 'macos/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            dd-macos-${{ runner.os }}-xcode27-${{ inputs.flutter_version }}-
-            dd-macos-${{ runner.os }}-xcode27-
+            dd-macos-${{ runner.os }}-${{ inputs.flutter_version }}-
+            dd-macos-${{ runner.os }}-
 
       - name: Import Developer ID certificate
         if: env.HAS_DEVELOPER_ID == 'true'

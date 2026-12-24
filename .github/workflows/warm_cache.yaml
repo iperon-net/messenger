@@ -161,7 +161,11 @@ jobs:
   # заново.
   macos:
     name: Warm caches (macOS)
-    runs-on: xcode-27
+    # macOS-половина сознательно на macos-26: 24.12.2026 xcode-27 не отдал
+    # раннер macOS-job ни в одной из 4 попыток (iOS прошла), macos-26 не
+    # подводил весь месяц. Ключи ниже без xcode27-токена: кэш собран Xcode 26.6,
+    # подмешивать его в xcode-27-сборки нельзя.
+    runs-on: macos-26
     timeout-minutes: 35
     steps:
       - name: Checkout
@@ -194,10 +198,10 @@ jobs:
           path: |
             build/macos/Build
             build/macos/SourcePackages
-          key: dd-macos-${{ runner.os }}-xcode27-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'macos/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          key: dd-macos-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'macos/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            dd-macos-${{ runner.os }}-xcode27-${{ env.FLUTTER_VERSION }}-
-            dd-macos-${{ runner.os }}-xcode27-
+            dd-macos-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-
+            dd-macos-${{ runner.os }}-
 
       - name: Build macOS app
         env:
