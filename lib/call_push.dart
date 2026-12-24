@@ -502,8 +502,7 @@ class CallPush {
         // iOS CallKit активировал/деактивировал аудиосессию (provider
         // didActivate/didDeactivate) — синхронно открываем/закрываем
         // WebRTC-аудиодвижок LiveKit (см. Calls.setAudioEngineActive).
-        logger.info('call: ToggleAudioSession event received (isActive=$isActive)');
-        await calls.setAudioEngineActive(isActive);
+        await calls.setAudioEngineActive(isActive, source: 'callkit-event');
       case CallEventActionCallEnded(:final callKitParams):
         // ENDED приходит и на программный endCall (снимок звонка уже ended/idle, баннер
         // сняли сами — форк плагина шлёт ENDED вместо DECLINE, см.
@@ -635,8 +634,11 @@ class CallPush {
         // setAudioEngineActive идемпотентна и ждёт готовности WebRTC-фабрики (тот
         // же мемоизированный init, что и коннект), поэтому безопасна и если живой
         // `didActivate` всё же придёт следом. На Android no-op (там движком рулит
-        // сам LiveKit в `automatic`).
-        if (Platform.isIOS) await calls.setAudioEngineActive(true);
+        // сам LiveKit в `automatic`). source=cold-start: движок включается, но
+        // нативной активацией сессии это не подтверждается — решает watchdog
+        // ([Calls._callKitActivationWatchdog]) по фактическому вводу сессии
+        // (IPR-7Q82Q1).
+        if (Platform.isIOS) await calls.setAudioEngineActive(true, source: 'cold-start');
         return;
       }
     } catch (error, stackTrace) {

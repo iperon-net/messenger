@@ -195,6 +195,23 @@ class CallAudioDiagnostics {
     getIt.get<Logger>().info('CALLAUDIO session[$reason] ${await describeSession()}');
   }
 
+  /// Фактическое число входных каналов активной аудиосессии (iOS); `null` —
+  /// прочитать нечего (не iOS, сессия ещё не настроена, ошибка канала). Для
+  /// watchdog-а активации CallKit в [Calls]: `0` — ввода нет, микрофон работать
+  /// не может (IPR-7Q82Q1: 13 c звонка с tx=0 при `0in in=[]`).
+  static Future<int?> inputChannelCount() async {
+    if (!Platform.isIOS) return null;
+    try {
+      final state = await _channel.invokeMapMethod<dynamic, dynamic>('sessionState');
+      if (state == null) return null;
+      final inputs = _num(state['inputChannels']);
+      return inputs?.toInt();
+    } catch (error, stackTrace) {
+      getIt.get<Logger>().handle(error, stackTrace);
+      return null;
+    }
+  }
+
   /// Строка состояния аудиосессии платформы; `n/a`, где прочитать нечего.
   static Future<String> describeSession() async {
     try {

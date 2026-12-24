@@ -762,8 +762,79 @@ class Calls {
   // `externalCallSystem` (сессией владеет внешняя система), а этот флаг решает,
   // КТО активирует сессию: CallKit (true → гейт движка по `didActivate`) или мы
   // сами нативно (false → см. [_iosManualAudioSession]). Ставится в
-  // [acceptFromPush] (true), сбрасывается в [_teardown] (false).
+  // [acceptFromPush]/[_onRing] после гардов занятости (push чужого или занятого
+  // звонка не должен переводить уже идущий звонок в CallKit-режим), сбрасывается
+  // в [_teardown] (false).
   bool _viaCallKit = false;
+
+  // iOS: звонок, для которого пришла активация CallKit (`ToggleAudioSession
+  // isActive=true`). Событие не несёт callId — привязываем к снимку на момент
+  // получения; по нему [_configureIosAudioForCall] не глушит уже включённый
+  // движок (ранний `didActivate` мог обогнать конфигурацию). Сбрасывается в
+  // [_teardown].
+  String _callKitActivatedCallId = '';
+
+  // iOS: watchdog активации CallKit (см. [_callKitActivationWatchdog]) —
+  // запускается после подключения комнаты, отменяется в [_teardown] и при
+  // снятии удержания ([_checkHold] перезапускает коротким).
+  Timer? _audioWatchdogTimer;
+
+  // Поколение watchdog-а: любое событие движка (didActivate/didDeactivate,
+  // teardown, смена звонка) инвалидирует выполняющуюся попытку — отмены таймера
+  // мало: попытка может висеть в `await inputChannelCount()` или ручной
+  // активации (третье ревью №2).
+  int _audioWatchdogGeneration = 0;
+
+  // Активация CallKit для отложенного push-accept (`acceptFromPush` без
+  // fromUserID): `didActivate` приходит ДО `_viaCallKit` и до ring —
+  // запоминаем, чтобы конфигурация не заглушила движок (третье ревью №3).
+  bool _pushAcceptedActivationSeen = false;
+
+  // Ограниченные повторные попытки watchdog-а при нечитаемом состоянии сессии.
+  int _callKitWatchdogRetries = 0;
+
+  /// Ожидание watchdog-а активации CallKit после подключения комнаты.
+  static const Duration _callKitActivationTimeout = Duration(seconds: 3);
+
+  // iOS: сериализация операций доступности движка — конфигурация, didActivate/
+  // didDeactivate и watchdog не должны перемежаться: финальное состояние
+  // определяет порядок none/default, а не намерения (третье ревью №4).
+  Future<void> _engineOpQueue = Future.value();
+
+  /// iOS: выставляет доступность движка в общей очереди операций, перепроверяя
+  /// актуальность звонка после каждого шага. Для `defaultAvailability` сразу
+  /// применяет режим мьюта (`inputMixer` требует активную сессию).
+  Future<void> _setEngineAvailabilitySerialized(AudioEngineAvailability availability, String callId) {
+    final operation = _engineOpQueue.then((_) async {
+      await _ensureWebRtcInitialized();
+      if (_snapshot.callId != callId) return;
+      await AudioManager.instance.setEngineAvailability(availability);
+      if (_snapshot.callId != callId) return;
+      if (availability == AudioEngineAvailability.defaultAvailability) await _applyMicMuteMode();
+    });
+    // Ошибка одной операции не рвёт очередь следующих.
+    _engineOpQueue = operation.catchError((Object error, StackTrace stackTrace) {});
+    return operation;
+  }
+
+  /// CallKit-путь: гейтить ли движок в `none` при конфигурации — только пока
+  /// CallKit-активация для этого звонка не пришла. Ранний `didActivate` мог
+  /// обогнать конфигурацию: повторный `none` убил бы рабочий микрофон
+  /// (IPR-7Q82Q1).
+  @visibleForTesting
+  static bool shouldGateEngineForCallKit({required bool callKitActivated}) => !callKitActivated;
+
+  /// Watchdog активации CallKit: решает по фактическому состоянию — звонок
+  /// жив, комната наша, не на удержании и ввода сессии нет. Синтетический
+  /// cold-start restore включает движок, но сессию не активирует — решаем по
+  /// вводу, а не по флагам событий (второе ревью плана 34, критично).
+  @visibleForTesting
+  static bool watchdogShouldActivate({
+    required bool callAlive,
+    required bool isOurRoom,
+    required bool onHold,
+    required bool inputPresent,
+  }) => callAlive && isOurRoom && !onHold && !inputPresent;
 
   // iOS: активировали ли мы AVAudioSession сами (исходящий/foreground без
   // CallKit). В этом режиме LiveKit держим в `externalCallSystem`, сессию
@@ -1424,16 +1495,15 @@ class Calls {
       _dismissIncoming(callId);
       return;
     }
-    // Отвечаем через CallKit — активацией AVAudioSession владеет она, LiveKit
-    // переводим в `externalCallSystem` с гейтом движка по `didActivate` (см.
-    // [_viaCallKit]/[_configureIosAudioForCall]). Ставим до любого accept(): и
-    // прямого ниже, и отложенного через [_onRing], когда ждём ring ради fromUserID.
-    _viaCallKit = true;
     // Входящий уже поднят по стриму (ring обогнал) — просто принимаем.
     // `_handlingCallId` НЕ выставляем здесь: [accept] сам ставит его синхронно
     // (до первого await), а преждевременная пометка заставила бы [accept] выйти
     // по собственному дедуп-гарду, не подключившись (крошка застрянет на приёме).
     if (_snapshot.status == CallStatus.incoming && _snapshot.callId == callId) {
+      // Отвечаем через CallKit — активацией AVAudioSession владеет она, LiveKit
+      // переводим в `externalCallSystem` с гейтом движка по `didActivate` (см.
+      // [_viaCallKit]/[_configureIosAudioForCall]).
+      _viaCallKit = true;
       await accept();
       return;
     }
@@ -1448,10 +1518,13 @@ class Calls {
       return;
     }
 
-    // Поднимаем входящий из данных push и принимаем. `_handlingCallId` ставит
+    // Поднимаем входящий из данных push и принимаем. `_viaCallKit` ставится
+    // после гардов занятости: push чужого или занятого звонка не должен
+    // переводить уже идущий звонок в CallKit-режим. `_handlingCallId` ставит
     // сам [accept] синхронно (до первого await) — повторный acceptFromPush после
     // этого отсечётся верхним гардом. Здесь его НЕ трогаем: иначе [accept] выйдет
     // по своему дедуп-гарду, не подключившись (крошка застрянет на приёме).
+    _viaCallKit = true;
     _logDirection = models.CallDirection.incoming;
     _emit(CallSnapshot(status: CallStatus.incoming, callId: callId, remoteUserID: fromUserID, video: video, speakerOn: video));
     _dbg('ring from push', reset: true);
@@ -2134,9 +2207,17 @@ class Calls {
     _dbg('ring recv', reset: true);
 
     // Пользователь уже принял звонок в нативном экране из push, пока ring ехал
-    // по стриму — принимаем сразу, не дожидаясь второго действия.
+    // по стриму — принимаем сразу, не дожидаясь второго действия. Отвечаем через
+    // CallKit (см. [acceptFromPush]) — активацией сессии владеет она.
     if (_pushAcceptedCallId == ring.callId) {
       _pushAcceptedCallId = null;
+      _viaCallKit = true;
+      // didActivate уже приходил, пока ring ехал (см. [setAudioEngineActive]) —
+      // конфигурация не заглушит движок.
+      if (_pushAcceptedActivationSeen) {
+        _callKitActivatedCallId = ring.callId;
+        _pushAcceptedActivationSeen = false;
+      }
       await accept();
       return;
     }
@@ -2374,6 +2455,16 @@ class Calls {
     _dbg('room connected');
     _startHoldMonitor();
 
+    // iOS CallKit-путь: если `didActivate` не придёт и после подключения
+    // комнаты, движок останется заглушенным и микрофон не заработает
+    // (IPR-7Q82Q1: 13 c звонка с tx=0, все снапшоты сессии `0in in=[]`).
+    // Watchdog сэмплит фактическое состояние ввода сессии и при отсутствии
+    // активирует её и движок сам.
+    if (Platform.isIOS && _viaCallKit) {
+      _audioWatchdogTimer?.cancel();
+      _audioWatchdogTimer = Timer(_callKitActivationTimeout, () => unawaited(_callKitActivationWatchdog(callId)));
+    }
+
     // Групповой звонок: в комнате уже несколько участников — состав до E2EE (он
     // решает, ключ попарный или общий).
     _syncParticipants();
@@ -2513,31 +2604,58 @@ class Calls {
       await AudioManager.instance.setAudioSessionManagementMode(AudioSessionManagementMode.externalCallSystem);
       if (alive != null && !alive()) return;
       if (_viaCallKit) {
-        // Сессию активирует CallKit → гейтим движок до `didActivate`. Публикация
+        // Сессию активирует CallKit → гейт движка до `didActivate`. Публикация
         // микрофона/подписка на удалённое аудио, сделанные пока движок выключен,
         // не теряются — LiveKit включит их, как только доступность разрешит.
-        await AudioManager.instance.setEngineAvailability(AudioEngineAvailability.none);
+        // Активация могла уже прийти (событие обогнало конфигурацию) — тогда
+        // движок не глушим: повторный `none` убил бы рабочий микрофон
+        // (IPR-7Q82Q1: didActivate за звонок не пришёл вовсе, tx=0).
+        if (shouldGateEngineForCallKit(callKitActivated: _callKitActivatedCallId == callId)) {
+          await _setEngineAvailabilitySerialized(AudioEngineAvailability.none, callId);
+        } else {
+          await _setEngineAvailabilitySerialized(AudioEngineAvailability.defaultAvailability, callId);
+        }
       } else {
         // Нет CallKit (исходящий/foreground) → внешняя система активации — это мы.
         // Поднимаем сессию нативно ДО подключения/публикации, затем открываем
         // движок. Явная активация (вместо ленивой в automatic) убирает гонку -4100.
-        // Владение сессией берём ДО активации: пока она идёт, звонок могут
-        // свернуть и начать следующий — тогда поздние шаги свёрнутого увидят,
-        // что сессия уже не его, и не тронут её.
-        _iosManualAudioSessionCallId = callId;
-        await _setIosAudioSessionActive(true);
-        // Следующий звонок уже владеет сессией.
-        if (_iosManualAudioSessionCallId != callId) return;
-        _iosManualAudioSession = true;
-        if (alive != null && !alive()) return await _releaseManualAudioSession(callId: callId);
-        await AudioManager.instance.setEngineAvailability(AudioEngineAvailability.defaultAvailability);
-        // Сессия активна (запись разрешена) — можно выставить режим мьюта.
-        await _applyMicMuteMode();
+        await _activateIosSessionManually(callId, alive: () => alive == null || alive());
       }
+      if (alive != null && !alive()) return;
       // Диагностика звука: какая сессия получилась до подключения комнаты.
       unawaited(CallAudioDiagnostics.logSession('configured'));
     } catch (error, stackTrace) {
       logger.handle(error, stackTrace);
+    }
+  }
+
+  /// iOS: активирует AVAudioSession нативно и открывает движок LiveKit — общий
+  /// путь исходящего/foreground-входящего ([_configureIosAudioForCall]) и
+  /// watchdog-фоллбэка CallKit-ветки (`didActivate` не пришёл, ввода нет —
+  /// IPR-7Q82Q1). Захватывает владение сессией ([_iosManualAudioSession]) до
+  /// первого await; [alive] проверяется после каждой операции — свёрнутый или
+  /// сменённый звонок освобождает сессию сам и не оставляет включённый движок
+  /// следующему.
+  Future<void> _activateIosSessionManually(String callId, {required bool Function() alive}) async {
+    // Владение сессией берём ДО активации: пока она идёт, звонок могут свернуть
+    // и начать следующий — тогда поздние шаги свёрнутого увидят, что сессия уже
+    // не его, и не тронут её.
+    _iosManualAudioSessionCallId = callId;
+    await _setIosAudioSessionActive(true);
+    // Активация удалась — фиксируем владение до проверок живости: иначе
+    // [_releaseManualAudioSession] не увидит сессию своей и активная сессия
+    // утечёт (третье ревью №4). Если владение забрал следующий звонок — его
+    // забота.
+    if (_iosManualAudioSessionCallId != callId) return;
+    _iosManualAudioSession = true;
+    if (!alive()) {
+      await _releaseManualAudioSession(callId: callId);
+      return;
+    }
+    await _setEngineAvailabilitySerialized(AudioEngineAvailability.defaultAvailability, callId);
+    if (_iosManualAudioSessionCallId != callId || !alive()) {
+      await _releaseManualAudioSession(callId: callId);
+      return;
     }
   }
 
@@ -2619,23 +2737,46 @@ class Calls {
   /// CallKit, и движок LiveKit надо поднять ровно в окне между didActivate и
   /// didDeactivate. На пути без CallKit (исходящий/foreground) таких событий нет —
   /// сессию активируем сами, а доступность движка выставляем прямо в
-  /// [_configureIosAudioForCall]; здесь вызов игнорируем (`!_viaCallKit`).
-  Future<void> setAudioEngineActive(bool active) async {
-    logger.info('call: ToggleAudioSession event received (isActive=$active)');
-    if (!Platform.isIOS || !_viaCallKit) return;
+  /// [_configureIosAudioForCall]; здесь вызов игнорируется (`!_viaCallKit`).
+  ///
+  /// [source] — для диагностики: реальное событие CallKit (`callkit`) или
+  /// синтетический cold-start restore (`cold-start`). Событие не несёт callId —
+  /// привязываем к снимку на момент вызова и перепроверяем после каждого await:
+  /// запоздавший toggle чужого или завершённого звонка не должен менять наш
+  /// движок (второе ревью плана 34).
+  Future<void> setAudioEngineActive(bool active, {String source = 'callkit'}) async {
+    logger.info('call: ToggleAudioSession event received (isActive=$active, source=$source)');
+    if (!Platform.isIOS) return;
+    // Активация для отложенного push-accept (`acceptFromPush` без fromUserID):
+    // `didActivate` приходит до `_viaCallKit` и до ring — запоминаем, чтобы
+    // конфигурация при accept не заглушила движок (третье ревью №3).
+    if (active && !_viaCallKit && _pushAcceptedCallId != null) _pushAcceptedActivationSeen = true;
+    if (!_viaCallKit) return;
+    // Решение фиксируется синхронно, до любого await: параллельная конфигурация
+    // должна видеть включённый движок и не глушить его (IPR-7Q82Q1).
+    final callId = _snapshot.callId;
+    if (callId.isEmpty) return;
+    // Любая активность движка инвалидирует выполняющуюся попытку watchdog-а:
+    // отмены таймера мало, попытка может висеть в await диагностики/активации
+    // (третье ревью №2).
+    _audioWatchdogGeneration++;
+    if (active) {
+      _callKitActivatedCallId = callId;
+      _callKitWatchdogRetries = 0;
+    } else {
+      // Деактивация — системное прерывание (удержание, чужой звонок): движок
+      // гасим всегда; после подтверждённого снятия удержания [_checkHold]
+      // перезапускает watchdog, и он поднимет сессию и движок заново.
+      _callKitActivatedCallId = '';
+      _audioWatchdogTimer?.cancel();
+    }
     try {
       // CallKit `didActivate` на cold-start может обогнать создание фабрики в
-      // `_connectRoom` → `_configureIosAudioForCall`. Обращаться к AudioManager
-      // (он лезет в `peerConnectionFactory.audioDeviceModule`) до готовности
-      // фабрики нельзя — это одна из веток гонки. Ждём тот же мемоизированный
-      // init, что и путь коннекта.
-      await _ensureWebRtcInitialized();
-      await AudioManager.instance.setEngineAvailability(
-        active ? AudioEngineAvailability.defaultAvailability : AudioEngineAvailability.none,
-      );
-      // Движок поднят и сессия активирована CallKit (запись разрешена) — теперь
-      // безопасно выставить режим мьюта `inputMixer` (см. [_applyMicMuteMode]).
-      if (active) await _applyMicMuteMode();
+      // `_connectRoom` → `_configureIosAudioForCall`. Операции доступности идут
+      // через общую очередь — она сама ждёт мемоизированный init.
+      if (_snapshot.callId != callId) return;
+      await _setEngineAvailabilitySerialized(active ? AudioEngineAvailability.defaultAvailability : AudioEngineAvailability.none, callId);
+      if (_snapshot.callId != callId) return;
       // Диагностика звука: сессия, активированная CallKit, и что идёт после.
       _audioDiagEvent(active ? 'callkit-on' : 'callkit-off');
     } catch (error, stackTrace) {
@@ -2657,6 +2798,64 @@ class Calls {
         if (identical(diag, _audioDiag)) await diag.sampleNow();
       }),
     );
+  }
+
+  /// iOS CallKit-путь: если `didActivate` не пришёл и после подключения комнаты,
+  /// движок остаётся заглушенным и микрофон не работает (IPR-7Q82Q1: 13 c звонка
+  /// с tx=0, все снапшоты сессии `0in in=[]`, входящий звук при этом шёл).
+  /// Решает по фактическому вводу сессии, а не по флагам событий: синтетический
+  /// cold-start restore включает движок без нативной активации и не должен
+  /// отменять проверку. Ввода нет и звонок жив — активируем сессию и движок сами
+  /// (то же, что делает не-CallKit путь), затем восстанавливаем маршрут динамика.
+  Future<void> _callKitActivationWatchdog(String callId) async {
+    // Поколение: didActivate/didDeactivate/teardown/смена звонка инвалидируют
+    // выполняющуюся попытку (третье ревью №2).
+    final generation = _audioWatchdogGeneration;
+    try {
+      if (_tearingDown || _snapshot.callId != callId || !_viaCallKit) return;
+      final room = _room;
+      if (room == null || !_isOurRoom(callId, room)) return;
+      final inputs = await CallAudioDiagnostics.inputChannelCount();
+      if (generation != _audioWatchdogGeneration || _tearingDown || _snapshot.callId != callId) return;
+      // `null` — состояние сессии прочитать не удалось: неизвестно, работает ли
+      // микрофон, — не активируем вслепую; ограниченная повторная попытка
+      // (третье ревью №8).
+      final inputPresent = inputs != null && inputs > 0;
+      if (inputs == null ||
+          !watchdogShouldActivate(
+            callAlive: !_tearingDown && _snapshot.callId == callId && _roomConnected,
+            isOurRoom: _room != null && _isOurRoom(callId, _room!),
+            onHold: _localOnHold,
+            inputPresent: inputPresent,
+          )) {
+        if (inputs == null && generation == _audioWatchdogGeneration && _callKitWatchdogRetries < 3) {
+          _callKitWatchdogRetries++;
+          _audioWatchdogTimer?.cancel();
+          _audioWatchdogTimer = Timer(const Duration(seconds: 1), () => unawaited(_callKitActivationWatchdog(callId)));
+        }
+        return;
+      }
+      _callKitWatchdogRetries = 0;
+      logger.warning('call: callkit activation watchdog: no didActivate and no session input — activating manually');
+      await _activateIosSessionManually(
+        callId,
+        alive: () =>
+            generation == _audioWatchdogGeneration &&
+            !_tearingDown &&
+            _snapshot.callId == callId &&
+            !_localOnHold &&
+            _room != null &&
+            _isOurRoom(callId, _room!),
+      );
+      if (generation != _audioWatchdogGeneration || _tearingDown || _snapshot.callId != callId) return;
+      try {
+        await AudioManager.instance.setSpeakerOutputPreferred(_snapshot.speakerOn);
+      } catch (error, stackTrace) {
+        logger.handle(error, stackTrace);
+      }
+    } catch (error, stackTrace) {
+      logger.handle(error, stackTrace);
+    }
   }
 
   Future<void> _publishLocalMedia({required bool video}) async {
@@ -3938,6 +4137,13 @@ class Calls {
       _cancelIncomingTimeout();
       _cancelConnectTimeout();
       _cancelScreenSharePending();
+      // Watchdog активации CallKit: отменяем и инвалидируем синхронно до любого
+      // await — иначе поздний тик/продолжение подняли бы сессию/движок уже
+      // завершённого звонка.
+      _audioWatchdogTimer?.cancel();
+      _audioWatchdogTimer = null;
+      _audioWatchdogGeneration++;
+      _pushAcceptedActivationSeen = false;
       // iOS: трансляцию расширения заканчиваем до разбора комнаты — иначе сокет
       // закроется первым, и расширение покажет ошибку (см. [stopScreenShare]).
       await finishIosBroadcast();
@@ -3953,6 +4159,7 @@ class Calls {
       _ringSentCallId = '';
       _roomConnected = false;
       _viaCallKit = false;
+      _callKitActivatedCallId = '';
       // Звонок вёлся этим устройством и закончен: «принял» с нативного экрана по
       // нему больше не поднимет звонок (см. [_settledIncoming]).
       if (wasActive) settleIncoming(callId);
@@ -4117,8 +4324,18 @@ class Calls {
         logger.handle(error, stackTrace);
       }
 
+      // Чат записи (IPR-7Q82Q1): по нему бэкфиллится peer, если на устройстве
+      // диалог не знал собеседника. Не нашёлся — пусто, дозаполнит sync.
+      List<int>? chatID;
+      try {
+        chatID = (await repositories.chats.dialogByPeer(userID: ownerID, peerUserID: remoteUserID))?.chatID;
+      } catch (error, stackTrace) {
+        logger.handle(error, stackTrace);
+      }
+
       await repositories.callLogs.insert(
         ownerID: ownerID,
+        chatID: chatID,
         log: models.CallLog(
           callID: callId,
           userID: Uint8List.fromList(remoteUserID),
@@ -4266,7 +4483,16 @@ class Calls {
         // CallKit-звонок мог остаться на удержании после чужого звонка (iOS не
         // всегда снимает его сам) — просим снять. Уже снятый — no-op у плагина.
         // Звук поднимется по didActivate → ToggleAudioSession.
-        if (Platform.isIOS && _viaCallKit) await FlutterCallkitIncoming.holdCall(callId, isOnHold: false);
+        if (Platform.isIOS && _viaCallKit) {
+          await FlutterCallkitIncoming.holdCall(callId, isOnHold: false);
+          // IPR-7Q82Q1: если активация CallKit так и не пришла (push-accept при
+          // живом приложении), микрофон после удержания всё ещё мёртв —
+          // перезапускаем watchdog коротким таймером всегда: он сам уходит,
+          // если ввод сессии уже есть (синтетический cold-start restore движок
+          // включает, но сессию не активирует — решает сэмпл ввода).
+          _audioWatchdogTimer?.cancel();
+          _audioWatchdogTimer = Timer(const Duration(seconds: 1), () => unawaited(_callKitActivationWatchdog(callId)));
+        }
         await _reassertSpeakerRoute();
       }
     } catch (error, stackTrace) {
