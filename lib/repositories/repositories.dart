@@ -1143,6 +1143,19 @@ class Repositories {
       }),
     );
 
+    migrations.add(
+      SqliteMigration(58, (tx) async {
+        // План 34-call-mic-journal (IPR-7Q82Q1): chatID записи журнала звонков —
+        // для бэкфилла peer при резолве диалога (исходящие MISSED-записи
+        // сохранялись с пустым userID и не показывались в журнале, если у
+        // диалога на устройстве не был заполнен peerUserID). У старых строк
+        // пусто — дозаполняется при sync-обновлении записи. Частичный индекс —
+        // под бэкфилл и поиск неразрешённых строк (третье ревью №10).
+        await tx.execute('ALTER TABLE callLogs ADD COLUMN chatID BLOB NULL;');
+        await tx.execute("CREATE INDEX idx_callLogs_unresolved ON callLogs(ownerID, chatID) WHERE length(userID) = 0;");
+      }),
+    );
+
     return migrations;
   }
 }

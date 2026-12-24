@@ -334,6 +334,10 @@ class ChatsSync implements AccountService {
   /// ([reloadDialogsOnConnect]).
   bool _reloadOnConnect = false;
 
+  // Число неразрешённых записей журнала звонков на прошлой догонке: полный
+  // список диалогов перечитывается только когда оно изменилось (см. [_catchUp]).
+  int _unresolvedCallLogsSeen = -1;
+
   /// Группы и каналы раньше были за флагами «Группы» / «Каналы» (экран
   /// «Разработчик»): пока флаг был выключен, они не попадали в журнал этой
   /// сессии. Ставит [CommonCubit] один раз, когда флаги сняты, — список
@@ -664,7 +668,22 @@ class ChatsSync implements AccountService {
 
   Future<void> _catchUp() async {
     final user = me;
-    if (await _store.getPts(userID: user) == null || _reloadOnConnect) {
+    // Неразрешённые записи журнала звонков (пустой peer — IPR-7Q82Q1) требуют
+    // полного списка диалогов, как отсутствие pts и флаг перечитки. Триггер —
+    // изменение числа неразрешённых строк: неизменный набор (например, звонок
+    // из удалённого диалога) не вызывает полный обход на каждом reconnect
+    // (четвёртое ревью №7). Один полный обход за подключение.
+    final unresolvedCallLogs = await _store.unresolvedCallLogCount(userID: user);
+    final needCallLogReload = unresolvedCallLogs > 0 && unresolvedCallLogs != _unresolvedCallLogsSeen;
+    _unresolvedCallLogsSeen = unresolvedCallLogs;
+    final hasPts = await _store.getPts(userID: user) != null;
+    final needDialogsReload = !hasPts || _reloadOnConnect || needCallLogReload;
+    // Догон от сохранённого pts ДО перечитывания диалогов: reload продвигает
+    // pts к снимку списка, и накопленные за offline изменения истории (правки,
+    // удаления) были бы пропущены (четвёртое ревью, критично). Без reload
+    // догон идёт хвостовым GET_DIFFERENCE, как раньше.
+    if (needDialogsReload && hasPts) await _getDifference();
+    if (needDialogsReload) {
       _reloadOnConnect = false;
       await _reloadDialogs();
     } else if (await _store.folders(userID: user) == null) {
@@ -1424,7 +1443,10 @@ class ChatsSync implements AccountService {
         });
       }
     } on ChatsOfflineException {
-      // Подтянется при следующем подключении.
+      // Подтянется при следующем подключении; перечитывание диалогов при этом
+      // не выполнилось — сохраняем необходимость попытки, иначе записи журнала
+      // звонков с неразрешённым peer остались бы скрытыми (IPR-7Q82Q1).
+      if (followUps.reloadDialogs) _reloadOnConnect = true;
     } catch (error, stackTrace) {
       _logger.handle(error, stackTrace);
     }

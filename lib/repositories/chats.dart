@@ -458,9 +458,15 @@ class ChatsRepository {
   }
 
   /// Диалог с сервера: все серверные поля перезаписываются, локальный
-  /// черновик остаётся. Последнее сообщение — ещё и в историю.
+  /// черновик остаётся. Последнее сообщение — ещё и в историю. Переход peer
+  /// «пустой → известный» бэкфиллит записи журнала звонков этого чата
+  /// (IPR-7Q82Q1: исходящие MISSED-записи сохранялись с пустым userID, пока
+  /// диалог не знал собеседника); известный peer пустым значением не
+  /// стирается.
   Future<void> upsertDialog({required List<int> userID, required pb.Dialog dialog}) async {
     final top = dialog.hasTopMessage() ? dialog.topMessage : null;
+    final previous = await ctx.getOptional('SELECT peerUserID FROM chatDialogs WHERE userID = ? AND chatID = ?;', [userID, dialog.chatID]);
+    final previousPeer = previous?['peerUserID'] as List<int>?;
     await ctx.execute(
       '''
       INSERT INTO chatDialogs (userID, chatID, type, peerUserID, topMessageID, topMessageDate, topMessage, readInboxMaxID,
@@ -471,7 +477,9 @@ class ChatsRepository {
         -- Свой неотправленный черновик серверный не перезаписывает.
         draft = CASE WHEN chatDialogs.draftPending = 1 THEN chatDialogs.draft ELSE excluded.draft END,
         type = excluded.type,
-        peerUserID = excluded.peerUserID,
+        -- Известный peer личного диалога пустым серверным значением не стирается:
+        -- заглушка диалога (ensureDialog без peer) уточняется полным списком.
+        peerUserID = COALESCE(excluded.peerUserID, chatDialogs.peerUserID),
         topMessageID = excluded.topMessageID,
         topMessageDate = excluded.topMessageDate,
         topMessage = excluded.topMessage,
@@ -514,6 +522,16 @@ class ChatsRepository {
     if (top != null) await upsertMessage(userID: userID, message: top);
     // Группа: сведения, моя роль и pts журнала чата (догон — от него).
     if (dialog.hasChat()) await upsertGroup(userID: userID, dialog: dialog);
+    // Резолв peer диалога «пустой → известный»: бэкфилл записей журнала
+    // звонков этого чата (сохранились с пустым userID) — только дозаполнение
+    // существующих строк, семантика очистки журнала (hidden) сохраняется.
+    if ((previousPeer == null || previousPeer.isEmpty) && dialog.peerUserID.isNotEmpty) {
+      await ctx.execute('UPDATE callLogs SET userID = ? WHERE ownerID = ? AND chatID = ? AND length(userID) = 0;', [
+        dialog.peerUserID,
+        userID,
+        dialog.chatID,
+      ]);
+    }
   }
 
   /// Пустой диалог, о котором сервер ещё не рассказал (сообщение пришло раньше
@@ -746,17 +764,30 @@ class ChatsRepository {
   /// локально при завершении звонка (тот же callID), уточняем данными сервера,
   /// иначе добавляем (выгруженное приложение, другое устройство, новая
   /// установка). Удалённую во вкладке (hidden) не возвращаем. Собеседник
-  /// исходящего — из диалога (неизвестен — пропускаем).
+  /// исходящего — каскадом: из диалога; не заполнен — из последнего входящего
+  /// сообщения чата (личный чат — peer один); не нашлось — запись сохраняется
+  /// с пустым userID и не показывается (см. [CallLogs.getAll]), дозаполняется
+  /// бэкфиллом при резолве диалога ([upsertDialog]).
   Future<void> _upsertCallLog({required List<int> userID, required pb.ChatMessage message}) async {
     final call = message.content.call;
     if (call.callID.isEmpty) return;
     final outgoing = _sameBytes(message.fromUserID, userID);
-    List<int>? peer = outgoing ? null : message.fromUserID;
-    if (outgoing) {
+    var peer = const <int>[];
+    if (!outgoing) {
+      peer = message.fromUserID;
+    } else {
       final row = await ctx.getOptional('SELECT peerUserID FROM chatDialogs WHERE userID = ? AND chatID = ?;', [userID, message.chatID]);
-      peer = row?['peerUserID'] as List<int>?;
+      final dialogPeer = row?['peerUserID'] as List<int>?;
+      if (dialogPeer != null && dialogPeer.isNotEmpty) {
+        peer = dialogPeer;
+      } else {
+        final incoming = await ctx.getOptional(
+          'SELECT fromUserID FROM chatMessages WHERE userID = ? AND chatID = ? AND length(fromUserID) > 0 AND fromUserID != ? ORDER BY messageID DESC LIMIT 1;',
+          [userID, message.chatID, userID],
+        );
+        peer = (incoming?['fromUserID'] as List<int>?) ?? const [];
+      }
     }
-    if (peer == null || peer.isEmpty) return;
     final unanswered = call.outcome == pb.MessageCall_Outcome.MISSED || call.outcome == pb.MessageCall_Outcome.BUSY;
     final values = [
       outgoing ? models.CallDirection.outgoing.name : models.CallDirection.incoming.name,
@@ -765,16 +796,23 @@ class ChatsRepository {
       call.outcome == pb.MessageCall_Outcome.ENDED ? call.duration : 0,
       message.date.toInt(),
     ];
+    // Пустой userID дозаполняется достоверным peer; заполненный не
+    // перезаписывается (серверное сообщение могло прийти раньше локальной
+    // строки с точно известным собеседником — порядок прихода любой).
     await ctx.execute(
-      'UPDATE callLogs SET direction = ?, video = ?, missed = ?, durationSeconds = ?, createdAt = ? WHERE ownerID = ? AND callID = ?;',
-      [...values, userID, call.callID],
+      '''
+      UPDATE callLogs SET direction = ?, video = ?, missed = ?, durationSeconds = ?, createdAt = ?, chatID = ?,
+        userID = CASE WHEN length(userID) = 0 AND length(?7) > 0 THEN ?7 ELSE userID END
+        WHERE ownerID = ?8 AND callID = ?9;
+      ''',
+      [...values, message.chatID, peer, userID, call.callID],
     );
     await ctx.execute(
       '''
-      INSERT INTO callLogs (direction, video, missed, durationSeconds, createdAt, callID, ownerID, userID, displayName)
-      SELECT ?, ?, ?, ?, ?, ?, ?, ?, '' WHERE NOT EXISTS (SELECT 1 FROM callLogs WHERE ownerID = ? AND callID = ?);
+      INSERT INTO callLogs (direction, video, missed, durationSeconds, createdAt, callID, ownerID, userID, displayName, chatID)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, '', ? WHERE NOT EXISTS (SELECT 1 FROM callLogs WHERE ownerID = ? AND callID = ?);
       ''',
-      [...values, call.callID, userID, peer, userID, call.callID],
+      [...values, call.callID, userID, peer, message.chatID, userID, call.callID],
     );
   }
 
@@ -793,6 +831,18 @@ class ChatsRepository {
       messageID,
     ]);
     return row == null ? null : _messageFromRow(row);
+  }
+
+  /// Сколько записей журнала звонков ждёт резолва собеседника (пустой userID,
+  /// скрыты в журнале — IPR-7Q82Q1). ChatsSync по изменению этого числа
+  /// перечитывает список диалогов целиком на reconnect/холодном старте: иначе
+  /// записи остались бы скрытыми, если полный список не приходил (offline
+  /// между записью и follow-up, reconnect с существующим pts).
+  Future<int> unresolvedCallLogCount({required List<int> userID}) async {
+    final row = await ctx.getOptional('SELECT count(*) AS c FROM callLogs WHERE ownerID = ? AND hidden = 0 AND length(userID) = 0;', [
+      userID,
+    ]);
+    return (row?['c'] as int?) ?? 0;
   }
 
   /// История чата от старых к новым (последние [limit]).
