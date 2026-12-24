@@ -1,0 +1,55 @@
+name: Warm CI cache retry
+
+# Пуски warm_cache часто не получают macos-26-раннер: GitHub отдаёт ошибку
+# «The job was not acquired by Runner of type hosted even after multiple
+# attempts», у job ноль шагов (ёмкость macOS arm64 периодически кончается —
+# декабрь 2026: 2026-12-14, 2026-12-21, 2026-12-22, 2026-12-24). Этот workflow
+# перезапускает упавшие job'ы того же пуска, когда вся неудача — раннер:
+# conclusion пуска failure и у каждой неуспешной job не было ни одного шага.
+# Реальные сборочные ошибки (шаги выполнялись) перезапуском не лечатся — их
+# не трогаем. Не больше двух повторных попыток на пуск: run_attempt < 3,
+# на третьей попытке перезапуска не будет.
+on:
+  workflow_run:
+    workflows: ["Warm CI cache"]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  rerun:
+    name: Rerun jobs that never got a runner
+    runs-on: ubuntu-latest
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt < 3
+    steps:
+      - name: Rerun failed jobs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Пауза: ёмкость macOS arm64 освобождается со временем, мгновенный
+          # перезапуск почти всегда попадает в тот же дефицит.
+          sleep 300
+
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100")
+          not_ok=$(echo "$jobs" | jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled")]')
+          total=$(echo "$not_ok" | jq 'length')
+
+          if [ "$total" -eq 0 ]; then
+            echo "Failure without failed jobs — nothing to rerun"
+            exit 0
+          fi
+
+          without_steps=$(echo "$not_ok" | jq '[.[] | select((.steps | length) == 0)] | length')
+          if [ "$without_steps" -ne "$total" ]; then
+            echo "A failed job ran steps — real build failure, not rerunning"
+            exit 0
+          fi
+
+          echo "All $total failed jobs never got a runner — rerunning"
+          gh run rerun "$RUN_ID" --repo "$REPO" --failed
