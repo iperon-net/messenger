@@ -2606,10 +2606,12 @@ class Calls {
       if (_viaCallKit) {
         // Сессию активирует CallKit → гейт движка до `didActivate`. Публикация
         // микрофона/подписка на удалённое аудио, сделанные пока движок выключен,
-        // не теряются — LiveKit включит их, как только доступность разрешит.
-        // Активация могла уже прийти (событие обогнало конфигурацию) — тогда
-        // движок не глушим: повторный `none` убил бы рабочий микрофон
-        // (IPR-7Q82Q1: didActivate за звонок не пришёл вовсе, tx=0).
+        // сохраняются — defaultAvailability разрешает запуск обоих направлений
+        // (контракт SDK, audio_manager.dart:201-214). Активация могла уже
+        // прийти (событие обогнало конфигурацию) — тогда движок не глушим:
+        // повторный `none` убил бы рабочий микрофон (IPR-7Q82Q1: didActivate
+        // за звонок не пришёл вовсе, tx=0). Если после открытия движка ввод
+        // сессии так и не появился — восстановит watchdog (stage 2).
         if (shouldGateEngineForCallKit(callKitActivated: _callKitActivatedCallId == callId)) {
           await _setEngineAvailabilitySerialized(AudioEngineAvailability.none, callId);
         } else {
@@ -2761,6 +2763,13 @@ class Calls {
     // (третье ревью №2).
     _audioWatchdogGeneration++;
     if (active) {
+      // Поздний настоящий didActivate (не синтетический cold-start): владение
+      // сессией передаём CallKit — тогда release ручной сессии не погасит
+      // активацию CallKit (третье-четвёртое ревью: гонка владения).
+      if (source == 'callkit-event' && _iosManualAudioSessionCallId == callId) {
+        _iosManualAudioSession = false;
+        _iosManualAudioSessionCallId = '';
+      }
       _callKitActivatedCallId = callId;
       _callKitWatchdogRetries = 0;
     } else {
@@ -2848,6 +2857,43 @@ class Calls {
             _isOurRoom(callId, _room!),
       );
       if (generation != _audioWatchdogGeneration || _tearingDown || _snapshot.callId != callId) return;
+      // Stage 2: проверяем результат восстановления — включение движка могло
+      // не поднять capture/render для треков, опубликованных до него
+      // (IPR-8CGJEQ: ручная активация прошла, сессия осталась '0in in=[]',
+      // tx=0, rx samples=0). При неудаче — однократный принудительный цикл
+      // default → none → activateSession → default единой операцией очереди
+      // (верификация Codex: штатный API ADM, закрывает оба направления).
+      final inputsAfterStage1 = await CallAudioDiagnostics.inputChannelCount();
+      if (generation != _audioWatchdogGeneration || _tearingDown || _snapshot.callId != callId) return;
+      final stage1Restored = inputsAfterStage1 != null && inputsAfterStage1 > 0;
+      logger.info(
+        'call: callkit activation watchdog: stage 1 done, inputs=${inputsAfterStage1 ?? "n/a"} '
+        'engine=${_describeEngineState()}',
+      );
+      if (!stage1Restored && _callKitWatchdogRetries < 3) {
+        _callKitWatchdogRetries++;
+        final recovery = _engineOpQueue.then((_) async {
+          await _ensureWebRtcInitialized();
+          if (_snapshot.callId != callId) return;
+          await AudioManager.instance.setEngineAvailability(AudioEngineAvailability.none);
+          if (_snapshot.callId != callId) return;
+          await _setIosAudioSessionActive(true);
+          if (_snapshot.callId != callId) return;
+          await AudioManager.instance.setEngineAvailability(AudioEngineAvailability.defaultAvailability);
+          if (_snapshot.callId != callId) return;
+          await _applyMicMuteMode();
+        });
+        _engineOpQueue = recovery.catchError((Object error, StackTrace stackTrace) {
+          logger.handle(error, stackTrace);
+        });
+        await recovery;
+        if (generation != _audioWatchdogGeneration || _tearingDown || _snapshot.callId != callId) return;
+        final inputsAfterStage2 = await CallAudioDiagnostics.inputChannelCount();
+        logger.info(
+          'call: callkit activation watchdog: stage 2 done, inputs=${inputsAfterStage2 ?? "n/a"} '
+          'engine=${_describeEngineState()}',
+        );
+      }
       try {
         await AudioManager.instance.setSpeakerOutputPreferred(_snapshot.speakerOn);
       } catch (error, stackTrace) {
@@ -2855,6 +2901,18 @@ class Calls {
       }
     } catch (error, stackTrace) {
       logger.handle(error, stackTrace);
+    }
+  }
+
+  /// iOS: строка состояния аудиодвижка LiveKit (recording/playout) — для
+  /// диагностики watchdog-а: отличает «SDK не запросил запуск движка» от
+  /// «запросил, но сессия не заработала».
+  String _describeEngineState() {
+    try {
+      final state = AudioManager.instance.audioEngineState;
+      return 'recording=${state.isRecordingEnabled} playout=${state.isPlayoutEnabled}';
+    } catch (error) {
+      return 'recording=? playout=?';
     }
   }
 
