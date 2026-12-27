@@ -404,6 +404,11 @@ class ClipboardMedia extends ValueNotifier<bool> {
     MediaFiles._channel.setMethodCallHandler((call) async {
       if (call.method == 'clipboardChanged') await refresh();
       if (call.method == 'keyboardPaste') await MediaFiles.keyboardPaste(call.arguments);
+      if (call.method == 'pasteboardTypes') {
+        // Типы буфера при перехвате вставки с клавиатуры iOS: разбор будущих
+        // «вставка из …» по экспортируемому журналу (план 36).
+        MediaFiles._logger.info('media files: pasteboard types ${call.arguments}');
+      }
     });
     _lifecycle = AppLifecycleListener(onResume: refresh);
   }

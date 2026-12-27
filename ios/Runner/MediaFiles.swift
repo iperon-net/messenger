@@ -209,14 +209,18 @@ final class MediaFiles: NSObject {
     return !(type.conforms(to: .url) && !type.conforms(to: .fileURL))
   }
 
-  /// Текстовые представления буфера: строки (в т. ч. HTML и RTF) и attributed
-  /// string UIKit — «Заметки» кладут его рядом с текстом; тип конформит к
-  /// `public.data`, а не к `.text`, и без этого исключения текст из Заметок
-  /// считается вложением и перехватывается файлом (план 36). Отдельного
-  /// UTType для attributed string в SDK нет — сравниваем идентификатор.
+  /// Текстовые представления буфера: строки (в т. ч. HTML и RTF), attributed
+  /// string UIKit и закрытые типы Заметок `com.apple.notes.*` (в том числе
+  /// `com.apple.notes.richtext` — основной формат копии Заметок). Все они едут
+  /// рядом с текстом, конформят к `public.data`, а не к `.text`, и без
+  /// исключения текст из Заметок считается вложением и перехватывается
+  /// файлом (план 36). Отдельных UTType для них в SDK нет — сравниваем
+  /// идентификаторы; файлом Заметки не копируются никогда, так что префикс
+  /// безопасен.
   private static func isTextType(_ type: UTType) -> Bool {
     if type.conforms(to: .text) { return true }
-    return type.identifier == "com.apple.uikit.attributedstring"
+    let id = type.identifier
+    return id == "com.apple.uikit.attributedstring" || id.hasPrefix("com.apple.notes.")
   }
 
   /// Содержимое элемента буфера: данные, картинка или ссылка на файл.
