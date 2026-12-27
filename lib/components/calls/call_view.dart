@@ -46,11 +46,12 @@ import 'screen_source_picker.dart';
 /// Подпись статуса «соединение» (общая для экранов 1-на-1 и группового):
 /// просто «Соединение…» на первой попытке, «Соединение… · попытка N/M» на
 /// ретрае — чтобы соединение после провала попытки не выглядело зависшим
-/// (см. [CallSnapshot.connectAttempt]).
+/// (см. [CallSnapshot.connectAttempt]). N прижимаем к M: Remote Config мог
+/// сменить лимит посреди звонка, а цикл зафиксировал старый.
 String _connectingLabel(BuildContext context, int attempt) {
   if (attempt <= 1) return context.t.screenCall.connecting;
   final total = getIt.get<Settings>().callConnectMaxAttempts;
-  return context.t.screenCall.connectingAttempt(n: attempt, total: total);
+  return context.t.screenCall.connectingAttempt(n: attempt > total ? total : attempt, total: total);
 }
 
 /// Палитра экрана звонка. Две версии — светлая/тёмная (см. [_CallPalette.of]),

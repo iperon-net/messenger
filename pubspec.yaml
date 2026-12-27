@@ -70,6 +70,9 @@ dependencies:
   dlibphonenumber: ^1.1.67
   grpc: ^5.1.0
   http2: ^2.3.1
+  # Транзитивно шла через livekit_client; тип ClientException из ответа
+  # /rtc/validate ретраится как сетевой сбой (см. Calls._connectRoom).
+  http: ^1.7.0
   protobuf: ^6.0.0
   pin_code_fields: ^10.0.0
   cryptography: ^2.9.0

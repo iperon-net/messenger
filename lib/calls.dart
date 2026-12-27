@@ -18,6 +18,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart' show FlutterCallkitIncoming;
 import 'package:flutter_webrtc/flutter_webrtc.dart' show DesktopCapturerSource, Helper, SourceType, WebRTC, desktopCapturer;
 import 'package:grpc/grpc.dart' show StatusCode;
+import 'package:http/http.dart' show ClientException;
 import 'package:livekit_client/livekit_client.dart';
 // BroadcastManager в публичный API livekit_client 2.14.0 не вынесен, а иначе
 // попросить расширение трансляции закончить показ нельзя.
@@ -297,7 +298,8 @@ class CallSnapshot {
   /// Номер ТЕКУЩЕЙ попытки подключения к комнате (см. [Calls._connectRoom]).
   /// 1 — первая: экран показывает просто «Соединение…»; ≥2 — после провала
   /// предыдущей попытки идёт ретрай, и экран поясняет «Соединение… · попытка
-  /// N/M», чтобы соединение не выглядело зависшим. Вне подключения — 0.
+  /// N/M», чтобы соединение не выглядело зависшим. Актуально только в
+  /// [CallStatus.connecting]; в остальных статусах значение не используется.
   final int connectAttempt;
 
   const CallSnapshot({
@@ -534,8 +536,8 @@ class Calls {
   // ответа, обращение IPR-QBWFCD). Исходящий: собеседник принял (`CALL_ACCEPT`),
   // но не вошёл — раньше звонящий до таймаута дозвона слушал гудки.
   // 30 с, а не 15: собеседнику после accept может понадобиться две попытки
-  // подключения (короткая первая 4 с + повтор по 10 с, см. [_connectRoom]) —
-  // 15 с рвали звонок на второй попытке. См. [_startPeerJoinTimeout].
+  // подключения (по 10 с с паузой между ними, см. [_connectRoom]) — 15 с рвали
+  // звонок на второй попытке. См. [_startPeerJoinTimeout].
   static const _peerJoinTimeout = Duration(seconds: 30);
 
   // Дедлайны сигналинга звонка и пауза одного повтора по новому соединению при
@@ -571,20 +573,6 @@ class Calls {
   // как в [Timeouts.defaultTimeouts].
   Timeouts get _callTimeouts => Timeouts(
     connection: const Duration(seconds: 10),
-    debounce: const Duration(milliseconds: 20),
-    publish: const Duration(seconds: 10),
-    subscribe: const Duration(seconds: 10),
-    peerConnection: Duration(seconds: settings.callPeerConnectionTimeoutSeconds),
-    iceRestart: const Duration(seconds: 10),
-  );
-
-  // Дедлайны ПЕРВОЙ попытки подключения: `connection` укорочен до 4 с, чтобы
-  // «висящий» сигнальный ws не съел весь бюджет попытки до ретрая; повторы
-  // идут с обычными [_callTimeouts] — сеть попыткой 1 уже прогрета (см.
-  // [_connectRoom]).
-  static const _firstSignalConnectTimeout = Duration(seconds: 4);
-  Timeouts get _firstAttemptTimeouts => Timeouts(
-    connection: _firstSignalConnectTimeout,
     debounce: const Duration(milliseconds: 20),
     publish: const Duration(seconds: 10),
     subscribe: const Duration(seconds: 10),
@@ -2374,18 +2362,23 @@ class Calls {
     // провал самого первого connect SDK не переигрывает — ретраим сами и
     // медиа-фазу ([MediaConnectException]: ICE/PeerConnection), и сигнальную
     // («висящий» ws: `TimeoutException`, HTTP-апгрейд не ws: SDK
-    // WebSocketException, см. ловушку ниже). На холодном старте (приём из
-    // VoIP-push) сеть/радио ещё поднимаются — короткий повтор с чистой комнатой
-    // обычно ловит уже прогретую сеть. `_connectingRoom` держим взведённым на
-    // весь цикл (гард от повторного входа) и снимаем после успеха; при полном
-    // провале его сбросит [_teardown].
+    // WebSocketException). На холодном старте (приём из VoIP-push) сеть/радио
+    // ещё поднимаются — короткий повтор с чистой комнатой обычно ловит уже
+    // прогретую сеть. Дедлайн первой попытки НЕ укорачиваем (была попытка
+    // `connection: 4 с`): комната успешной попытки 1 несёт эти опции и дальше,
+    // и реконнекты УЖЕ ИДУЩЕГО разговора сжались бы до 4 с (SDK использует
+    // `timeouts.connection` в путях reconnect). `_connectingRoom` держим
+    // взведённым на весь цикл (гард от повторного входа) и снимаем после
+    // успеха; при полном провале его сбросит [_teardown].
     //
     // Риск ретрая сигнального таймаута: `future.timeout` в SDK не отменяет
     // «висящий» ws — дозревший ПОСЛЕ входа повтора сокет выкинет повтор как
-    // DUPLICATE_IDENTITY. Короткий таймаут первой попытки сводит окно к секундам
-    // (см. ниже), а редкий поздний дозрев ловит диагностика «accept catch:
-    // wasActive» (IPR-подобный след уже наблюдали в проде).
+    // DUPLICATE_IDENTITY. Окно узкое (зависание снимается за секунды после
+    // восстановления сети, пауза между попытками 0.4–0.8 с его частично
+    // съедает), а редкий поздний дозрев ловит диагностика «accept catch:
+    // wasActive» — уже наблюдаемый в проде след.
     final maxAttempts = _maxConnectAttempts;
+    final timeouts = _callTimeouts;
     var attempt = 0;
     // Комната текущей попытки — держим её локально, а не через `_room`: после
     // await в `_room` может уже не быть нашей (teardown забрал её, а следующий
@@ -2393,11 +2386,6 @@ class Calls {
     Room? created;
     while (true) {
       attempt++;
-      // Первая попытка — с коротким сигнальным таймаутом: «висящий» ws не должен
-      // съедать весь бюджет попытки до ретрая (прод: accept → токен → ws висел
-      // все 10 с → /rtc/validate 200 → сброс). Повторы идут с обычными
-      // дедлайнами — сеть попыткой 1 уже прогрета.
-      final timeouts = attempt == 1 ? _firstAttemptTimeouts : _callTimeouts;
       // `stopAudioCaptureOnMute: false` — критично для маршрута аудио. По
       // умолчанию LiveKit на mute ОСТАНАВЛИВАЕТ захват, а на unmute
       // перезапускает его, что пересоздаёт аудиодвижок WebRTC и переконфигурирует
@@ -2451,15 +2439,22 @@ class Calls {
         break;
       } on Object catch (error, stackTrace) {
         // Ретраим только временные сбои подключения (список типов — в
-        // комментарии над циклом). Наружу: сервер отклонил токен (`NotAllowed`
-        // — повтор бессмыслен), [CertificatePinningException], программные
-        // ошибки.
-        if (error is ConnectException && error.reason == ConnectionErrorReason.NotAllowed) rethrow;
+        // комментарии над циклом). Наружу: сервер отклонил токен и [CertificatePinningException]
+        // с программными ошибками. Нюанс: SDK маркирует NotAllowed ЛЮБОЙ ответ
+        // validate с HTTP ≥ 400, включая временные 5xx — фатален только 4xx
+        // (неожиданный токен/гейт), 5xx ретраим как обычный сетевой сбой.
+        if (error is ConnectException &&
+            error.reason == ConnectionErrorReason.NotAllowed &&
+            error.statusCode >= 400 &&
+            error.statusCode < 500) {
+          rethrow;
+        }
         if (error is! MediaConnectException &&
             error is! ConnectException &&
             error is! TimeoutException &&
             error is! SocketException &&
             error is! HandshakeException &&
+            error is! ClientException &&
             error is! sdk_websocket.WebSocketException) {
           rethrow;
         }
@@ -2501,6 +2496,12 @@ class Calls {
             connectAttempt: attempt + 1,
           ),
         );
+        // Перевзводим общий сторож «зависли в connecting»: ранний
+        // ParticipantConnected (звонящий был в комнате, попытка всё равно
+        // упала) снял его, а ретрай может зависнуть (например, validate без
+        // таймаута в SDK) — без сторожа звонок остался бы навсегда. Исходящий
+        // (status outgoing) ведёт таймаут дозвона — ему сторож не нужен.
+        if (betweenAttempts == CallStatus.connecting) _startConnectTimeout(callId);
         await Future<void>.delayed(Duration(milliseconds: 400 * attempt));
         if (!_callAlive(callId)) return false;
       }
