@@ -23,6 +23,8 @@ import 'package:livekit_client/livekit_client.dart';
 // попросить расширение трансляции закончить показ нельзя.
 // ignore: implementation_imports
 import 'package:livekit_client/src/managers/broadcast_manager.dart';
+// ignore: implementation_imports
+import 'package:livekit_client/src/support/websocket.dart' as sdk_websocket show WebSocketException;
 
 import 'api.dart';
 import 'call_audio_diagnostics.dart';
@@ -522,8 +524,10 @@ class Calls {
   // раньше так же ждал общий сторож [_incomingTimeout] (60 с тишины после
   // ответа, обращение IPR-QBWFCD). Исходящий: собеседник принял (`CALL_ACCEPT`),
   // но не вошёл — раньше звонящий до таймаута дозвона слушал гудки.
-  // См. [_startPeerJoinTimeout].
-  static const _peerJoinTimeout = Duration(seconds: 15);
+  // 30 с, а не 15: собеседнику после accept может понадобиться две попытки
+  // подключения (короткая первая 4 с + повтор по 10 с, см. [_connectRoom]) —
+  // 15 с рвали звонок на второй попытке. См. [_startPeerJoinTimeout].
+  static const _peerJoinTimeout = Duration(seconds: 30);
 
   // Дедлайны сигналинга звонка и пауза одного повтора по новому соединению при
   // транспортной ошибке (см. [_requestCallToken]/[_deliverSignal]).
@@ -558,6 +562,20 @@ class Calls {
   // как в [Timeouts.defaultTimeouts].
   Timeouts get _callTimeouts => Timeouts(
     connection: const Duration(seconds: 10),
+    debounce: const Duration(milliseconds: 20),
+    publish: const Duration(seconds: 10),
+    subscribe: const Duration(seconds: 10),
+    peerConnection: Duration(seconds: settings.callPeerConnectionTimeoutSeconds),
+    iceRestart: const Duration(seconds: 10),
+  );
+
+  // Дедлайны ПЕРВОЙ попытки подключения: `connection` укорочен до 4 с, чтобы
+  // «висящий» сигнальный ws не съел весь бюджет попытки до ретрая; повторы
+  // идут с обычными [_callTimeouts] — сеть попыткой 1 уже прогрета (см.
+  // [_connectRoom]).
+  static const _firstSignalConnectTimeout = Duration(seconds: 4);
+  Timeouts get _firstAttemptTimeouts => Timeouts(
+    connection: _firstSignalConnectTimeout,
     debounce: const Duration(milliseconds: 20),
     publish: const Duration(seconds: 10),
     subscribe: const Duration(seconds: 10),
@@ -2344,14 +2362,21 @@ class Calls {
 
     // Подключаемся к комнате с ограниченным числом повторов. Встроенный
     // авто-реконнект LiveKit включается ТОЛЬКО после первого успешного connect;
-    // провал самого первого connect (ICE/PeerConnection timeout) SDK не
-    // переигрывает. На холодном старте (приём из VoIP-push) сеть/радио ещё
-    // поднимаются и ICE-gathering не успевает за дефолтные 10 с — короткий повтор
-    // с чистой комнатой обычно ловит уже прогретую сеть. `_connectingRoom` держим
-    // взведённым на весь цикл (гард от повторного входа) и снимаем после успеха;
-    // при полном провале его сбросит [_teardown].
+    // провал самого первого connect SDK не переигрывает — ретраим сами и
+    // медиа-фазу ([MediaConnectException]: ICE/PeerConnection), и сигнальную
+    // («висящий» ws: `TimeoutException`, HTTP-апгрейд не ws: SDK
+    // WebSocketException, см. ловушку ниже). На холодном старте (приём из
+    // VoIP-push) сеть/радио ещё поднимаются — короткий повтор с чистой комнатой
+    // обычно ловит уже прогретую сеть. `_connectingRoom` держим взведённым на
+    // весь цикл (гард от повторного входа) и снимаем после успеха; при полном
+    // провале его сбросит [_teardown].
+    //
+    // Риск ретрая сигнального таймаута: `future.timeout` в SDK не отменяет
+    // «висящий» ws — дозревший ПОСЛЕ входа повтора сокет выкинет повтор как
+    // DUPLICATE_IDENTITY. Короткий таймаут первой попытки сводит окно к секундам
+    // (см. ниже), а редкий поздний дозрев ловит диагностика «accept catch:
+    // wasActive» (IPR-подобный след уже наблюдали в проде).
     final maxAttempts = _maxConnectAttempts;
-    final timeouts = _callTimeouts;
     var attempt = 0;
     // Комната текущей попытки — держим её локально, а не через `_room`: после
     // await в `_room` может уже не быть нашей (teardown забрал её, а следующий
@@ -2359,6 +2384,11 @@ class Calls {
     Room? created;
     while (true) {
       attempt++;
+      // Первая попытка — с коротким сигнальным таймаутом: «висящий» ws не должен
+      // съедать весь бюджет попытки до ретрая (прод: accept → токен → ws висел
+      // все 10 с → /rtc/validate 200 → сброс). Повторы идут с обычными
+      // дедлайнами — сеть попыткой 1 уже прогрета.
+      final timeouts = attempt == 1 ? _firstAttemptTimeouts : _callTimeouts;
       // `stopAudioCaptureOnMute: false` — критично для маршрута аудио. По
       // умолчанию LiveKit на mute ОСТАНАВЛИВАЕТ захват, а на unmute
       // перезапускает его, что пересоздаёт аудиодвижок WebRTC и переконфигурирует
@@ -2410,9 +2440,23 @@ class Calls {
         );
         _diag2('room.connect DONE seq=$seq attempt=$attempt room#=${identityHashCode(room)}');
         break;
-      } on MediaConnectException catch (error, stackTrace) {
+      } on Object catch (error, stackTrace) {
+        // Ретраим только временные сбои подключения (список типов — в
+        // комментарии над циклом). Наружу: сервер отклонил токен (`NotAllowed`
+        // — повтор бессмыслен), [CertificatePinningException], программные
+        // ошибки.
+        if (error is ConnectException && error.reason == ConnectionErrorReason.NotAllowed) rethrow;
+        if (error is! MediaConnectException &&
+            error is! ConnectException &&
+            error is! TimeoutException &&
+            error is! SocketException &&
+            error is! HandshakeException &&
+            error is! sdk_websocket.WebSocketException) {
+          rethrow;
+        }
         logger.warning('room.connect attempt $attempt/$maxAttempts failed: $error');
         logger.handle(error, stackTrace);
+        _diag2('room.connect FAILED seq=$seq attempt=$attempt room#=${identityHashCode(room)} err=$error');
         // Пока ждали `room.connect`, звонок могли свернуть (отбой) — его teardown
         // уже забрал и разобрал эту комнату, а поле `_room` мог занять следующий
         // звонок. Чужого не трогаем и выходим молча.
@@ -2420,7 +2464,7 @@ class Calls {
           _diag2('room.connect failed after teardown — skip');
           return false;
         }
-        _dbg('ice timeout #$attempt');
+        _dbg(error is MediaConnectException ? 'ice timeout #$attempt' : 'signal connect failed #$attempt');
         // Разбираем полуоткрытую комнату перед повтором: слушатель + сам Room.
         // `_roomConnected` ещё false — RoomDisconnected на этой фазе teardown не
         // запускает (см. [_wireRoomEvents]).
