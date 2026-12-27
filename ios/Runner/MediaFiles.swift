@@ -22,7 +22,9 @@ import UniformTypeIdentifiers
 ///   элемент — один файл, порядок сохраняется, тип по приоритету видео →
 ///   картинка → файл (картинки не JPEG / PNG / GIF — перекодируются в JPEG;
 ///   файл — любой тип, кроме текстовых представлений (строки, HTML, RTF,
-///   attributed string «Заметок») и адресов, их вставляет движок текстом) →
+///   attributed string «Заметок») и адресов, их вставляет движок текстом;
+///   webarchive со строкой в элементе (подсказка «Вставить из Заметки») —
+///   тоже текст, без строки — файл) →
 ///   [{path, video, file, name}] (`name` — имя из буфера, например у копии из
 ///   «Файлов»; пусто — файл остался `paste_…`);
 /// - `setKeyboardPaste` {dir} → включить/выключить перехват вставки в поле
@@ -128,14 +130,24 @@ final class MediaFiles: NSObject {
   static func clipboardHasMedia() -> Bool {
     let pasteboard = UIPasteboard.general
     if pasteboard.hasImages { return true }
-    // hasImages знает не все форматы (HEIC из «Фото») — смотрим и по типам.
-    return pasteboard.types.contains { type in
-      guard let type = UTType(type) else { return false }
-      if type.conforms(to: .image) || type.conforms(to: .movie) { return true }
-      // Текст — не вложение: его вставляет движок текстом. Копия файла из
-      // «Файлов» (public.file-url) — вложение.
-      if isTextType(type) { return false }
-      return !(type.conforms(to: .url) && !type.conforms(to: .fileURL))
+    // hasImages знает не все форматы (HEIC из «Фото») — смотрим типы каждого
+    // элемента одним вызовом по всему буферу (метаданные без чтения
+    // содержимого — iOS не спрашивает «Разрешить вставку»). Правило элемента
+    // — общее с extract.
+    guard let itemTypes = pasteboard.types(forItemSet: nil) else { return false }
+    return itemTypes.contains { types in
+      let parsed = types.compactMap { UTType($0) }
+      return isItemAttachment(parsed, hasString: parsed.contains { $0.conforms(to: .plainText) })
+    }
+  }
+
+  /// Вложение ли элемент буфера с типами [types] при строке [hasString] в
+  /// нём — общее правило для перехвата (`clipboardHasMedia`) и раскладки
+  /// (`extract`). Картинка и видео — всегда; не-файловое представление —
+  /// нет (см. `isFileType`).
+  static func isItemAttachment(_ types: [UTType], hasString: Bool) -> Bool {
+    types.contains { type in
+      type.conforms(to: .image) || type.conforms(to: .movie) || isFileType(type, hasString: hasString)
     }
   }
 
@@ -155,6 +167,9 @@ final class MediaFiles: NSObject {
     for (i, item) in items.enumerated() {
       // Тип — первый подходящий по приоритету: видео → картинка → файл.
       let types = item.keys.compactMap { key in UTType(key).map { (key, $0) } }
+      let hasString = types.contains { $0.1.conforms(to: .plainText) }
+      // Элемент без вложения (текст заметки подсказки и т.п.) — пропустить.
+      guard isItemAttachment(types.map { $0.1 }, hasString: hasString) else { continue }
       if let (key, type) = types.first(where: { $0.1.conforms(to: .movie) }),
          let data = data(item[key]),
          let entry = write(data, ext: type.preferredFilenameExtension ?? "mp4", video: true, file: false, name: "", dir: dir, stamp: stamp, i: i) {
@@ -185,7 +200,7 @@ final class MediaFiles: NSObject {
         continue
       }
       // Прочий тип — файлом как есть.
-      if let (key, type) = types.first(where: { isFileType($0.1) }),
+      if let (key, type) = types.first(where: { isFileType($0.1, hasString: hasString) }),
          let data = data(item[key]),
          let entry = write(data, ext: type.preferredFilenameExtension ?? "bin", video: false, file: true, name: "", dir: dir, stamp: stamp, i: i) {
         pasted.append(entry)
@@ -202,21 +217,27 @@ final class MediaFiles: NSObject {
     return ["path": url.path, "video": video, "file": file, "name": name]
   }
 
-  /// Прочий тип — файл, кроме текстовых представлений и адресов, кроме
-  /// копии файла (public.file-url).
-  private static func isFileType(_ type: UTType) -> Bool {
+  /// Файловое ли представление [type] в элементе со строкой [hasString]:
+  /// текст, служебные типы Заметок и webarchive со строкой (подсказка
+  /// «Вставить из Заметки» кладёт заметку: webarchive и строка рядом) — не
+  /// файл, не-файловый адрес — не файл, прочее — файл (план 36). Общее
+  /// правило перехвата (`isItemAttachment`) и раскладки (`extract`).
+  private static func isFileType(_ type: UTType, hasString: Bool) -> Bool {
     if isTextType(type) { return false }
+    if type.identifier == "com.apple.webarchive" && hasString { return false }
     return !(type.conforms(to: .url) && !type.conforms(to: .fileURL))
   }
 
   /// Текстовые представления буфера: строки (в т. ч. HTML и RTF), attributed
   /// string UIKit и закрытые типы Заметок `com.apple.notes.*` (в том числе
-  /// `com.apple.notes.richtext` — основной формат копии Заметок). Все они едут
-  /// рядом с текстом, конформят к `public.data`, а не к `.text`, и без
+  /// `com.apple.notes.richtext` — основной формат копии Заметок). Все они
+  /// едут рядом с текстом, конформят к `public.data`, а не к `.text`, и без
   /// исключения текст из Заметок считается вложением и перехватывается
   /// файлом (план 36). Отдельных UTType для них в SDK нет — сравниваем
   /// идентификаторы; файлом Заметки не копируются никогда, так что префикс
-  /// безопасен.
+  /// безопасен. webarchive здесь не текст — он текст только рядом со
+  /// строкой (подсказка «Вставить из Заметки»), см. `isFileType`;
+  /// сам по себе это настоящий файл.
   private static func isTextType(_ type: UTType) -> Bool {
     if type.conforms(to: .text) { return true }
     let id = type.identifier
