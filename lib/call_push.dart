@@ -204,6 +204,10 @@ class CallPush {
   final repositories = getIt.get<Repositories>();
 
   StreamSubscription<CallEvent?>? _eventSub;
+  // FCM-onMessage живёт на аккаунтном scope (см. di.dart): без сохранения
+  // подписка при каждой смене аккаунта накапливалась, и старые обработчики
+  // продолжали получать foreground-пуши звонков.
+  StreamSubscription<RemoteMessage>? _fcmSub;
   StreamSubscription<CallSnapshot>? _callSub;
   StreamSubscription<CallSnapshot>? _incomingRingSub;
   StreamSubscription<String>? _incomingDismissSub;
@@ -261,7 +265,7 @@ class CallPush {
     // через системную звонилку из [Calls.incomingRings] (см. _onIncomingRing),
     // не из FCM. Из пуша здесь — cancel (снять возможный подвисший нативный
     // экран) и входящий неактивному аккаунту: стрима у него нет.
-    FirebaseMessaging.onMessage.listen((message) {
+    _fcmSub ??= FirebaseMessaging.onMessage.listen((message) {
       final action = message.data[_kAction];
       if (action == _kActionCancel) {
         final callId = (message.data[_kCallId] ?? '').toString();
@@ -638,7 +642,7 @@ class CallPush {
         // нативной активацией сессии это не подтверждается — решает watchdog
         // ([Calls._callKitActivationWatchdog]) по фактическому вводу сессии
         // (IPR-7Q82Q1).
-        if (Platform.isIOS) await calls.setAudioEngineActive(true, source: 'cold-start');
+        if (Platform.isIOS) await target.setAudioEngineActive(true, source: 'cold-start');
         return;
       }
     } catch (error, stackTrace) {
@@ -674,6 +678,8 @@ class CallPush {
     auth.removeListener(_onAuthChanged);
     await _eventSub?.cancel();
     _eventSub = null;
+    await _fcmSub?.cancel();
+    _fcmSub = null;
     await _callSub?.cancel();
     _callSub = null;
     await _incomingRingSub?.cancel();
