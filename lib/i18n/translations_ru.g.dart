@@ -1923,6 +1923,7 @@ class _Translations$screenCall$ru extends Translations$screenCall$en {
 	@override String get endedUnavailable => 'Абонент недоступен';
 	@override String get endedConnectionLost => 'Связь прервалась';
 	@override String get endedPeerNotJoined => 'Собеседник не подключился';
+	@override String get endedAnsweredElsewhere => 'Принято на другом устройстве';
 	@override String get ended => 'Звонок завершён';
 	@override String get decline => 'Отклонить';
 	@override String get accept => 'Принять';
@@ -4101,6 +4102,7 @@ extension on TranslationsRu {
 			'screenCall.endedUnavailable' => 'Абонент недоступен',
 			'screenCall.endedConnectionLost' => 'Связь прервалась',
 			'screenCall.endedPeerNotJoined' => 'Собеседник не подключился',
+			'screenCall.endedAnsweredElsewhere' => 'Принято на другом устройстве',
 			'screenCall.ended' => 'Звонок завершён',
 			'screenCall.decline' => 'Отклонить',
 			'screenCall.accept' => 'Принять',
@@ -4185,9 +4187,9 @@ extension on TranslationsRu {
 			'chatAction.joined' => ({required Object name}) => '${name} вступил(а) в группу',
 			'chatAction.leftYou' => 'Вы вышли из группы',
 			'chatAction.left' => ({required Object name}) => '${name} вышел(а) из группы',
-			'chatAction.removedYou' => ({required Object names}) => 'Вы исключили ${names}',
 			_ => null,
 		} ?? switch (path) {
+			'chatAction.removedYou' => ({required Object names}) => 'Вы исключили ${names}',
 			'chatAction.removed' => ({required Object name, required Object names}) => '${name} исключил(а) ${names}',
 			'chatAction.titleYou' => ({required Object title}) => 'Вы изменили название группы на «${title}»',
 			'chatAction.title' => ({required Object name, required Object title}) => '${name} изменил(а) название группы на «${title}»',

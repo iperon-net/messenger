@@ -59,7 +59,9 @@ class _CallGateState extends State<CallGate> {
   // callId звонка, для которого уже показали пояснительный алерт/плашку
   // (запрещён приватностью или нет сети). Дедуп: снимок `ended` приходит раз, но
   // защищаемся и от повторов, чтобы не открыть уведомление дважды на один звонок.
-  String? _alertShownCallId;
+  // Static — переживает пересоздание State (пересборка шелла в 2-секундном
+  // окне ended→idle иначе показывала алерт второй раз).
+  static String? _alertShownCallId;
 
   @override
   void initState() {
@@ -211,7 +213,10 @@ class _CallGateState extends State<CallGate> {
     }
     if (ringing == null) return;
     unawaited(Desktop.showWindow(attention: true));
-    final t = context.t.screenCall;
+    // Без контекста: [_handle] вызывается и из initState (маунт с активным
+    // входящим, напр. после разблокировки passcode) — зависимость на
+    // InheritedWidget оттуда бросает assertion в debug.
+    final t = LocaleSettings.instance.currentTranslations.screenCall;
     final body = snapshot.video ? t.incomingVideo : t.incomingAudio;
     unawaited(
       peerDisplayName(snapshot.remoteUserID).then((name) async {

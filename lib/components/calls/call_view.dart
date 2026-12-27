@@ -328,6 +328,7 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
     if (!mounted) return;
+    _lifecycle = lifecycle;
     final cubit = context.read<CallCubit>();
     final isVideoCall =
         cubit.state.video && (cubit.state.callStatus == CallStatus.active || cubit.state.callStatus == CallStatus.connecting);
@@ -353,12 +354,18 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
     }
   }
 
+  // Последнее состояние жизненного цикла: пока [_pauseVideoForBackground]
+  // ждёт PiP-канал, приложение могло вернуться — глушить камеру в переднем
+  // плане нельзя (resume уже отработал как no-op и не вернётся).
+  AppLifecycleState? _lifecycle;
+
   /// Уход в фон на видеозвонке. iOS 18+ с мини-окном PiP — камеру НЕ глушим:
   /// захват в многозадачности разрешён, собеседник продолжает нас видеть (если
   /// система всё же прервёт захват позже, сервис звонков заглушит камеру сам — см.
   /// CallPipIos.onCameraInterrupted). Иначе — глушим, как раньше.
   Future<void> _pauseVideoForBackground(CallCubit cubit) async {
     if (await CallPipIos.keepCameraInBackground()) return;
+    if (_lifecycle == AppLifecycleState.resumed) return;
     await cubit.pauseVideoForBackground();
   }
 
@@ -463,20 +470,30 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
     // Рингтон своего экрана входящего: iOS на переднем плане и десктоп (там
     // системной звонилки нет вовсе).
     if (!(Platform.isIOS || AppPlatform.isDesktop) || _ringtone != null || _ringtoneNative) return;
+    // Токен попытки: перед стартом — сотни мс await'ов (настройки, устройства,
+    // извлечение файла). Пришедший в этом окне `_stopRingtone` иначе прошёл бы
+    // как no-op, и зацикленный рингтон играл бы поверх разговора.
+    final seq = ++_ringtoneSeq;
     try {
       if (AppPlatform.isDesktop) {
         // Через выбранный в «Звонках» динамик (нативно): audioplayers играет
         // только в системный вывод.
         final settings = await getIt.get<DeviceRepositories>().settingsDevice.getAll();
         final device = MediaDevices.speaker(await MediaDevices.speakers(), settings)?.id ?? '';
+        if (seq != _ringtoneSeq) return;
         _ringtoneNative = true;
         await Desktop.playSound(await _extractRingtone(), device: device);
         return;
       }
-      final player = _ringtone = AudioPlayer();
+      final player = AudioPlayer();
       if (Platform.isIOS) await player.setAudioContext(_ringtoneAudioContext);
       await player.setReleaseMode(ReleaseMode.loop);
       await player.setVolume(0.9);
+      if (seq != _ringtoneSeq) {
+        unawaited(player.dispose());
+        return;
+      }
+      _ringtone = player;
       await player.play(AssetSource('audio/ringtone.wav'));
     } catch (_) {
       // Рингтон косметика — проигрывание не критично.
@@ -485,6 +502,10 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
 
   /// Рингтон играет нативно ([Desktop.playSound]) — останавливать [Desktop.stopSound].
   bool _ringtoneNative = false;
+
+  // Токен попытки запуска рингтона: инкрементируется в старт/стоп, чтобы
+  // стоп, прилетевший в окно await'ов старта, отменял его (см. [_startRingtone]).
+  int _ringtoneSeq = 0;
 
   Future<String> _extractRingtone() async {
     final cached = _ringtoneFile;
@@ -496,6 +517,7 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
   }
 
   Future<void> _stopRingtone() async {
+    _ringtoneSeq++;
     final player = _ringtone;
     _ringtone = null;
     if (_ringtoneNative) {
@@ -1351,6 +1373,9 @@ class _Overlay extends StatelessWidget {
           // Приняли, но звонящий так и не вошёл в комнату.
           case CallEndReason.peerNotJoined:
             return t.endedPeerNotJoined;
+          // Разговор состоялся на другом устройстве владельца.
+          case CallEndReason.answeredElsewhere:
+            return t.endedAnsweredElsewhere;
           // deviceBusy блокирует исходящий ещё до открытия экрана `/call`
           // (CallGate показывает алерт), сюда практически не доходит — нейтральный
           // текст на случай гонки.

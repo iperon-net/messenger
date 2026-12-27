@@ -1619,6 +1619,7 @@ dateTime:
   "endedUnavailable": "Абонент недоступен"
   "endedConnectionLost": "Связь прервалась"
   "endedPeerNotJoined": "Собеседник не подключился"
+  "endedAnsweredElsewhere": "Принято на другом устройстве"
   "ended": "Звонок завершён"
   "decline": "Отклонить"
   "accept": "Принять"

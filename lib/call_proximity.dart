@@ -22,6 +22,9 @@ abstract final class CallProximity {
     _enabled = enabled;
     unawaited(
       _channel.invokeMethod<void>('set', {'enabled': enabled}).catchError((Object error, StackTrace stackTrace) {
+        // Не применилось — следующий sync тем же значением повторит попытку
+        // (иначе экран у уха не гаснет до первой смены состояния).
+        _enabled = !enabled;
         getIt.get<Logger>().handle(error, stackTrace);
       }),
     );

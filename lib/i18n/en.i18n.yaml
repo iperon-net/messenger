@@ -1580,6 +1580,7 @@ dateTime:
   "endedUnavailable": "Subscriber unavailable"
   "endedConnectionLost": "Connection lost"
   "endedPeerNotJoined": "The caller didn’t join"
+  "endedAnsweredElsewhere": "Answered on another device"
   "ended": "Call ended"
   "decline": "Decline"
   "accept": "Accept"

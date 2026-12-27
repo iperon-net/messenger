@@ -72,6 +72,9 @@ enum CallStatus { idle, outgoing, incoming, connecting, active, ended }
 /// вошли в комнату, а звонящий за [Calls._peerJoinTimeout] так и не появился; на
 /// исходящем собеседник прислал `CALL_ACCEPT`, но в комнату за то же время не вошёл
 /// (см. [Calls._peerAccepted]).
+/// [answeredElsewhere] — входящий, на который ответили НА ДРУГОМ УСТРОЙСТВЕ
+/// владельца (multi-device `CALL_ACCEPT`): разговор состоялся, «пропущенным» его
+/// записывать нельзя (см. [Calls._teardown]).
 enum CallEndReason {
   none,
   hangup,
@@ -84,6 +87,7 @@ enum CallEndReason {
   unavailable,
   connectionLost,
   peerNotJoined,
+  answeredElsewhere,
 }
 
 /// Сбой установки звонка с известной причиной завершения — бросает
@@ -894,6 +898,12 @@ class Calls {
   Timer? _holdTimer;
   bool _holdCheckInFlight = false;
   int _holdTicks = 0;
+  // Поколение монитора удержания и номер текущей проверки: await'ы внутри
+  // [_checkHold] (канал, отправка до 2 с) переживают смену звонка — устаревшая
+  // проверка не должна мутировать состояние нового и не должна освобождать
+  // слот [_holdCheckInFlight] вместо своей.
+  int _holdGeneration = 0;
+  int _holdCheckToken = 0;
 
   // Мы сами на удержании (состояние телефона по последнему опросу).
   bool _localOnHold = false;
@@ -954,6 +964,19 @@ class Calls {
   /// ([_rotateRoomKey]) кладёт новый ключ под следующий индекс: кадр несёт индекс
   /// в трейлере, поэтому старые и новые кадры расшифровываются одновременно.
   int _keyIndex = 0;
+
+  /// Ключ/индекс [_pendingRoomKey], раздаваемые ротацией, которая ещё НЕ
+  /// переключилась (ждёт [_keySwitchDelay]): вошедшим в этом окне их отправляет
+  /// [_applyGroupE2ee], иначе новый участник остался бы на старом ключе.
+  /// `null`/`-1` — ротации в полёте нет.
+  Uint8List? _pendingRoomKey;
+  int _pendingKeyIndex = -1;
+
+  /// Сериализация ротаций: одновременные выбирали бы одинаковый индекс для
+  /// разных ключей (индекс меняется только после переключения). Вторая ждёт —
+  /// флагом [_rotateAgain] перезапускается после первой.
+  bool _rotatingKeys = false;
+  bool _rotateAgain = false;
 
   Timer? _rotateTimer;
   static const _keyRingSize = 16;
@@ -1344,7 +1367,9 @@ class Calls {
           results.add(await _ringInvite(callId, userID));
         }
         if (!_callAlive(callId)) return;
-        if (!results.contains(CallInviteResult.sent)) {
+        // Кто-то уже в комнате (вошёл раньше ответа RPC — см. [_ringInvite]) —
+        // разговор идёт, «все приглашения провалились» его не роняет.
+        if (!results.contains(CallInviteResult.sent) && (_room?.remoteParticipants.isEmpty ?? true)) {
           logger.info('startCall: no invite went through ($results)');
           await _teardown(
             results.every((result) => result == CallInviteResult.notAllowed) ? CallEndReason.notAllowed : CallEndReason.failed,
@@ -2164,8 +2189,10 @@ class Calls {
         if (!_isHandling(ring.callId)) {
           if (_snapshot.callId == ring.callId && _snapshot.status == CallStatus.incoming) {
             // Баннер поднят в ЭТОМ isolate'е (foreground-приём по стриму) —
-            // штатный разбор: снимет баннер через снимок и запишет пропущенный.
-            await _teardown(CallEndReason.none);
+            // штатный разбор: снимет баннер через снимок. Разговор состоялся на
+            // другом устройстве — в журнал пишем его как `answeredElsewhere`, а
+            // не «пропущенный» (см. [_teardown]).
+            await _teardown(CallEndReason.answeredElsewhere);
           } else {
             // Баннер мог быть поднят ФОНОВЫМ isolate'ом из FCM-пуша (Android): в
             // основном isolate снимок ещё `idle`, и `status==incoming` не
@@ -2970,13 +2997,17 @@ class Calls {
         _callKitWatchdogRetries++;
         final recovery = _engineOpQueue.then((_) async {
           await _ensureWebRtcInitialized();
-          if (_snapshot.callId != callId) return;
+          // Дойдя до очереди, операция могла устареть (смена поколения
+          // watchdog'а, teardown, удержание): операции ниже — нативные
+          // активации/деактивации AVAudioSession, их нельзя выполнять для
+          // уже разобранного звонка.
+          if (generation != _audioWatchdogGeneration || _tearingDown || _localOnHold || _snapshot.callId != callId) return;
           await AudioManager.instance.setEngineAvailability(AudioEngineAvailability.none);
-          if (_snapshot.callId != callId) return;
+          if (generation != _audioWatchdogGeneration || _tearingDown || _snapshot.callId != callId) return;
           await _setIosAudioSessionActive(true);
-          if (_snapshot.callId != callId) return;
+          if (generation != _audioWatchdogGeneration || _tearingDown || _snapshot.callId != callId) return;
           await AudioManager.instance.setEngineAvailability(AudioEngineAvailability.defaultAvailability);
-          if (_snapshot.callId != callId) return;
+          if (generation != _audioWatchdogGeneration || _tearingDown || _snapshot.callId != callId) return;
           await _applyMicMuteMode();
         });
         _engineOpQueue = recovery.catchError((Object error, StackTrace stackTrace) {
@@ -3208,6 +3239,10 @@ class Calls {
     _invitedInto = const [];
     _roomKey = null;
     _keyIndex = 0;
+    _pendingRoomKey = null;
+    _pendingKeyIndex = -1;
+    _rotatingKeys = false;
+    _rotateAgain = false;
     _rotateTimer?.cancel();
     _rotateTimer = null;
     _othersInvited.clear();
@@ -3399,7 +3434,13 @@ class Calls {
     // Звонок уже свёрнут (снимок `ended` ещё хранит callId) или приглашённого
     // убрали из «звонит» — поздний успех ничего не заводит: таймер и публикация
     // приглашения остались бы от разобранного звонка.
-    if (!_callAlive(callId) || !_invited.containsKey(hex)) return CallInviteResult.failed;
+    if (!_callAlive(callId) || !_invited.containsKey(hex)) {
+      // Но приглашённый мог УЖЕ ВОЙТИ в комнату (ParticipantConnected снял
+      // приглашение раньше ответа RPC) — это успех, а не провал: иначе
+      // «no invite went through» ронял бы уже идущий разговор.
+      final joined = _room?.remoteParticipants.values.any((participant) => participant.identity == hex) ?? false;
+      return joined ? CallInviteResult.sent : CallInviteResult.failed;
+    }
     if (status.status == APIStatus.success) {
       unawaited(_publishInvite(hex, 'ring'));
       _inviteTimers[hex] = Timer(_inviteTimeout, () {
@@ -3408,8 +3449,12 @@ class Calls {
         unawaited(_publishInvite(hex, 'noAnswer'));
         _noticeInvite(userID, CallInviteOutcome.noAnswer);
         _syncParticipants();
-        // «Позвонить нескольким»: никто так и не ответил.
-        if (_snapshot.status == CallStatus.outgoing && _invited.isEmpty && !_othersRemain()) {
+        // «Позвонить нескольким»: никто так и не ответил (уже вошедшие в
+        // комнату держат разговор — см. [_ringInvite]).
+        if (_snapshot.status == CallStatus.outgoing &&
+            _invited.isEmpty &&
+            !_othersRemain() &&
+            (_room?.remoteParticipants.isEmpty ?? true)) {
           unawaited(hangup(reason: CallEndReason.unavailable));
         }
       });
@@ -3436,6 +3481,7 @@ class Calls {
     final room = _room;
     final keyPair = _callKeyPair;
     if (room == null || keyPair == null || _snapshot.encryption == CallEncryption.unencrypted) return;
+    final callId = _snapshot.callId;
     final roomKey = _roomKey;
     if (roomKey != null) {
       if (encoded.isEmpty) {
@@ -3445,6 +3491,15 @@ class Calls {
       try {
         await _sendRoomKey(participant.identity, encoded, roomKey, _keyIndex);
         _dbg('e2ee key sent');
+        // Вошли в окне ротации: текущий ключ ещё старый, новый лежит в
+        // [_pendingRoomKey] и в комнату он придёт только после переключения —
+        // отправляем его вошедшему сразу, иначе он остался бы на старом ключе
+        // до следующей ротации.
+        final pending = _pendingRoomKey;
+        if (!listEquals(pending, roomKey) && pending != null) {
+          await _sendRoomKey(participant.identity, encoded, pending, _pendingKeyIndex);
+          _dbg('e2ee pending key sent');
+        }
       } catch (error, stackTrace) {
         logger.handle(error, stackTrace);
       }
@@ -3457,7 +3512,7 @@ class Calls {
       } catch (error, stackTrace) {
         logger.handle(error, stackTrace);
       }
-      if (_hasActiveCall) _emit(_snapshot.copyWith(encryption: CallEncryption.unencrypted, sas: const []));
+      if (_isOurRoom(callId, room)) _emit(_snapshot.copyWith(encryption: CallEncryption.unencrypted, sas: const []));
     }
   }
 
@@ -3579,35 +3634,58 @@ class Calls {
   /// его одинаково): новый ключ под следующим индексом кольца — каждому
   /// оставшемуся, обёрнутым под его ключ; шифровать им — через [_keySwitchDelay].
   Future<void> _rotateRoomKey() async {
-    final room = _room;
-    final keyProvider = _e2eeKeyProvider;
-    final local = room?.localParticipant?.identity;
-    if (room == null || keyProvider == null || local == null) return;
-    final remote = room.remoteParticipants.values.toList();
-    if (remote.isEmpty) return;
-    final identities = [local, ...remote.map((participant) => participant.identity)]..sort();
-    if (identities.first != local) return;
-
-    final callId = _snapshot.callId;
-    final random = Random.secure();
-    final roomKey = Uint8List.fromList(List<int>.generate(32, (_) => random.nextInt(256)));
-    final index = (_keyIndex + 1) % _keyRingSize;
+    // Сериализация: индекс кольца меняется только после переключения, поэтому
+    // две параллельные ротации выбрали бы ОДИН индекс для РАЗНЫХ ключей
+    // (рассинхрон ключа и SAS у участников). Вторую откладываем.
+    if (_rotatingKeys) {
+      _rotateAgain = true;
+      return;
+    }
+    _rotatingKeys = true;
     try {
-      await keyProvider.setRawKey(roomKey, keyIndex: index);
-      for (final participant in remote) {
-        final encoded = participant.attributes[_e2eeAttribute] ?? '';
-        if (encoded.isEmpty) continue;
-        await _sendRoomKey(participant.identity, encoded, roomKey, index);
+      final room = _room;
+      final keyProvider = _e2eeKeyProvider;
+      final local = room?.localParticipant?.identity;
+      if (room == null || keyProvider == null || local == null) return;
+      final remote = room.remoteParticipants.values.toList();
+      if (remote.isEmpty) return;
+      final identities = [local, ...remote.map((participant) => participant.identity)]..sort();
+      if (identities.first != local) return;
+
+      final callId = _snapshot.callId;
+      final random = Random.secure();
+      final roomKey = Uint8List.fromList(List<int>.generate(32, (_) => random.nextInt(256)));
+      final index = (_keyIndex + 1) % _keyRingSize;
+      // Пока не переключились (ждём [_keySwitchDelay]), текущий ключ ещё
+      // старый: вошедшим в этом окне отправляем и новый (см. [_applyGroupE2ee]).
+      _pendingRoomKey = roomKey;
+      _pendingKeyIndex = index;
+      try {
+        await keyProvider.setRawKey(roomKey, keyIndex: index);
+        for (final participant in remote) {
+          final encoded = participant.attributes[_e2eeAttribute] ?? '';
+          if (encoded.isEmpty) continue;
+          await _sendRoomKey(participant.identity, encoded, roomKey, index);
+        }
+        logger.info('call: group e2ee key rotated by us (index $index)');
+        await Future<void>.delayed(_keySwitchDelay);
+        // См. комментарий в [_onGroupKey]: гард по снимку проходит и после
+        // teardown (ended сохраняет callId) — ключ прошлого звонка утёк бы в
+        // следующий. Жив ли именно этот звонок.
+        if (!_callAlive(callId)) return;
+        await _useRoomKey(roomKey, index);
+      } catch (error, stackTrace) {
+        logger.handle(error, stackTrace);
+      } finally {
+        _pendingRoomKey = null;
+        _pendingKeyIndex = -1;
       }
-      logger.info('call: group e2ee key rotated by us (index $index)');
-      await Future<void>.delayed(_keySwitchDelay);
-      // См. комментарий в [_onGroupKey]: гард по снимку проходит и после
-      // teardown (ended сохраняет callId) — ключ прошлого звонка утёк бы в
-      // следующий. Жив ли именно этот звонок.
-      if (!_callAlive(callId)) return;
-      await _useRoomKey(roomKey, index);
-    } catch (error, stackTrace) {
-      logger.handle(error, stackTrace);
+    } finally {
+      _rotatingKeys = false;
+      if (_rotateAgain) {
+        _rotateAgain = false;
+        if (_callAlive(_snapshot.callId)) unawaited(_rotateRoomKey());
+      }
     }
   }
 
@@ -4060,6 +4138,7 @@ class Calls {
       case CallEndReason.notAllowed:
       // Разговор не состоялся — сигнала завершения нет.
       case CallEndReason.peerNotJoined:
+      case CallEndReason.answeredElsewhere:
         return false;
       case CallEndReason.hangup:
       case CallEndReason.rejected:
@@ -4456,7 +4535,12 @@ class Calls {
         final durationSeconds = answered ? DateTime.now().difference(connectedAt).inSeconds : 0;
         // Пропущенный — входящий, на который не ответили и который сами не
         // отклонили (отклонённый показываем как обычный входящий, не красным).
-        final missed = direction == models.CallDirection.incoming && !answered && reason != CallEndReason.rejected;
+        // «Ответили на другом устройстве» — разговор состоялся, не пропущенный.
+        final missed =
+            direction == models.CallDirection.incoming &&
+            !answered &&
+            reason != CallEndReason.rejected &&
+            reason != CallEndReason.answeredElsewhere;
         unawaited(
           _recordCallLog(
             callId: callId,
@@ -4469,6 +4553,10 @@ class Calls {
         );
       }
       _logDirection = null;
+      // Флаг фоновой паузы камеры не должен переживать звонок: иначе на
+      // следующем видеозвонке возврат из фона считал бы камеру приглушённой
+      // (см. [pauseVideoForBackground]).
+      _videoPausedByBackground = false;
 
       // `ended` — переходное состояние (краткая обратная связь на нашем экране).
       // Сбрасываем его в idle через паузу, иначе снимок «завис» бы на «завершён»
@@ -4620,6 +4708,7 @@ class Calls {
   void _stopHoldMonitor() {
     _holdTimer?.cancel();
     _holdTimer = null;
+    _holdGeneration++;
     _holdCheckInFlight = false;
     _holdTicks = 0;
     _localOnHold = false;
@@ -4632,8 +4721,11 @@ class Calls {
   Future<void> _checkHold() async {
     if (_holdCheckInFlight || !_roomConnected || !Platform.isIOS && !Platform.isAndroid) return;
     _holdCheckInFlight = true;
+    final token = ++_holdCheckToken;
+    final generation = _holdGeneration;
+    final callId = _snapshot.callId;
+    bool alive() => token == _holdCheckToken && generation == _holdGeneration && _holdTimer != null && callId == _snapshot.callId;
     try {
-      final callId = _snapshot.callId;
       final onHold =
           await _systemCallChannel.invokeMethod<bool>('isOnOtherCall', {
             // Свои CallKit-звонки — не «другой»: не только текущий, но и
@@ -4647,7 +4739,7 @@ class Calls {
           }) ??
           false;
       // Звонок мог смениться/завершиться, пока ждали ответа канала.
-      if (_holdTimer == null || callId != _snapshot.callId) return;
+      if (!alive()) return;
       _holdTicks++;
       final changed = onHold != _localOnHold;
       if (changed) {
@@ -4657,6 +4749,8 @@ class Calls {
       }
       if (holdNeedsPublish(onHold: onHold, changed: changed, announced: _holdAnnounced, tick: _holdTicks)) {
         await _publishHold(onHold);
+        // Отправка ждёт до 2 с — состояние могло смениться, пока она шла.
+        if (!alive()) return;
       }
       // Другой звонок закончился — возвращаем себе звук. iOS без CallKit: после
       // прерывания сессия могла остаться неактивной, поднимаем её заново (отказ
@@ -4674,6 +4768,7 @@ class Calls {
           // перезапускаем watchdog коротким таймером всегда: он сам уходит,
           // если ввод сессии уже есть (синтетический cold-start restore движок
           // включает, но сессию не активирует — решает сэмпл ввода).
+          if (!alive()) return;
           _audioWatchdogTimer?.cancel();
           _audioWatchdogTimer = Timer(const Duration(seconds: 1), () => unawaited(_callKitActivationWatchdog(callId)));
         }
@@ -4682,7 +4777,9 @@ class Calls {
     } catch (error, stackTrace) {
       logger.handle(error, stackTrace);
     } finally {
-      _holdCheckInFlight = false;
+      // Слот освобождаем только своей проверке: устаревшая (звонок сменился)
+      // не должна открыть его во время уже идущей следующей.
+      if (token == _holdCheckToken) _holdCheckInFlight = false;
     }
   }
 
@@ -4914,6 +5011,9 @@ class Calls {
   Future<void> dispose() async {
     if (Platform.isAndroid) _screenShareChannel.setMethodCallHandler(null);
     if (Platform.isIOS) BroadcastManager().removeListener(_onIosBroadcastChanged);
+    // Натив держит колбэк на жизнь процесса: оставленный «стрелкой» он держал
+    // бы ссылку на старый инстанс сервиса.
+    CallPipIos.onCameraInterrupted = null;
     for (final sub in _signalSubs) {
       await sub.cancel();
     }

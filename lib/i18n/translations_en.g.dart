@@ -4634,6 +4634,9 @@ class Translations$screenCall$en {
 	/// en: 'The caller didn’t join'
 	String get endedPeerNotJoined => 'The caller didn’t join';
 
+	/// en: 'Answered on another device'
+	String get endedAnsweredElsewhere => 'Answered on another device';
+
 	/// en: 'Call ended'
 	String get ended => 'Call ended';
 
@@ -7611,6 +7614,7 @@ extension on Translations {
 			'screenCall.endedUnavailable' => 'Subscriber unavailable',
 			'screenCall.endedConnectionLost' => 'Connection lost',
 			'screenCall.endedPeerNotJoined' => 'The caller didn’t join',
+			'screenCall.endedAnsweredElsewhere' => 'Answered on another device',
 			'screenCall.ended' => 'Call ended',
 			'screenCall.decline' => 'Decline',
 			'screenCall.accept' => 'Accept',
@@ -7695,9 +7699,9 @@ extension on Translations {
 			'chatAction.joined' => ({required Object name}) => '${name} joined the group',
 			'chatAction.leftYou' => 'You left the group',
 			'chatAction.left' => ({required Object name}) => '${name} left the group',
-			'chatAction.removedYou' => ({required Object names}) => 'You removed ${names}',
 			_ => null,
 		} ?? switch (path) {
+			'chatAction.removedYou' => ({required Object names}) => 'You removed ${names}',
 			'chatAction.removed' => ({required Object name, required Object names}) => '${name} removed ${names}',
 			'chatAction.titleYou' => ({required Object title}) => 'You changed the group name to «${title}»',
 			'chatAction.title' => ({required Object name, required Object title}) => '${name} changed the group name to «${title}»',

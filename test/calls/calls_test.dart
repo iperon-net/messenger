@@ -185,9 +185,10 @@ void main() {
     await receive(MessageType.CALL_ACCEPT, ring(from: me));
 
     expect(calls.snapshot.status, CallStatus.ended);
-    expect(calls.snapshot.endReason, CallEndReason.none);
+    // Разговор состоялся на другом устройстве — не «пропущенный».
+    expect(calls.snapshot.endReason, CallEndReason.answeredElsewhere);
     expect(api.unaryCalls, isEmpty);
-    expect(callLogs.logs.single.missed, isTrue);
+    expect(callLogs.logs.single.missed, isFalse);
   });
 
   test('CALL_ACCEPT без локального снимка снимает нативный баннер по callId', () async {
@@ -1011,7 +1012,7 @@ void main() {
     await calls.acceptFromPush(callID, fromUserID: peer, video: false);
     await settle();
 
-    expect(calls.snapshot.endReason, CallEndReason.none);
+    expect(calls.snapshot.endReason, CallEndReason.answeredElsewhere);
     expect(api.unaryCalls, isEmpty);
   });
 

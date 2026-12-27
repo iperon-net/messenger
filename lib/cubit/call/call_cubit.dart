@@ -60,9 +60,29 @@ class CallCubit extends Cubit<CallState> {
   final _avatars = <String, Uint8List>{};
   final _resolving = <String>{};
 
+  /// userID, для которого сейчас разрешено имя/аватар (см. [initialization]):
+  /// смена собеседника на переиспользованном `/call` перезапускает резолв.
+  List<int> _resolvedUserID = const [];
+
   void initialization() {
     emit(_fromSnapshot(_calls.snapshot, Status.success));
-    _sub = _calls.snapshots.listen((snapshot) => emit(_fromSnapshot(snapshot, Status.success)));
+    _sub = _calls.snapshots.listen((snapshot) {
+      // Маршрут `/call` переиспользуется следующим звонком (см. CallGate):
+      // сменился собеседник — сбрасываем имя/аватар прошлого и резолвим заново,
+      // иначе на экране нового звонка остаётся личность предыдущего.
+      if (snapshot.remoteUserID.isNotEmpty && !listEquals(_resolvedUserID, snapshot.remoteUserID)) {
+        _resolvedUserID = List.of(snapshot.remoteUserID);
+        unawaited(() async {
+          await _profileSub?.cancel();
+          _profileSub = null;
+          if (isClosed) return;
+          emit(state.copyWith(displayName: '', nameLines: const [], avatarBytes: null));
+          await _resolveIdentity(snapshot.remoteUserID);
+        }());
+      }
+      emit(_fromSnapshot(snapshot, Status.success));
+    });
+    _resolvedUserID = List.of(_calls.snapshot.remoteUserID);
     _resolveIdentity(_calls.snapshot.remoteUserID);
     unawaited(_resolveSelf());
   }
