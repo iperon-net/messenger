@@ -85,6 +85,11 @@ class CallState with CallStateMappable {
   /// — сами `VideoTrack` не value-объекты и не участвуют в сравнении.
   final int mediaEpoch;
 
+  /// Номер текущей попытки подключения к комнате (см. [CallSnapshot.connectAttempt]).
+  /// 1 — первая (экран показывает просто «Соединение…»), ≥2 — ретрай, и экран
+  /// поясняет «Соединение… · попытка N/M».
+  final int connectAttempt;
+
   /// Отображаемое имя собеседника (готовая строка с учётом локали) — пусто,
   /// пока не разрешено. Фолбэк на экране — «Звонок». Используется для однострочных
   /// потребителей (CallKit/Now Playing).
@@ -161,6 +166,7 @@ class CallState with CallStateMappable {
     this.connectedAt,
     this.quality = CallQuality.unknown,
     this.mediaEpoch = 0,
+    this.connectAttempt = 0,
     this.displayName = '',
     this.nameLines = const [],
     this.boringAvatarHash = '',

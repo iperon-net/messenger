@@ -1566,6 +1566,7 @@ dateTime:
   "incomingVideo": "Incoming video call"
   "calling": "Calling…"
   "connecting": "Connecting…"
+  "connectingAttempt": "Connecting… · attempt {n}/{total}"
   "talking": "In call"
   "endedRejected": "Call declined"
   "endedFailed": "Couldn’t connect"

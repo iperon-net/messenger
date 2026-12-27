@@ -26,6 +26,7 @@ import '../../media_devices.dart';
 import '../../models/constants.dart';
 import '../../platform.dart';
 import '../../repositories.dart';
+import '../../settings.dart';
 import '../../themes/cupertino.dart';
 import '../../themes/material.dart';
 import '../../utils.dart';
@@ -41,6 +42,16 @@ import 'device_picker_desktop.dart';
 import 'route_picker_button.dart';
 import 'screen_share_notices.dart';
 import 'screen_source_picker.dart';
+
+/// Подпись статуса «соединение» (общая для экранов 1-на-1 и группового):
+/// просто «Соединение…» на первой попытке, «Соединение… · попытка N/M» на
+/// ретрае — чтобы соединение после провала попытки не выглядело зависшим
+/// (см. [CallSnapshot.connectAttempt]).
+String _connectingLabel(BuildContext context, int attempt) {
+  if (attempt <= 1) return context.t.screenCall.connecting;
+  final total = getIt.get<Settings>().callConnectMaxAttempts;
+  return context.t.screenCall.connectingAttempt(n: attempt, total: total);
+}
 
 /// Палитра экрана звонка. Две версии — светлая/тёмная (см. [_CallPalette.of]),
 /// плюс «поверх медиа» ([_CallPalette.overMedia]): когда на весь экран идёт видео
@@ -1317,7 +1328,7 @@ class _Overlay extends StatelessWidget {
       case CallStatus.outgoing:
         return t.calling;
       case CallStatus.connecting:
-        return t.connecting;
+        return _connectingLabel(context, state.connectAttempt);
       case CallStatus.active:
         return t.talking;
       case CallStatus.ended:
@@ -2130,7 +2141,7 @@ class _GroupCallViewState extends State<_GroupCallView> {
                           _CallTimer(connectedAt: state.connectedAt!, color: palette.timer)
                         else
                           Text(
-                            state.callStatus == CallStatus.outgoing ? t.calling : t.connecting,
+                            state.callStatus == CallStatus.outgoing ? t.calling : _connectingLabel(context, state.connectAttempt),
                             style: TextStyle(color: palette.status, fontSize: 15),
                           ),
                         if (CallNotice.of(state) case final notice? when state.callStatus == CallStatus.active) ...[

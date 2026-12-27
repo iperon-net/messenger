@@ -391,6 +391,13 @@ class CallStateMapper extends ClassMapperBase<CallState> {
     opt: true,
     def: 0,
   );
+  static int _$connectAttempt(CallState v) => v.connectAttempt;
+  static const Field<CallState, int> _f$connectAttempt = Field(
+    'connectAttempt',
+    _$connectAttempt,
+    opt: true,
+    def: 0,
+  );
   static String _$displayName(CallState v) => v.displayName;
   static const Field<CallState, String> _f$displayName = Field(
     'displayName',
@@ -513,6 +520,7 @@ class CallStateMapper extends ClassMapperBase<CallState> {
     #connectedAt: _f$connectedAt,
     #quality: _f$quality,
     #mediaEpoch: _f$mediaEpoch,
+    #connectAttempt: _f$connectAttempt,
     #displayName: _f$displayName,
     #nameLines: _f$nameLines,
     #boringAvatarHash: _f$boringAvatarHash,
@@ -551,6 +559,7 @@ class CallStateMapper extends ClassMapperBase<CallState> {
       connectedAt: data.dec(_f$connectedAt),
       quality: data.dec(_f$quality),
       mediaEpoch: data.dec(_f$mediaEpoch),
+      connectAttempt: data.dec(_f$connectAttempt),
       displayName: data.dec(_f$displayName),
       nameLines: data.dec(_f$nameLines),
       boringAvatarHash: data.dec(_f$boringAvatarHash),
@@ -659,6 +668,7 @@ abstract class CallStateCopyWith<$R, $In extends CallState, $Out>
     DateTime? connectedAt,
     CallQuality? quality,
     int? mediaEpoch,
+    int? connectAttempt,
     String? displayName,
     List<String>? nameLines,
     String? boringAvatarHash,
@@ -753,6 +763,7 @@ class _CallStateCopyWithImpl<$R, $Out>
     Object? connectedAt = $none,
     CallQuality? quality,
     int? mediaEpoch,
+    int? connectAttempt,
     String? displayName,
     List<String>? nameLines,
     String? boringAvatarHash,
@@ -789,6 +800,7 @@ class _CallStateCopyWithImpl<$R, $Out>
       if (connectedAt != $none) #connectedAt: connectedAt,
       if (quality != null) #quality: quality,
       if (mediaEpoch != null) #mediaEpoch: mediaEpoch,
+      if (connectAttempt != null) #connectAttempt: connectAttempt,
       if (displayName != null) #displayName: displayName,
       if (nameLines != null) #nameLines: nameLines,
       if (boringAvatarHash != null) #boringAvatarHash: boringAvatarHash,
@@ -831,6 +843,7 @@ class _CallStateCopyWithImpl<$R, $Out>
     connectedAt: data.get(#connectedAt, or: $value.connectedAt),
     quality: data.get(#quality, or: $value.quality),
     mediaEpoch: data.get(#mediaEpoch, or: $value.mediaEpoch),
+    connectAttempt: data.get(#connectAttempt, or: $value.connectAttempt),
     displayName: data.get(#displayName, or: $value.displayName),
     nameLines: data.get(#nameLines, or: $value.nameLines),
     boringAvatarHash: data.get(#boringAvatarHash, or: $value.boringAvatarHash),

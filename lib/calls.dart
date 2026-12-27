@@ -294,6 +294,12 @@ class CallSnapshot {
   /// переводит звонок в видео ([video]), как включение камеры собеседником.
   final List<int> screenShareUserID;
 
+  /// Номер ТЕКУЩЕЙ попытки подключения к комнате (см. [Calls._connectRoom]).
+  /// 1 — первая: экран показывает просто «Соединение…»; ≥2 — после провала
+  /// предыдущей попытки идёт ретрай, и экран поясняет «Соединение… · попытка
+  /// N/M», чтобы соединение не выглядело зависшим. Вне подключения — 0.
+  final int connectAttempt;
+
   const CallSnapshot({
     this.status = CallStatus.idle,
     this.callId = '',
@@ -321,6 +327,7 @@ class CallSnapshot {
     this.localScreenShare = false,
     this.screenSharePending = false,
     this.screenShareUserID = const [],
+    this.connectAttempt = 0,
   });
 
   CallSnapshot copyWith({
@@ -350,6 +357,7 @@ class CallSnapshot {
     bool? localScreenShare,
     bool? screenSharePending,
     List<int>? screenShareUserID,
+    int? connectAttempt,
   }) {
     return CallSnapshot(
       status: status ?? this.status,
@@ -378,6 +386,7 @@ class CallSnapshot {
       localScreenShare: localScreenShare ?? this.localScreenShare,
       screenSharePending: screenSharePending ?? this.screenSharePending,
       screenShareUserID: screenShareUserID ?? this.screenShareUserID,
+      connectAttempt: connectAttempt ?? this.connectAttempt,
     );
   }
 }
@@ -1445,7 +1454,7 @@ class Calls {
     // Приняли — бэкстоп-таймер входящего больше не нужен.
     _cancelIncomingTimeout();
 
-    _emit(_snapshot.copyWith(status: CallStatus.connecting));
+    _emit(_snapshot.copyWith(status: CallStatus.connecting, connectAttempt: 1));
     _dbg('accepted');
     // Мультидевайс: сообщаем остальным устройствам владельца «принято здесь»,
     // чтобы у них снялся баннер входящего («ответили на другом устройстве»).
@@ -2481,7 +2490,17 @@ class Calls {
         // дозвона, а сторож «собеседник не подключился» — только для принятых
         // входящих (`connecting`).
         final betweenAttempts = _snapshot.status == CallStatus.outgoing ? CallStatus.outgoing : CallStatus.connecting;
-        _emit(_snapshot.copyWith(status: betweenAttempts, remoteMicMuted: false, mediaEpoch: _snapshot.mediaEpoch + 1));
+        // connectAttempt: attempt + 1 — счётчик СЛЕДУЮЩЕЙ попытки: экран покажет
+        // «Соединение… · попытка N/M» на время паузы и всей следующей попытки,
+        // пока не подключится (сброс — на входе в connecting следующего звонка).
+        _emit(
+          _snapshot.copyWith(
+            status: betweenAttempts,
+            remoteMicMuted: false,
+            mediaEpoch: _snapshot.mediaEpoch + 1,
+            connectAttempt: attempt + 1,
+          ),
+        );
         await Future<void>.delayed(Duration(milliseconds: 400 * attempt));
         if (!_callAlive(callId)) return false;
       }
@@ -4152,7 +4171,7 @@ class Calls {
     unawaited(_stopRingback());
     _cancelRingTimeout();
     _dbg('accepted');
-    _emit(_snapshot.copyWith(status: CallStatus.connecting));
+    _emit(_snapshot.copyWith(status: CallStatus.connecting, connectAttempt: 1));
     _startPeerJoinTimeout(callId);
   }
 

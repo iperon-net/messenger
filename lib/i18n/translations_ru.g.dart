@@ -1909,6 +1909,7 @@ class _Translations$screenCall$ru extends Translations$screenCall$en {
 	@override String get incomingVideo => 'Входящий видеозвонок';
 	@override String get calling => 'Вызов…';
 	@override String get connecting => 'Соединение…';
+	@override String connectingAttempt({required Object n, required Object total}) => 'Соединение… · попытка ${n}/${total}';
 	@override String get talking => 'Идёт разговор';
 	@override String get endedRejected => 'Звонок отклонён';
 	@override String get endedFailed => 'Не удалось соединиться';
@@ -4086,6 +4087,7 @@ extension on TranslationsRu {
 			'screenCall.incomingVideo' => 'Входящий видеозвонок',
 			'screenCall.calling' => 'Вызов…',
 			'screenCall.connecting' => 'Соединение…',
+			'screenCall.connectingAttempt' => ({required Object n, required Object total}) => 'Соединение… · попытка ${n}/${total}',
 			'screenCall.talking' => 'Идёт разговор',
 			'screenCall.endedRejected' => 'Звонок отклонён',
 			'screenCall.endedFailed' => 'Не удалось соединиться',
@@ -4184,9 +4186,9 @@ extension on TranslationsRu {
 			'chatAction.leftYou' => 'Вы вышли из группы',
 			'chatAction.left' => ({required Object name}) => '${name} вышел(а) из группы',
 			'chatAction.removedYou' => ({required Object names}) => 'Вы исключили ${names}',
-			'chatAction.removed' => ({required Object name, required Object names}) => '${name} исключил(а) ${names}',
 			_ => null,
 		} ?? switch (path) {
+			'chatAction.removed' => ({required Object name, required Object names}) => '${name} исключил(а) ${names}',
 			'chatAction.titleYou' => ({required Object title}) => 'Вы изменили название группы на «${title}»',
 			'chatAction.title' => ({required Object name, required Object title}) => '${name} изменил(а) название группы на «${title}»',
 			'chatAction.photoYou' => 'Вы изменили фото группы',

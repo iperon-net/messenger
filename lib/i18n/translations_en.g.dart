@@ -4592,6 +4592,9 @@ class Translations$screenCall$en {
 	/// en: 'Connecting…'
 	String get connecting => 'Connecting…';
 
+	/// en: 'Connecting… · attempt {n}/{total}'
+	String connectingAttempt({required Object n, required Object total}) => 'Connecting… · attempt ${n}/${total}';
+
 	/// en: 'In call'
 	String get talking => 'In call';
 
@@ -7594,6 +7597,7 @@ extension on Translations {
 			'screenCall.incomingVideo' => 'Incoming video call',
 			'screenCall.calling' => 'Calling…',
 			'screenCall.connecting' => 'Connecting…',
+			'screenCall.connectingAttempt' => ({required Object n, required Object total}) => 'Connecting… · attempt ${n}/${total}',
 			'screenCall.talking' => 'In call',
 			'screenCall.endedRejected' => 'Call declined',
 			'screenCall.endedFailed' => 'Couldn’t connect',
@@ -7692,9 +7696,9 @@ extension on Translations {
 			'chatAction.leftYou' => 'You left the group',
 			'chatAction.left' => ({required Object name}) => '${name} left the group',
 			'chatAction.removedYou' => ({required Object names}) => 'You removed ${names}',
-			'chatAction.removed' => ({required Object name, required Object names}) => '${name} removed ${names}',
 			_ => null,
 		} ?? switch (path) {
+			'chatAction.removed' => ({required Object name, required Object names}) => '${name} removed ${names}',
 			'chatAction.titleYou' => ({required Object title}) => 'You changed the group name to «${title}»',
 			'chatAction.title' => ({required Object name, required Object title}) => '${name} changed the group name to «${title}»',
 			'chatAction.photoYou' => 'You changed the group photo',

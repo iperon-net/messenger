@@ -1605,6 +1605,7 @@ dateTime:
   "incomingVideo": "Входящий видеозвонок"
   "calling": "Вызов…"
   "connecting": "Соединение…"
+  "connectingAttempt": "Соединение… · попытка {n}/{total}"
   "talking": "Идёт разговор"
   "endedRejected": "Звонок отклонён"
   "endedFailed": "Не удалось соединиться"

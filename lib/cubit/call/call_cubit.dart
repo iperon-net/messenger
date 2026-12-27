@@ -103,6 +103,7 @@ class CallCubit extends Cubit<CallState> {
     connectedAt: s.connectedAt,
     quality: s.quality,
     mediaEpoch: s.mediaEpoch,
+    connectAttempt: s.connectAttempt,
     encryption: s.encryption,
     sas: s.sas,
     participants: _participants(s.participants),
