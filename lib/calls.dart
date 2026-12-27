@@ -26,6 +26,7 @@ import 'package:livekit_client/livekit_client.dart';
 import 'package:livekit_client/src/managers/broadcast_manager.dart';
 // ignore: implementation_imports
 import 'package:livekit_client/src/support/websocket.dart' as sdk_websocket show WebSocketException;
+import 'package:path_provider/path_provider.dart';
 
 import 'api.dart';
 import 'call_audio_diagnostics.dart';
@@ -2427,6 +2428,9 @@ class Calls {
       throw StateError('call token response empty');
     }
     _dbg('token ok');
+    // Запоминаем адрес SFU для прогрева при следующем входящем (см.
+    // [prewarmSignal]); fire-and-forget, ошибки глотаются.
+    unawaited(_cacheLiveKitUrl(response.url));
 
     // Подключаемся к комнате с ограниченным числом повторов. Встроенный
     // авто-реконнект LiveKit включается ТОЛЬКО после первого успешного connect;
@@ -4947,6 +4951,75 @@ class Calls {
     }
     // fromUserID проставит сервер из сессии — здесь не заполняем.
     _deliverSignal(type, CallRing(callId: callId, toUserID: Uint8List.fromList(toUserID), video: video, busy: busy).writeToBuffer());
+  }
+
+  // ---------------------------------------------------------------------------
+  // Прогрев сигнального соединения LiveKit (см. [prewarmSignal]).
+  // ---------------------------------------------------------------------------
+
+  // Файл в кэше приложения с последним wss-адресом SFU из ответа CALL_TOKEN.
+  // Кэш, а не БД: потеря файла безвредна (прогрев просто не случится до
+  // первого звонка), а схемы миграций ради одной строки нет. Устройство-шир —
+  // вне AccountScope, где temporary directory и живёт.
+  static const _livekitUrlCacheName = 'livekit_url';
+
+  // Повторный прогрев в течение этого окна не нужен: соединение уже тёплое
+  // (пуш-повторы, второй входящий на мультидевайсе).
+  static const _prewarmWindow = Duration(minutes: 1);
+  static DateTime? _prewarmedAt;
+
+  /// Греет сетевой путь до SFU при приёме входящего (вызывается из [CallPush]
+  /// ПОСЛЕ показа системного баннера, fire-and-forget): первый TCP/TLS-коннект
+  /// после холодного пробуждения приложения часто чёрной дырой умирает в сети
+  /// (радио спит) — а второй проходит мгновенно. Прогрев выполняет «первое
+  /// соединение» заранее, чтобы к тапу «принять» путь был тёплым; сам по себе
+  /// он НЕ даёт готовый сокет — `room.connect` открывает свой, и ретраи
+  /// (см. [_connectRoom]) остаются страховкой. Ответ сервера не важен — важен
+  /// сам коннект. Ошибки глотаются: не прогрелись — тот же fallback.
+  static Future<void> prewarmSignal() async {
+    if (!Platform.isIOS && !Platform.isAndroid) return;
+    final now = DateTime.now();
+    final last = _prewarmedAt;
+    if (last != null && now.difference(last) < _prewarmWindow) return;
+    _prewarmedAt = now;
+    try {
+      final url = await _readCachedLiveKitUrl();
+      if (url == null || url.isEmpty) return;
+      final httpUrl = url.replaceFirst('wss://', 'https://').replaceFirst('ws://', 'http://');
+      final uri = Uri.parse(httpUrl);
+      // Реальный путь входа сигнала (401 без токена — нормально: важен TLS).
+      final target = Uri(scheme: uri.scheme, host: uri.host, port: uri.hasPort ? uri.port : null, path: '/rtc/validate');
+      final client = HttpClient();
+      try {
+        client.connectionTimeout = const Duration(seconds: 5);
+        final request = await client.openUrl('HEAD', target);
+        await request.close().timeout(const Duration(seconds: 5));
+      } finally {
+        client.close(force: true);
+      }
+    } catch (_) {
+      // Прогрев косметика — в лог не шумим: падение прогрева ничего не ломает.
+    }
+  }
+
+  static Future<void> _cacheLiveKitUrl(String url) async {
+    try {
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/$_livekitUrlCacheName');
+      await file.writeAsString(url, flush: true);
+    } catch (_) {
+      // Кэш косметика — нет файла, нет прогрева.
+    }
+  }
+
+  static Future<String?> _readCachedLiveKitUrl() async {
+    try {
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/$_livekitUrlCacheName');
+      return await file.exists() ? await file.readAsString() : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Доставляет сигнал звонка unary-вызовом: дедлайн [_signalTimeout]; транспортная

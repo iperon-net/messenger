@@ -26,6 +26,11 @@ import 'accounts.dart';
 const _kCallId = 'callId';
 const _kFromUserID = 'fromUserID';
 const _kVideo = 'video';
+// Момент показа входящего (epoch ms): форк callkit-плагина на Android
+// персистит ACTIVE_CALLS в SharedPreferences устройства и чистит их только
+// по endCall/decline — запись «принят» переживает смерть процесса. Холодный
+// replay принимает её только по свежей метке (см. [_resumeAcceptedCallFromColdStart]).
+const _kShownAt = 'shownAt';
 // Какому аккаунту звонят (accountID слота, натив — по ключу пуша) и его
 // подпись, когда аккаунтов несколько.
 const _kAccount = 'account';
@@ -50,6 +55,10 @@ const _kActionCancel = 'cancel';
 // обычно успевал cancel-пуш. Константа (не из Settings): применяется и в
 // FCM-фоне, где DI может быть ещё не готов.
 const _kIncomingBannerTimeoutMs = 60000;
+
+// Как долго запись «принят» в ACTIVE_CALLS считается живой для cold-start
+// replay: дольше — фантом (процесс умер, звонок сорвался/сорвали).
+const _incomingReplayMaxAge = Duration(minutes: 3);
 
 // Канал к MainActivity (Android): показ Flutter-экрана звонка поверх экрана
 // блокировки. См. android/.../MainActivity.kt.
@@ -103,6 +112,10 @@ Future<void> _handleCallData(Map<String, dynamic> data) async {
 
   if (action == _kActionIncoming) {
     await FlutterCallkitIncoming.showCallkitIncoming(_incomingParams(data, callId, await _addressBookName(data)));
+    // Прогрев сигнального пути SFU, пока пользователь решает (см.
+    // [Calls.prewarmSignal]): fire-and-forget ПОСЛЕ показа баннера — ничего
+    // не тормозит CallKit и не роняет показ.
+    unawaited(Calls.prewarmSignal());
   }
 }
 
@@ -147,9 +160,9 @@ CallKitParams _incomingParams(Map<String, dynamic> data, String callId, String b
     type: isVideo ? 1 : 0,
     // Авто-снятие баннера как пропущенного, если не ответили (см. _kIncomingBannerTimeoutMs).
     duration: _kIncomingBannerTimeoutMs,
-    // extra доедет до события accept/decline — оттуда берём собеседника, тип
-    // и аккаунт, которому звонят.
-    extra: {_kFromUserID: fromUserID, _kVideo: isVideo, _kAccount: account},
+    // extra доедет до события accept/decline — оттуда берём собеседника, тип,
+    // аккаунт, которому звонят, и метку свежести для cold-start replay.
+    extra: {_kFromUserID: fromUserID, _kVideo: isVideo, _kAccount: account, _kShownAt: DateTime.now().millisecondsSinceEpoch.toString()},
     // Пропущенный — серверный CALL_MISSED (MessagePushHandler): плагин рисует свой
     // только по таймауту баннера, а на отбой звонящего — нет. Свой не показываем.
     missedCallNotification: const NotificationParams(showNotification: false),
@@ -407,7 +420,7 @@ class CallPush {
       type: isVideo ? 1 : 0,
       // Авто-снятие баннера как пропущенного, если не ответили (см. _kIncomingBannerTimeoutMs).
       duration: _kIncomingBannerTimeoutMs,
-      extra: {_kFromUserID: fromUserIDHex, _kVideo: isVideo},
+      extra: {_kFromUserID: fromUserIDHex, _kVideo: isVideo, _kShownAt: DateTime.now().millisecondsSinceEpoch.toString()},
       // См. _incomingParams: пропущенный — серверный CALL_MISSED.
       missedCallNotification: const NotificationParams(showNotification: false),
       android: AndroidParams(
@@ -609,6 +622,7 @@ class CallPush {
   /// принятый звонок из ACTIVE_CALLS плагина (`isAccepted == true`) и поднимает
   /// его тем же путём, что и живое событие accept. Кроссплатформенно: на Android
   /// приложение поднимает MainActivity, на iOS — VoIP-push (Flutter-engine с нуля).
+  /// Свежесть записи проверяется по [_kShownAt] (см. защиту от фантома внутри).
   Future<void> _resumeAcceptedCallFromColdStart() async {
     try {
       final active = await FlutterCallkitIncoming.activeCallsRaw();
@@ -626,6 +640,29 @@ class CallPush {
         final fromUserIDHex = (extra is Map ? (extra[_kFromUserID] ?? '') : '').toString();
         final fromUserID = fromUserIDHex.isEmpty ? <int>[] : utils.hexToBytes(fromUserIDHex);
         final video = extra is Map && (extra[_kVideo] == true || (extra[_kVideo] ?? '').toString() == 'true');
+        // Защита от фантома (ТОЛЬКО Android): запись «принят» в ACTIVE_CALLS
+        // переживает смерть процесса (чистится только endCall/decline) — без
+        // проверки при обычном запуске поднялся бы мёртвый звонок из прошлого
+        // и переключился бы аккаунт из extra. На iOS не нужно и вредно: там
+        // activeCalls — живые звонки CXCallObserver, а запись iOS-входящего
+        // создаётся нативом ДО Dart и метки `_kShownAt` не несёт — безусловная
+        // проверка отбрасывала бы легитимный replay.
+        final shownAtMs = int.tryParse((extra is Map ? (extra[_kShownAt] ?? '') : '').toString()) ?? 0;
+        final shownAt = shownAtMs > 0 ? DateTime.fromMillisecondsSinceEpoch(shownAtMs) : null;
+        final age = shownAt == null ? null : DateTime.now().difference(shownAt);
+        final fresh = age != null && !age.isNegative && age <= _incomingReplayMaxAge;
+        if (Platform.isAndroid && !fresh) {
+          logger.warning('call: stale accepted call $callId in ACTIVE_CALLS — dropping');
+          // Запись НЕ стираем: `endCall` в форке гасит рингтон и закрывает
+          // экран входящего ГЛОБАЛЬНО (без проверки callId) — задел бы
+          // настоящий входящий, уже звонящий рядом. Протухшая запись безвредна:
+          // каждый холодный старт отбрасывает её этим же гардом.
+          continue;
+        }
+        // Прогрев сигнального пути SFU ДО accept (см. [Calls.prewarmSignal]):
+        // холодный старт — тот самый случай, когда первый коннект умирает в
+        // сети; греем, пока идут запрос токена и connect.
+        unawaited(Calls.prewarmSignal());
         final target = await _callsFor(extra is Map ? (extra[_kAccount] ?? '').toString() : '');
         await target.acceptFromPush(callId, fromUserID: fromUserID, video: video);
 
