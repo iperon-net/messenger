@@ -409,9 +409,9 @@ class _CameraScreenCupertinoState extends State<CameraScreenCupertino> with Widg
     );
   }
 
-  /// Превью «покрывает» экран. `CameraPreview` сам подбирает соотношение сторон
-  /// и разворот под текущую ориентацию устройства, поэтому НЕ навязываем ему
-  /// размер (иначе кадр растягивается): даём его собственное соотношение
+  /// Превью «покрывает» экран. `SafeCameraPreview` сам подбирает соотношение
+  /// сторон и разворот под текущую ориентацию устройства, поэтому НЕ навязываем
+  /// ему размер (иначе кадр растягивается): даём его собственное соотношение
   /// сторон и вписываем через `BoxFit.cover`. Превью фронталки зеркальное
   /// (так делает плагин) и остаётся таким — снимок отзеркаливается под него.
   Widget _fullPreview(CameraController controller) {
@@ -424,7 +424,7 @@ class _CameraScreenCupertinoState extends State<CameraScreenCupertino> with Widg
         return ClipRect(
           child: FittedBox(
             fit: BoxFit.cover,
-            child: SizedBox(width: ar, height: 1, child: CameraPreview(controller)),
+            child: SizedBox(width: ar, height: 1, child: SafeCameraPreview(controller)),
           ),
         );
       },

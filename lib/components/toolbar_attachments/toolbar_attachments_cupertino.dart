@@ -868,7 +868,7 @@ class _ToolbarAttachmentsCupertinoState extends State<ToolbarAttachmentsCupertin
 
   /// Плитка живого превью камеры (первая в сетке). Тап открывает полную
   /// нативную камеру ([_takePhoto]); живое превью здесь — только видоискатель.
-  /// Превью «покрывает» квадрат через `BoxFit.cover`. `CameraPreview` сам
+  /// Превью «покрывает» квадрат через `BoxFit.cover`. `SafeCameraPreview` сам
   /// подбирает соотношение сторон и разворот под ориентацию устройства, поэтому
   /// НЕ навязываем ему размер (иначе кадр растягивается) — даём его собственное
   /// соотношение сторон.
@@ -896,7 +896,7 @@ class _ToolbarAttachmentsCupertinoState extends State<ToolbarAttachmentsCupertin
             builder: (context, value, child) => ClipRect(
               child: FittedBox(
                 fit: BoxFit.cover,
-                child: SizedBox(width: cameraPreviewAspectRatio(controller), height: 1, child: CameraPreview(controller)),
+                child: SizedBox(width: cameraPreviewAspectRatio(controller), height: 1, child: SafeCameraPreview(controller)),
               ),
             ),
           ),

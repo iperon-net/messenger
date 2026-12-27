@@ -12,6 +12,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../../chats/video_message_player.dart';
 import '../../chats/video_prepare.dart';
 import '../../chats/voice_player.dart';
+import '../../components/camera/safe_camera_preview.dart';
 import '../../di.dart';
 import '../../logger.dart';
 import '../../models.dart' as models;
@@ -68,19 +69,13 @@ class CameraVideoCapture implements VideoCapture {
     if (controller == null || !controller.value.isInitialized) return null;
     final ar = controller.value.aspectRatio;
     if (ar <= 0) return 1;
-    // Как его считает сам `CameraPreview` (camera_preview.dart): соотношение
-    // сырого превью разворачивается по ориентации записи/превью.
+    // Как его разворачивает превью (SafeCameraPreview.orientationOf): соотношение
+    // сырого кадра поворачивается по ориентации записи/превью.
     return _landscape ? ar : 1 / ar;
   }
 
-  /// Ориентация, по которой `CameraPreview` строит соотношение: запись
-  /// > пауза превью > зафиксированная > текущая (та же цепочка в плагине).
-  DeviceOrientation get _orientation {
-    final value = _controller!.value;
-    return value.isRecordingVideo
-        ? value.recordingOrientation!
-        : (value.previewPauseOrientation ?? value.lockedCaptureOrientation ?? value.deviceOrientation);
-  }
+  /// Ориентация, по которой поворачивается живой кадр.
+  DeviceOrientation get _orientation => SafeCameraPreview.orientationOf(_controller!.value);
 
   bool get _landscape => _orientation == DeviceOrientation.landscapeLeft || _orientation == DeviceOrientation.landscapeRight;
 
@@ -88,15 +83,21 @@ class CameraVideoCapture implements VideoCapture {
   Widget preview() {
     final controller = _controller;
     if (controller == null) return const SizedBox.shrink();
-    // `CameraPreview` — AspectRatio: при жёстких ограничениях растянулся бы,
-    // поэтому внутри коробки точно его коэффициента, но свободной. Коробка —
-    // не квадрат: у `BoxFit.cover` в форме сообщения внутренний размер — вся
+    // `SafeCameraPreview` — AspectRatio: при жёстких ограничениях растянулся
+    // бы, поэтому внутри коробки точно его коэффициента, но свободной. Коробка
+    // — не квадрат: у `BoxFit.cover` в форме сообщения внутренний размер — вся
     // коробка, и вырезается центральный квадрат кадра, как транскодером
     // (квадратная коробка 1000×1000 оставляла камере центральную колонку
     // 750×1000 — форма резала не кадр, 0.0.722).
+    // Не `CameraPreview` плагина: он падает на закрытом контроллере, пока
+    // камера освобождается (см. SafeCameraPreview).
     final ratio = aspectRatio;
     if (ratio == null || ratio <= 0) return const SizedBox.shrink();
-    return SizedBox(width: ratio >= 1 ? 1000 * ratio : 1000, height: ratio >= 1 ? 1000 : 1000 / ratio, child: CameraPreview(controller));
+    return SizedBox(
+      width: ratio >= 1 ? 1000 * ratio : 1000,
+      height: ratio >= 1 ? 1000 : 1000 / ratio,
+      child: SafeCameraPreview(controller),
+    );
   }
 
   @override
