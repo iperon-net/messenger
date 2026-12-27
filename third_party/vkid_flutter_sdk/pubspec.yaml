@@ -20,6 +20,12 @@
 #   - VkidFlutterSdkPlugin.swift: ошибка авторизации — FlutterError с кодом, как на
 #     Android. Апстрим отдавал в result строку, Dart-сторона превращала её в
 #     AuthOtherError("unknown error") — отмена входа на iOS выглядела сбоем;
+#   - VkidFlutterSdkPlugin.kt: init SDK идемпотентный. В приложении SDK поднимает
+#     IperonApplication.onCreate — OAuth-активити SDK в свежем процессе поднимается
+#     раньше движка Flutter. Повторный init SDK (2.6.0) недопустим: второй вызов
+#     конструирует ещё один VKID (дубли трекеров, «vkid_sdk_init», капча) и лишь
+#     затем бросает IllegalStateException. Плагин спрашивает инстанс (VKID.instance
+#     без него бросает исключение) и инициализирует, только если его нет;
 #   - android/src/test исключён: апстримный тест проверяет несуществующий метод.
 # При копировании также исключены example/, scripts/, logo.svg, CODE_STYLE.md,
 # CONTRIBUTING.md, gradlew и gradle-wrapper.jar.

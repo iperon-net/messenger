@@ -52,14 +52,22 @@ internal class VkidFlutterSdkPlugin : FlutterPlugin, MethodCallHandler {
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, "com.vk.id/vkid")
         channel.setMethodCallHandler(this)
-        VKID.init(
-            context = flutterPluginBinding.applicationContext,
-            isFlutter = true,
-            groupSubscriptionLimit = GroupSubscriptionLimit(),
-            captchaRedirectUri = null,
-            forceError14 = false,
-            forceHitmanChallenge = false,
-        )
+        // [iperon fork] Повторный init SDK не допускает: второй вызов успевает
+        // сконструировать ещё один VKID (дубли трекеров в статическом реестре,
+        // «vkid_sdk_init», капча) и лишь затем бросает IllegalStateException. Поэтому
+        // сначала спрашиваем инстанс и инициализируем, только если его нет.
+        // В приложении SDK поднимает IperonApplication.onCreate: OAuth-активити SDK
+        // поднимается в свежем процессе раньше движка Flutter и падала без инстанса.
+        if (!isInitialized()) {
+            VKID.init(
+                context = flutterPluginBinding.applicationContext,
+                isFlutter = true,
+                groupSubscriptionLimit = GroupSubscriptionLimit(),
+                captchaRedirectUri = null,
+                forceError14 = false,
+                forceHitmanChallenge = false,
+            )
+        }
         context.set(flutterPluginBinding.applicationContext)
         flutterPluginBinding.platformViewRegistry.registerViewFactory(
             "OneTap",
@@ -232,6 +240,16 @@ internal class VkidFlutterSdkPlugin : FlutterPlugin, MethodCallHandler {
     }
 
     private fun requireContext() = context.get() ?: error("onAttachedToEngine wasn't called")
+
+    /// [iperon fork] Инстанс SDK уже есть. Публичного флага у SDK нет, а
+    /// `VKID.instance` без инстанса бросает IllegalStateException.
+    private fun isInitialized(): Boolean =
+        try {
+            VKID.instance
+            true
+        } catch (_: IllegalStateException) {
+            false
+        }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)

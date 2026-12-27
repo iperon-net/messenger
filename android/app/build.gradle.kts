@@ -117,6 +117,12 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:34.19.0"))
     implementation("com.google.firebase:firebase-messaging")
 
+    // VK ID для IperonApplication (VKID.init при старте процесса, до любой
+    // Activity). Плагин vkid_flutter_sdk тянет SDK как `implementation`, поэтому
+    // его классы не видны нашему коду без явной зависимости. Версия — та же, что
+    // в third_party/vkid_flutter_sdk/android/build.gradle (иначе конфликт).
+    implementation("com.vk.id:onetap-compose:2.6.0")
+
     // NotificationCompat/MessagingStyle/Person для MessagePushHandler. Версия —
     // та, что уже резолвится через Flutter-плагины (иначе конфликт).
     implementation("androidx.core:core-ktx:1.18.0")

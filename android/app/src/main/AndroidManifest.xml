@@ -43,7 +43,7 @@
         android:maxSdkVersion="28" />
     <application
         android:label="Iperon"
-        android:name="${applicationName}"
+        android:name=".IperonApplication"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:fullBackupContent="false">

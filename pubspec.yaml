@@ -200,7 +200,8 @@ dev_dependencies:
 # vkid_flutter_sdk (third_party/vkid_flutter_sdk) — вход через VK ID
 # (docs/plans/03-vk-id-login.md). Обязательный патч один: репозиторий VK перенесён в
 # Nexus — старый Artifactory артефакты SDK больше не отдаёт. Остальные (guard KGP,
-# метод канала clientId, ошибка отмены на iOS) и список исключённых файлов — в шапке
+# метод канала clientId, ошибка отмены на iOS, идемпотентный init — его в приложении
+# делает IperonApplication) и список исключённых файлов — в шапке
 # third_party/vkid_flutter_sdk/pubspec.yaml. Ключи приложения — вне git:
 # ios/Flutter/VKIDCredentials.xcconfig и android/vkid.properties (на CI их пишут
 # деплой-workflow из секретов; без них сборка проходит без входа через VK).
