@@ -64,21 +64,37 @@ class CallCubit extends Cubit<CallState> {
   /// смена собеседника на переиспользованном `/call` перезапускает резолв.
   List<int> _resolvedUserID = const [];
 
+  /// Поколение резолва личности: каждый новый [_resolveIdentity] инвалидирует
+  /// предыдущий — его поздние await'ы (кэш БД, CDN, PROFILE) не должны
+  /// записывать имя/аватар ПРОШЛОГО собеседника в состояние нового.
+  int _identityGeneration = 0;
+
+  /// Цепочка резолвов личности (см. [initialization]): быстрые смены
+  /// собеседника не перемешивают порядок инкрементов поколения.
+  Future<void> _identityChain = Future.value();
+
   void initialization() {
     emit(_fromSnapshot(_calls.snapshot, Status.success));
     _sub = _calls.snapshots.listen((snapshot) {
       // Маршрут `/call` переиспользуется следующим звонком (см. CallGate):
       // сменился собеседник — сбрасываем имя/аватар прошлого и резолвим заново,
       // иначе на экране нового звонка остаётся личность предыдущего.
+      // Поколение инкрементируется СИНХРОННО: асинхронные блоки двух быстрых
+      // смен собеседника могли бы инкрементироваться в обратном порядке, и
+      // устаревший резолв «победил» бы.
       if (snapshot.remoteUserID.isNotEmpty && !listEquals(_resolvedUserID, snapshot.remoteUserID)) {
         _resolvedUserID = List.of(snapshot.remoteUserID);
-        unawaited(() async {
+        ++_identityGeneration;
+        // Резолвы выстраиваем в цепочку: порядок смен собеседника = порядок
+        // резолвов, последний — актуальный.
+        _identityChain = _identityChain.then((_) async {
           await _profileSub?.cancel();
           _profileSub = null;
           if (isClosed) return;
           emit(state.copyWith(displayName: '', nameLines: const [], avatarBytes: null));
           await _resolveIdentity(snapshot.remoteUserID);
-        }());
+        });
+        unawaited(_identityChain);
       }
       emit(_fromSnapshot(snapshot, Status.success));
     });
@@ -190,24 +206,31 @@ class CallCubit extends Cubit<CallState> {
   Future<void> _resolveIdentity(List<int> userID) async {
     if (userID.isEmpty) return;
 
+    // Новый резолв инвалидирует предыдущий: его поздние await'ы ниже ничего
+    // не эмитят (см. [sameIdentity]).
+    final generation = ++_identityGeneration;
+    bool sameIdentity() => generation == _identityGeneration && !isClosed;
+
     emit(state.copyWith(boringAvatarHash: utils.bytesToHex(Uint8List.fromList(userID))));
 
     _profileSub = api.on(MessageType.PROFILE).listen((payload) async {
-      if (isClosed) return;
+      if (!sameIdentity()) return;
       final response = Profile_Response.fromBuffer(payload);
       if (!listEquals(response.userID, userID)) return;
 
       // Общее правило имени (контакт → профиль → @username → номер).
       final lines = await peerNameLines(userID, fresh: response);
-      if (isClosed) return;
+      if (!sameIdentity()) return;
       emit(state.copyWith(displayName: lines.join(' '), nameLines: lines));
       _pushNowPlaying();
 
       if (response.hasAvatar()) {
         try {
           final file = await cdnManager.download(cdn: models.CDN.fromProto(response.avatar), persistent: true);
-          if (isClosed) return;
-          emit(state.copyWith(avatarBytes: await file.readAsBytes()));
+          if (!sameIdentity()) return;
+          final bytes = await file.readAsBytes();
+          if (!sameIdentity()) return;
+          emit(state.copyWith(avatarBytes: bytes));
           _pushNowPlaying();
         } catch (error, stackTrace) {
           logger.handle(error, stackTrace);
@@ -220,23 +243,23 @@ class CallCubit extends Cubit<CallState> {
     final sendFuture = api.sendEncoded(MessageType.PROFILE, Profile_Request(userID: userID).writeToBuffer());
 
     final profile = await profileFuture;
-    if (isClosed) return;
+    if (!sameIdentity()) return;
 
     Uint8List? avatarBytes;
     final avatarCdnID = profile.avatarCdnID;
     if (avatarCdnID != null && avatarCdnID.isNotEmpty) {
       try {
         final file = await cdnManager.cachedFile(Uint8List.fromList(avatarCdnID));
-        if (isClosed) return;
+        if (!sameIdentity()) return;
         if (file != null) avatarBytes = await file.readAsBytes();
+        if (!sameIdentity()) return;
       } catch (error, stackTrace) {
         logger.handle(error, stackTrace);
       }
     }
-    if (isClosed) return;
 
     final lines = await peerNameLines(userID);
-    if (isClosed) return;
+    if (!sameIdentity()) return;
     final name = lines.join(' ');
     var next = name.isNotEmpty ? state.copyWith(displayName: name, nameLines: lines) : state;
     // copyWith(avatarBytes: null) не отличает «не менять» от «обнулить», поэтому

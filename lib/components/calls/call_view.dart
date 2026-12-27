@@ -477,24 +477,34 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
     try {
       if (AppPlatform.isDesktop) {
         // Через выбранный в «Звонках» динамик (нативно): audioplayers играет
-        // только в системный вывод.
+        // только в системный вывод. Файл извлекаем ДО проверки токена: первая
+        // загрузка ассета — сотни мс, отмена в этом окне должна успеть.
         final settings = await getIt.get<DeviceRepositories>().settingsDevice.getAll();
         final device = MediaDevices.speaker(await MediaDevices.speakers(), settings)?.id ?? '';
+        final file = await _extractRingtone();
         if (seq != _ringtoneSeq) return;
         _ringtoneNative = true;
-        await Desktop.playSound(await _extractRingtone(), device: device);
+        await Desktop.playSound(file, device: device);
         return;
       }
       final player = AudioPlayer();
-      if (Platform.isIOS) await player.setAudioContext(_ringtoneAudioContext);
-      await player.setReleaseMode(ReleaseMode.loop);
-      await player.setVolume(0.9);
-      if (seq != _ringtoneSeq) {
+      try {
+        if (Platform.isIOS) await player.setAudioContext(_ringtoneAudioContext);
+        await player.setReleaseMode(ReleaseMode.loop);
+        await player.setVolume(0.9);
+        if (seq != _ringtoneSeq) {
+          unawaited(player.dispose());
+          return;
+        }
+        _ringtone = player;
+        await player.play(AssetSource('audio/ringtone.wav'));
+      } catch (_) {
+        // Ошибка настройки или старта: прибираем плеер сами — нерабочий игрок
+        // в `_ringtone` заблокировал бы следующий запуск (старт выходит по
+        // `_ringtone != null`) и остался бы неосвобождённым.
+        if (_ringtone == player) _ringtone = null;
         unawaited(player.dispose());
-        return;
       }
-      _ringtone = player;
-      await player.play(AssetSource('audio/ringtone.wav'));
     } catch (_) {
       // Рингтон косметика — проигрывание не критично.
     }
