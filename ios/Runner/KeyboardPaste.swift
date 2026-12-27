@@ -80,6 +80,8 @@ final class KeyboardPaste: NSObject {
     let items = UIPasteboard.general.items
     let stamp = Int(Date().timeIntervalSince1970 * 1000)
     DispatchQueue.global(qos: .userInitiated).async {
+      // Типы буфера — в журнал: будущие «вставка из …» разбираются сразу.
+      NSLog("media files: keyboard paste types \(items.flatMap { $0.keys }.sorted().joined(separator: ", "))")
       let pasted = MediaFiles.extract(items, into: dir, stamp: stamp)
       NSLog("media files: keyboard paste \(pasted.count)")
       DispatchQueue.main.async {

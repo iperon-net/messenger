@@ -21,7 +21,8 @@ import UniformTypeIdentifiers
 /// - `pasteMedia` {dir} → вложения из буфера обмена файлами в `dir`: каждый
 ///   элемент — один файл, порядок сохраняется, тип по приоритету видео →
 ///   картинка → файл (картинки не JPEG / PNG / GIF — перекодируются в JPEG;
-///   файл — любой тип, кроме строк и адресов, их вставляет движок текстом) →
+///   файл — любой тип, кроме текстовых представлений (строки, HTML, RTF,
+///   attributed string «Заметок») и адресов, их вставляет движок текстом) →
 ///   [{path, video, file, name}] (`name` — имя из буфера, например у копии из
 ///   «Файлов»; пусто — файл остался `paste_…`);
 /// - `setKeyboardPaste` {dir} → включить/выключить перехват вставки в поле
@@ -131,9 +132,9 @@ final class MediaFiles: NSObject {
     return pasteboard.types.contains { type in
       guard let type = UTType(type) else { return false }
       if type.conforms(to: .image) || type.conforms(to: .movie) { return true }
-      // Строки (в т. ч. HTML и RTF) и адреса — не вложение: их вставляет движок
-      // текстом. Копия файла из «Файлов» (public.file-url) — вложение.
-      if type.conforms(to: .text) { return false }
+      // Текст — не вложение: его вставляет движок текстом. Копия файла из
+      // «Файлов» (public.file-url) — вложение.
+      if isTextType(type) { return false }
       return !(type.conforms(to: .url) && !type.conforms(to: .fileURL))
     }
   }
@@ -201,11 +202,21 @@ final class MediaFiles: NSObject {
     return ["path": url.path, "video": video, "file": file, "name": name]
   }
 
-  /// Прочий тип — файл, кроме строк (в т. ч. HTML и RTF) и адресов, кроме
+  /// Прочий тип — файл, кроме текстовых представлений и адресов, кроме
   /// копии файла (public.file-url).
   private static func isFileType(_ type: UTType) -> Bool {
-    if type.conforms(to: .text) { return false }
+    if isTextType(type) { return false }
     return !(type.conforms(to: .url) && !type.conforms(to: .fileURL))
+  }
+
+  /// Текстовые представления буфера: строки (в т. ч. HTML и RTF) и attributed
+  /// string UIKit — «Заметки» кладут его рядом с текстом; тип конформит к
+  /// `public.data`, а не к `.text`, и без этого исключения текст из Заметок
+  /// считается вложением и перехватывается файлом (план 36). Отдельного
+  /// UTType для attributed string в SDK нет — сравниваем идентификатор.
+  private static func isTextType(_ type: UTType) -> Bool {
+    if type.conforms(to: .text) { return true }
+    return type.identifier == "com.apple.uikit.attributedstring"
   }
 
   /// Содержимое элемента буфера: данные, картинка или ссылка на файл.
