@@ -1,7 +1,6 @@
 import 'dart:ui' show Locale;
 
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
-import 'package:emoji_picker_flutter/locales/default_emoji_set_locale.dart';
 
 /// Эмодзи, которых нет в панели выбора (решение 2026-10-28): флаги ЛГБТ и
 /// трансгендеров, пары одного пола — с сердцем, с поцелуем и «держатся за руки»
@@ -25,7 +24,7 @@ bool isHiddenEmoji(String emoji) {
 
 /// Набор панели без [isHiddenEmoji].
 List<CategoryEmoji> filteredEmojiSet(Locale locale) => [
-  for (final category in getDefaultEmojiLocale(locale))
+  for (final category in getEmojiSetFromAllLocales(locale))
     category.copyWith(emoji: category.emoji.where((emoji) => !isHiddenEmoji(emoji.emoji)).toList()),
 ];
 

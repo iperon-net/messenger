@@ -4,11 +4,12 @@ import 'dart:math' as math;
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:flutter/services.dart';
-// emoji_picker_flutter ждёт фреймворковые типы (TabController и др.) —
-// одноимённые типы material_ui несовместимы.
+// emoji_picker_flutter 5.x переехал со фреймворкового material на standalone
+// package:material_ui: TabController в его API (DefaultCategoryView) теперь
+// material_ui-шный, остальные типы остаются фреймворковыми.
 // ignore: deprecated_member_use
-import 'package:flutter/material.dart'
-    show Material, MaterialType, IconButton, Icons, Icon, TextField, InputDecoration, InputBorder, TabController;
+import 'package:flutter/material.dart' show Material, MaterialType, IconButton, Icons, Icon, TextField, InputDecoration, InputBorder;
+import 'package:material_ui/material_ui.dart' show TabController;
 import 'package:lottie/lottie.dart';
 import 'package:flutter/widgets.dart';
 

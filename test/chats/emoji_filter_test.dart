@@ -50,7 +50,7 @@ void main() {
   });
 
   test('panel set drops only hidden emoji', () {
-    final all = getDefaultEmojiLocale(const Locale('en')).expand((c) => c.emoji).map((e) => e.emoji).toList();
+    final all = getEmojiSetFromAllLocales(const Locale('en')).expand((c) => c.emoji).map((e) => e.emoji).toList();
     final kept = filteredEmojiSet(const Locale('en')).expand((c) => c.emoji).map((e) => e.emoji).toList();
     final removed = all.where((e) => !kept.contains(e)).toList();
     expect(removed, isNotEmpty);
