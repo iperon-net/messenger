@@ -766,7 +766,14 @@ class API {
             // посреди соединения не бывает. Сессию перечитываем — после пересоздания
             // она с новым ключом и эпохой (конверты версии 2).
             await _maybeRotateSessionKey();
-            final session = _currentSession;
+            // За ожидания выше сессию могли убрать (выход, отзыв): подписка пустой
+            // сессией падала на шифровании («Empty key»). Стрим к этому моменту
+            // закрыт — подписывать нечего.
+            final session = _session;
+            if (session == null) {
+              logger.debug('subscribe skipped: no session');
+              return;
+            }
 
             // Send subscribe. background — запущены системой в фоне: стрим нужен, но
             // presence online сервер не ставит (см. [_presenceForeground]).
@@ -1428,6 +1435,7 @@ class API {
   ///
   /// [timeout] — свой дедлайн вызова вместо общего [_unaryOptions].
   Future<APICallStatus> unaryEncoded(MessageType type, Uint8List payload, {Duration? timeout}) async {
+    if (_session == null) return _noSession();
     final crypto = getIt.get<Crypto>();
     final session = _currentSession;
 
@@ -1473,6 +1481,7 @@ class API {
     // обязаны пойти ключом сессии, зафиксированной в начале обмена, а не той,
     // что окажется активной к моменту вызова.
     final resolved = session ?? _currentSession;
+    if (session == null && _session == null) return (_noSession(), null);
 
     final encoded = await crypto.syncer.encode(session: resolved, message: payload);
 
@@ -1487,6 +1496,15 @@ class API {
     }, session: _session == null ? null : resolved);
 
     return (status, responsePayload);
+  }
+
+  /// Запрос без активной сессии (logout или смена аккаунта успели раньше
+  /// вызова): шифровать нечем — пустой ключ падает в нативном плагине
+  /// (`IllegalArgumentException: Empty key` в `ChatsPresence._refresh`,
+  /// Crashlytics). Как любой сбой вызова — статусом, не исключением.
+  APICallStatus _noSession() {
+    logger.warning('unaryEncoded dropped: no active session');
+    return const APICallStatus(status: APIStatus.error, error: "grpcError.unauthenticated", statusCode: StatusCode.unauthenticated);
   }
 
   static CallOptions _unaryCallOptions(Duration? timeout) {
