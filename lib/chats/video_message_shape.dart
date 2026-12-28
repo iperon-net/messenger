@@ -32,6 +32,7 @@ extension VideoMessageShapePath on VideoMessageShape {
       Path()..addRRect(RRect.fromRectAndRadius(Rect.fromLTWH(0, 0, size, size), Radius.circular(size * _cornerFraction))),
     VideoMessageShape.star => _star(size, _starInnerFraction, _starTipFraction, _starNotchFraction),
     VideoMessageShape.poop => _poop(size),
+    VideoMessageShape.heart => _heart(size),
   };
 }
 
@@ -101,6 +102,23 @@ Path _poop(double size) {
   return Path.combine(PathOperation.union, bottom, Path.combine(PathOperation.union, middle, Path.combine(PathOperation.union, top, tip)));
 }
 
+/// ❤: две дольки сверху, впадина между ними и остриё снизу — силуэт эмодзи.
+/// Контур — три кубические кривые слева, правая половина — их зеркало:
+/// координаты правой половины получены отражением `x → size − x`, поэтому
+/// фигура симметрична относительно вертикали. Дольки достают до верхней и
+/// боковых сторон квадрата, остриё — до нижней, как круг и звезда.
+Path _heart(double size) => Path()
+  // От острия по левому боку наверх, к левой дольке и во впадину.
+  ..moveTo(0.5 * size, 1.0 * size)
+  ..cubicTo(0.20 * size, 0.60 * size, 0.0 * size, 0.51 * size, 0.0 * size, 0.30 * size)
+  ..cubicTo(0.0 * size, 0.13 * size, 0.12 * size, 0.0 * size, 0.275 * size, 0.0 * size)
+  ..cubicTo(0.36 * size, 0.0 * size, 0.445 * size, 0.045 * size, 0.5 * size, 0.115 * size)
+  // Правая половина — зеркало левой, вниз к острию.
+  ..cubicTo(0.555 * size, 0.045 * size, 0.64 * size, 0.0 * size, 0.725 * size, 0.0 * size)
+  ..cubicTo(0.88 * size, 0.0 * size, 1.0 * size, 0.13 * size, 1.0 * size, 0.30 * size)
+  ..cubicTo(1.0 * size, 0.51 * size, 0.80 * size, 0.60 * size, 0.5 * size, 1.0 * size)
+  ..close();
+
 /// Путь маски [shape], вписанной в меньшую сторону прямоугольника [size] и
 /// центрированной в нём: файл видео-сообщения квадратный, в квадратном
 /// [size] маска занимает его целиком.
@@ -115,6 +133,7 @@ String videoMessageShapeName(Translations t, VideoMessageShape shape) => switch 
   VideoMessageShape.roundedSquare => t.screenChats.videoMessageShape.roundedSquare,
   VideoMessageShape.star => t.screenChats.videoMessageShape.star,
   VideoMessageShape.poop => t.screenChats.videoMessageShape.poop,
+  VideoMessageShape.heart => t.screenChats.videoMessageShape.heart,
 };
 
 /// Накладывает маску формы [shape] на [child] — кадр видео-сообщения.

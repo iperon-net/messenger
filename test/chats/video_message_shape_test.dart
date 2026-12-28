@@ -46,8 +46,13 @@ void main() {
         expect(bounds.bottom, lessThanOrEqualTo(size + 0.5));
         expect(bounds.width, greaterThan(size * 0.9));
         expect(path.contains(at(0.5, 0.5)), isTrue, reason: 'центр');
-        // Верх: у какашки верхушка — загнутый влево кончик, центр верха пустой.
-        final top = shape == VideoMessageShape.poop ? at(0.42, 0.07) : at(0.5, 0.06);
+        // Верх: у какашки верхушка — загнутый влево кончик, у сердечка во
+        // впадине между дольками пусто — точка берётся внутри дольки.
+        final top = switch (shape) {
+          VideoMessageShape.poop => at(0.42, 0.07),
+          VideoMessageShape.heart => at(0.275, 0.05),
+          _ => at(0.5, 0.06),
+        };
         expect(path.contains(top), isTrue, reason: 'верх');
         expect(path.contains(at(0.03, 0.03)), isFalse, reason: 'угол');
       });
@@ -193,12 +198,15 @@ void main() {
     expect(names[VideoMessageShape.circle], 'Круг');
     expect(names[VideoMessageShape.roundedSquare], 'Квадрат');
     expect(names[VideoMessageShape.star], 'Звезда');
+    expect(names[VideoMessageShape.poop], 'Ёлочка, но это не точно');
+    expect(names[VideoMessageShape.heart], 'Сердечко');
   });
 
   test('форма по имени: неизвестное читается кругом', () {
     expect(VideoMessageShape.byName('circle'), VideoMessageShape.circle);
     expect(VideoMessageShape.byName('roundedSquare'), VideoMessageShape.roundedSquare);
     expect(VideoMessageShape.byName('star'), VideoMessageShape.star);
+    expect(VideoMessageShape.byName('heart'), VideoMessageShape.heart);
     expect(VideoMessageShape.byName('hexagon'), VideoMessageShape.circle);
     expect(VideoMessageShape.byName(''), VideoMessageShape.circle);
   });

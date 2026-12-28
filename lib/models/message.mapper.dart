@@ -133,6 +133,8 @@ class VideoMessageShapeMapper extends EnumMapper<VideoMessageShape> {
         return VideoMessageShape.star;
       case r'poop':
         return VideoMessageShape.poop;
+      case r'heart':
+        return VideoMessageShape.heart;
       default:
         throw MapperException.unknownEnumValue(value);
     }
@@ -149,6 +151,8 @@ class VideoMessageShapeMapper extends EnumMapper<VideoMessageShape> {
         return r'star';
       case VideoMessageShape.poop:
         return r'poop';
+      case VideoMessageShape.heart:
+        return r'heart';
     }
   }
 }

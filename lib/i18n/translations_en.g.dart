@@ -5801,6 +5801,9 @@ class Translations$screenChats$videoMessageShape$en {
 
 	/// en: 'Christmas tree (maybe)'
 	String get poop => 'Christmas tree (maybe)';
+
+	/// en: 'Heart'
+	String get heart => 'Heart';
 }
 
 // Path: screenChat.textMenu
@@ -6227,6 +6230,7 @@ extension on Translations {
 			'screenChats.videoMessageShape.roundedSquare' => 'Square',
 			'screenChats.videoMessageShape.star' => 'Star',
 			'screenChats.videoMessageShape.poop' => 'Christmas tree (maybe)',
+			'screenChats.videoMessageShape.heart' => 'Heart',
 			'screenChats.pin' => 'Pin',
 			'screenChats.unpin' => 'Unpin',
 			'screenChats.pinnedLimitTitle' => 'Too many pinned chats',
@@ -6670,9 +6674,9 @@ extension on Translations {
 			'screenChat.editMediaReplaceItem' => 'Replace',
 			'screenChat.editMediaUndo' => 'Undo replacement',
 			'screenChat.edited' => 'edited',
-			'screenChat.delete' => 'Delete',
 			_ => null,
 		} ?? switch (path) {
+			'screenChat.delete' => 'Delete',
 			'screenChat.deleteTitle' => 'Delete message?',
 			'screenChat.deleteMessage' => 'The message will be deleted for everyone in the chat.',
 			'screenChat.you' => 'You',
@@ -7184,9 +7188,9 @@ extension on Translations {
 			'screenTickets.wait.seconds' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} second', other: '${n} seconds', ), 
 			'screenTickets.create.title' => 'New ticket',
 			'screenTickets.create.category' => 'Category',
-			'screenTickets.create.subject' => 'Subject',
 			_ => null,
 		} ?? switch (path) {
+			'screenTickets.create.subject' => 'Subject',
 			'screenTickets.create.subjectPlaceholder' => 'In short: what happened',
 			'screenTickets.create.description' => 'Description',
 			'screenTickets.create.descriptionPlaceholder' => 'What you did, what you expected and what happened',
@@ -7698,9 +7702,9 @@ extension on Translations {
 			'chatAction.joinedYou' => 'You joined the group',
 			'chatAction.joined' => ({required Object name}) => '${name} joined the group',
 			'chatAction.leftYou' => 'You left the group',
-			'chatAction.left' => ({required Object name}) => '${name} left the group',
 			_ => null,
 		} ?? switch (path) {
+			'chatAction.left' => ({required Object name}) => '${name} left the group',
 			'chatAction.removedYou' => ({required Object names}) => 'You removed ${names}',
 			'chatAction.removed' => ({required Object name, required Object names}) => '${name} removed ${names}',
 			'chatAction.titleYou' => ({required Object title}) => 'You changed the group name to «${title}»',

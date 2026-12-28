@@ -2466,7 +2466,8 @@ class _Translations$screenChats$videoMessageShape$ru extends Translations$screen
 	@override String get circle => 'Круг';
 	@override String get roundedSquare => 'Квадрат';
 	@override String get star => 'Звезда';
-	@override String get poop => 'Ёлочка, но мы не уверены';
+	@override String get poop => 'Ёлочка, но это не точно';
+	@override String get heart => 'Сердечко';
 }
 
 // Path: screenChat.textMenu
@@ -2714,7 +2715,8 @@ extension on TranslationsRu {
 			'screenChats.videoMessageShape.circle' => 'Круг',
 			'screenChats.videoMessageShape.roundedSquare' => 'Квадрат',
 			'screenChats.videoMessageShape.star' => 'Звезда',
-			'screenChats.videoMessageShape.poop' => 'Ёлочка, но мы не уверены',
+			'screenChats.videoMessageShape.poop' => 'Ёлочка, но это не точно',
+			'screenChats.videoMessageShape.heart' => 'Сердечко',
 			'screenChats.pin' => 'Закрепить',
 			'screenChats.unpin' => 'Открепить',
 			'screenChats.pinnedLimitTitle' => 'Закреплено слишком много чатов',
@@ -3158,9 +3160,9 @@ extension on TranslationsRu {
 			'screenChat.editMediaReplaceItem' => 'Заменить',
 			'screenChat.editMediaUndo' => 'Отменить замену',
 			'screenChat.edited' => 'изм.',
-			'screenChat.delete' => 'Удалить',
 			_ => null,
 		} ?? switch (path) {
+			'screenChat.delete' => 'Удалить',
 			'screenChat.deleteTitle' => 'Удалить сообщение?',
 			'screenChat.deleteMessage' => 'Сообщение будет удалено у всех участников чата.',
 			'screenChat.you' => 'Вы',
@@ -3672,9 +3674,9 @@ extension on TranslationsRu {
 			'screenTickets.wait.seconds' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} секунда', few: '${n} секунды', many: '${n} секунд', other: '${n} секунды', ), 
 			'screenTickets.create.title' => 'Новое обращение',
 			'screenTickets.create.category' => 'Категория',
-			'screenTickets.create.subject' => 'Тема',
 			_ => null,
 		} ?? switch (path) {
+			'screenTickets.create.subject' => 'Тема',
 			'screenTickets.create.subjectPlaceholder' => 'Коротко: что случилось',
 			'screenTickets.create.description' => 'Описание',
 			'screenTickets.create.descriptionPlaceholder' => 'Что вы делали, что ожидали и что получилось',
@@ -4186,9 +4188,9 @@ extension on TranslationsRu {
 			'chatAction.joinedYou' => 'Вы вступили в группу',
 			'chatAction.joined' => ({required Object name}) => '${name} вступил(а) в группу',
 			'chatAction.leftYou' => 'Вы вышли из группы',
-			'chatAction.left' => ({required Object name}) => '${name} вышел(а) из группы',
 			_ => null,
 		} ?? switch (path) {
+			'chatAction.left' => ({required Object name}) => '${name} вышел(а) из группы',
 			'chatAction.removedYou' => ({required Object names}) => 'Вы исключили ${names}',
 			'chatAction.removed' => ({required Object name, required Object names}) => '${name} исключил(а) ${names}',
 			'chatAction.titleYou' => ({required Object title}) => 'Вы изменили название группы на «${title}»',

@@ -162,6 +162,7 @@ class VideoMessageShape extends $pb.ProtobufEnum {
       VideoMessageShape._(2, _omitEnumNames ? '' : 'VIDEO_MESSAGE_SHAPE_ROUNDED_SQUARE');
   static const VideoMessageShape VIDEO_MESSAGE_SHAPE_STAR = VideoMessageShape._(3, _omitEnumNames ? '' : 'VIDEO_MESSAGE_SHAPE_STAR');
   static const VideoMessageShape VIDEO_MESSAGE_SHAPE_POOP = VideoMessageShape._(4, _omitEnumNames ? '' : 'VIDEO_MESSAGE_SHAPE_POOP');
+  static const VideoMessageShape VIDEO_MESSAGE_SHAPE_HEART = VideoMessageShape._(5, _omitEnumNames ? '' : 'VIDEO_MESSAGE_SHAPE_HEART');
 
   static const $core.List<VideoMessageShape> values = <VideoMessageShape>[
     VIDEO_MESSAGE_SHAPE_UNSPECIFIED,
@@ -169,9 +170,10 @@ class VideoMessageShape extends $pb.ProtobufEnum {
     VIDEO_MESSAGE_SHAPE_ROUNDED_SQUARE,
     VIDEO_MESSAGE_SHAPE_STAR,
     VIDEO_MESSAGE_SHAPE_POOP,
+    VIDEO_MESSAGE_SHAPE_HEART,
   ];
 
-  static final $core.List<VideoMessageShape?> _byValue = $pb.ProtobufEnum.$_initByValueList(values, 4);
+  static final $core.List<VideoMessageShape?> _byValue = $pb.ProtobufEnum.$_initByValueList(values, 5);
   static VideoMessageShape? valueOf($core.int value) => value < 0 || value >= _byValue.length ? null : _byValue[value];
 
   const VideoMessageShape._(super.value, super.name);

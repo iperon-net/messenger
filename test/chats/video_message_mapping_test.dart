@@ -40,6 +40,7 @@ void main() {
     (pb.VideoMessageShape.VIDEO_MESSAGE_SHAPE_ROUNDED_SQUARE, models.VideoMessageShape.roundedSquare),
     (pb.VideoMessageShape.VIDEO_MESSAGE_SHAPE_STAR, models.VideoMessageShape.star),
     (pb.VideoMessageShape.VIDEO_MESSAGE_SHAPE_POOP, models.VideoMessageShape.poop),
+    (pb.VideoMessageShape.VIDEO_MESSAGE_SHAPE_HEART, models.VideoMessageShape.heart),
   ];
 
   group('разбор видео-сообщения', () {

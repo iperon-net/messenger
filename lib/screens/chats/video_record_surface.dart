@@ -204,9 +204,13 @@ class VideoRecordSurface extends StatelessWidget {
                 children: [
                   sample(shape, 22, style.primary),
                   const SizedBox(width: 10),
-                  // Имя в одну строку с многоточием: «Ёлочка, но мы не
-                  // уверены» переполняло узкое меню (0.0.725).
-                  Flexible(child: Text(videoMessageShapeName(context.t, shape), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  // Имя сжимается под ширину пункта: длинное «Ёлочка, но это
+                  // не точно» влезает в одну строку без многоточия даже в
+                  // узком меню и с крупным системным шрифтом (0.0.725:
+                  // многоточие отрезало конец).
+                  Flexible(
+                    child: FittedBox(fit: BoxFit.scaleDown, child: Text(videoMessageShapeName(context.t, shape), maxLines: 1)),
+                  ),
                 ],
               ),
             ),
@@ -232,9 +236,11 @@ class VideoRecordSurface extends StatelessWidget {
               children: [
                 sample(shape, 22, style.primary),
                 const SizedBox(width: 10),
-                // Как в Cupertino-меню: длинное имя переносится на вторую
-                // строку, не переполняя пункт.
-                Flexible(child: Text(videoMessageShapeName(context.t, shape), maxLines: 2, overflow: TextOverflow.ellipsis)),
+                // Как в Cupertino-меню: имя сжимается под ширину пункта,
+                // не переполняя его и без многоточия.
+                Flexible(
+                  child: FittedBox(fit: BoxFit.scaleDown, child: Text(videoMessageShapeName(context.t, shape), maxLines: 1)),
+                ),
                 if (shape == recorder.shape) ...[const SizedBox(width: 14), Icon(m.Icons.check, size: 20, color: style.primary)],
               ],
             ),
