@@ -135,7 +135,9 @@ void main() {
     expect((await accounts.all()).map((a) => a.accountID), [slot]);
   });
 
-  test('окружение: вошедшие до миграции — staging, новый слот — по умолчанию до входа', () async {
+  // Миграция 10 пишет вошедшим «staging», миграция 15 переименовывает ярлык в
+  // «production» (окружения staging больше нет, ключ ведёт на тот же прод).
+  test('окружение: вошедшие до миграций — production, новый слот — по умолчанию до входа', () async {
     await account.execute("INSERT INTO users (userID, phoneNumber) VALUES (?, '79990000001');", [user]);
     await account.execute(
       'INSERT INTO sessions (sessionID, session, userID, sharedKey, salt, isActive, createAt) VALUES (x\'01\', x\'02\', ?, x\'03\', x\'04\', 1, 1000);',
@@ -143,11 +145,11 @@ void main() {
     );
     await migrate();
     final accounts = Accounts(logger: Logger(), db: device);
-    expect((await accounts.all()).single.environment, 'staging');
+    expect((await accounts.all()).single.environment, 'production');
 
     final empty = await accounts.createSlot();
     expect((await accounts.all()).last.environment, '');
-    expect(await accounts.environmentOf(empty), 'staging');
+    expect(await accounts.environmentOf(empty), 'production');
 
     // Вход закрепляет сервер, на котором вошли; выбранный в «Разработчике» не меняется.
     await accounts.ensureActive(empty);

@@ -8,8 +8,8 @@ import '../../repositories.dart';
 
 /// Слот аккаунта для экрана «Разработчик» (этап 3.1 мультиаккаунта — до
 /// настоящего списка аккаунтов в «Настройках»).
-/// [phone] — номер (или «без входа»), [detail] — окружение и начало
-/// accountID, [title] — всё одной строкой.
+/// [phone] — номер (или «без входа»), [detail] — начало accountID и
+/// нестандартное окружение, [title] — всё одной строкой.
 typedef DeveloperAccountSlot = ({String accountID, String phone, String detail, String title, bool signedIn, bool active});
 
 /// Слоты из `device.db`: номер (или «без входа»), окружение и активный ли.
@@ -19,7 +19,8 @@ Future<List<DeveloperAccountSlot>> developerAccountSlots({required String signed
   for (final slot in slots) {
     final phone = slot.phoneNumber.isEmpty ? signedOut : '+${slot.phoneNumber}';
     final environment = slot.environment.isNotEmpty ? slot.environment : BootstrapConfig.defaultEnvironment;
-    final detail = '$environment · ${slot.accountID.substring(0, 6)}';
+    // Прод — норма, ярлык не нужен (как в списке аккаунтов на «Настройках»).
+    final detail = [slot.accountID.substring(0, 6), if (environment != BootstrapConfig.defaultEnvironment) environment].join(' · ');
     result.add((
       accountID: slot.accountID,
       phone: phone,

@@ -438,6 +438,14 @@ class DeviceDatabase {
           // Имя значения VideoMessageShape; неизвестное читается кругом.
           await tx.execute("ALTER TABLE settingsDevice ADD COLUMN videoMessageShape TEXT NOT NULL DEFAULT 'circle';");
         }),
+      )
+      ..add(
+        SqliteMigration(15, (tx) async {
+          // Staging-окружения больше нет (план 20): staging.iperon.net и
+          // api.iperon.net — один прод. Ярлык старых слотов переименовываем,
+          // чтобы в списках не было «staging»; адреса и отпечатки те же.
+          await tx.execute("UPDATE accounts SET environment = 'production' WHERE environment = 'staging';");
+        }),
       );
   }
 

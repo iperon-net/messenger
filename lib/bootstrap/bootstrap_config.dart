@@ -23,8 +23,15 @@ class BootstrapConfig {
   static const builtIn = BootstrapFile(
     serial: 0,
     issuedAt: 0,
-    defaultEnvironment: 'staging',
+    defaultEnvironment: 'production',
     environments: {
+      'production': BootstrapEnvironment(
+        api: [BootstrapApi(host: 'api.iperon.net', port: 443, secure: true)],
+        serverKeyFingerprint: '7abfc2a7e8ea09ae384bdeb855cfeae24d60bfac3646046e754fddc8d5ab604d',
+        mldsaKeyFingerprint: 'e14b67f0691cfdcdb5a29fdc44c6c7f225f07b88f574821473b27b84f15894c7',
+      ),
+      // Окружения staging больше нет: ключ для слотов и config.json, где он
+      // ещё записан, ведёт на тот же прод (план 20), пока файл не обновится.
       'staging': BootstrapEnvironment(
         api: [BootstrapApi(host: 'api.iperon.net', port: 443, secure: true)],
         serverKeyFingerprint: '7abfc2a7e8ea09ae384bdeb855cfeae24d60bfac3646046e754fddc8d5ab604d',
