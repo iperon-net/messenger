@@ -19,6 +19,9 @@ import 'package:flutter_screen_lock/flutter_screen_lock.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:local_auth/local_auth.dart';
+// material_ui — только ради его GlobalMaterialLocalizations (см.
+// [appCupertinoLocalizationsDelegates]): оба UI-пакета в одном файле конфликтуют.
+import 'package:material_ui/material_ui.dart' as material_ui show GlobalMaterialLocalizations;
 
 import 'api.dart';
 import 'components/app_update/app_update_common.dart';
@@ -38,6 +41,28 @@ import 'screens/call/call_cupertino.dart';
 import 'themes.dart';
 import 'components.dart';
 import 'chats/secret/secret_chats_sync.dart';
+
+/// Делегаты локализации Cupertino-корня. Вынесены в константу, чтобы тест
+/// экрана логов (`talker_screen_localizations_test`) собирал его в том же
+/// окружении, что и приложение.
+const List<LocalizationsDelegate<Object>> appCupertinoLocalizationsDelegates = <LocalizationsDelegate<Object>>[
+  // Некоторые Material-виджеты (напр. flutter_screen_lock) требуют
+  // MaterialLocalizations, которых нет в GlobalCupertinoLocalizations.delegates.
+  // ignore: deprecated_member_use
+  GlobalMaterialLocalizations.delegate,
+  // То же для material_ui: пакеты, собранные на нём (talker_flutter ≥ 5.4 —
+  // экран логов: кнопка «назад» и поиск), ищут СВОЙ тип MaterialLocalizations,
+  // а CupertinoApp его не ставит. Без делегата они падают («No
+  // MaterialLocalizations found») — в release экран логов превращался в серые
+  // плашки ErrorWidget.
+  material_ui.GlobalMaterialLocalizations.delegate,
+  GlobalCupertinoLocalizations.delegate,
+  // Flutter-овский CupertinoLocalizations (см. импорт выше) — нужен
+  // Flutter-виджетам (тулбар выделения текста в pin_code_fields).
+  // ignore: deprecated_member_use
+  flutter_l10n.GlobalCupertinoLocalizations.delegate,
+  GlobalWidgetsLocalizations.delegate,
+];
 
 // Cupertino-корень приложения (iOS). Вынесен из main.dart в отдельный файл,
 // потому что импортирует cupertino_ui, а Material-корень — material_ui: держать
@@ -255,18 +280,7 @@ class _IperonMessengerCupertino extends State<IperonMessengerCupertino> with Wid
           child: CupertinoApp.router(
             debugShowCheckedModeBanner: kDebugMode,
             routerConfig: goRouter,
-            localizationsDelegates: const <LocalizationsDelegate<Object>>[
-              // Некоторые Material-виджеты (напр. flutter_screen_lock) требуют
-              // MaterialLocalizations, которых нет в GlobalCupertinoLocalizations.delegates.
-              // ignore: deprecated_member_use
-              GlobalMaterialLocalizations.delegate,
-              GlobalCupertinoLocalizations.delegate,
-              // Flutter-овский CupertinoLocalizations (см. импорт выше) — нужен
-              // Flutter-виджетам (тулбар выделения текста в pin_code_fields).
-              // ignore: deprecated_member_use
-              flutter_l10n.GlobalCupertinoLocalizations.delegate,
-              GlobalWidgetsLocalizations.delegate,
-            ],
+            localizationsDelegates: appCupertinoLocalizationsDelegates,
             supportedLocales: AppLocaleUtils.supportedLocales,
             locale: TranslationProvider.of(context).flutterLocale,
             theme: CupertinoThemeData(
