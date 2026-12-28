@@ -80,11 +80,47 @@ final class KeyboardPaste: NSObject {
     let items = UIPasteboard.general.items
     let stamp = Int(Date().timeIntervalSince1970 * 1000)
     DispatchQueue.global(qos: .userInitiated).async {
-      let types = items.flatMap { $0.keys }.sorted()
-      let pasted = MediaFiles.extract(items, into: dir, stamp: stamp)
       // Типы буфера — в журнал (NSLog для Console, событие в Dart для
       // экспортируемого журнала): будущие «вставка из …» разбираются сразу.
-      NSLog("media files: keyboard paste types \(types.joined(separator: ", ")); pasted \(pasted.count)")
+      let types = items.map { $0.keys.sorted().joined(separator: " | ") }
+      NSLog("media files: keyboard paste types \(types.joined(separator: " ;; "))")
+      // Текст заметки из подсказки «Вставить из Заметки»: webarchive в
+      // элементе без строки — детекция по метаданным здесь, парсинг
+      // кандидатов по очереди и подмена буфера — на главном потоке
+      // (HTML-импорт NSAttributedString вне main время́тся), движок вставит
+      // текст как обычную вставку (план 36).
+      let sources = MediaFiles.noteTextSources(from: items)
+      if !sources.isEmpty {
+        NSLog("media files: keyboard paste note candidates \(sources.map { "\($0.data.count)B rtf=\($0.rtf)" }.joined(separator: ", "))")
+        DispatchQueue.main.async {
+          Self.channel?.invokeMethod("pasteboardTypes", arguments: types)
+          // Поле могло потерять фокус за время разбора — вставляем только
+          // в активное, иначе текст ушёл бы в чужое поле или в никуда
+          // (в рантайме self — FlutterTextInputView, UIResponder).
+          guard (self as! UIResponder).isFirstResponder else { return }
+          // RTF → HTML → HTML из webarchive: первый успешный; всё неуспешно —
+          // откат к штатным файлам в фоне.
+          for source in sources {
+            if let text = MediaFiles.noteText(data: source.data, rtf: source.rtf) {
+              NSLog("media files: keyboard paste note text \(text.count) chars rtf=\(source.rtf)")
+              UIPasteboard.general.string = text
+              Self.originalPaste?(self, #selector(UIResponder.paste(_:)), sender)
+              return
+            }
+          }
+          NSLog("media files: keyboard paste note text failed")
+          DispatchQueue.global(qos: .userInitiated).async {
+            let pasted = MediaFiles.extract(items, into: dir, stamp: stamp)
+            NSLog("media files: keyboard paste \(pasted.count)")
+            DispatchQueue.main.async {
+              Self.channel?.invokeMethod("keyboardPaste", arguments: pasted)
+            }
+          }
+        }
+        return
+      }
+      let pasted = MediaFiles.extract(items, into: dir, stamp: stamp)
+      NSLog("media files: keyboard paste \(pasted.count)")
       DispatchQueue.main.async {
         Self.channel?.invokeMethod("pasteboardTypes", arguments: types)
         Self.channel?.invokeMethod("keyboardPaste", arguments: pasted)

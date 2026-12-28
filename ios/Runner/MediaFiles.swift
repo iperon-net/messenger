@@ -209,6 +209,67 @@ final class MediaFiles: NSObject {
     return pasted
   }
 
+  /// Источники текста заметки из буфера подсказки «Вставить из Заметки» —
+  /// по приоритету RTF → HTML → HTML из webarchive (порядок ключей словаря
+  /// не гарантирован, поэтому проходы раздельные). Заметка — элемент с
+  /// webarchive без строки, без картинок и видео, но с текстовым соседом
+  /// (RTF, HTML, атрибуты Заметок): текст в нём есть, а движку вставлять
+  /// нечего (план 36). Если в буфере есть самостоятельный элемент (фото,
+  /// файл, plain-текст) — `[]`: их вставка идёт файлами, подмена буфера
+  /// текстом потеряла бы вложения. Данные больше 1 МБ не берём — парсинг
+  /// HTML на главном потоке; заметка больше мегабайта уходит файлом.
+  /// Парсинг данных — на главном потоке (`noteText`), здесь только
+  /// детекция по метаданным.
+  static func noteTextSources(from items: [[String: Any]]) -> [(data: Data, rtf: Bool)] {
+    var sources: [(data: Data, rtf: Bool)] = []
+    for item in items {
+      let pairs = item.keys.compactMap { key in UTType(key).map { (key, $0) } }
+      let types = pairs.map { $0.1 }
+      let isNote = types.contains(where: { $0.identifier == "com.apple.webarchive" })
+        && !types.contains(where: { $0.conforms(to: .plainText) })
+        && !types.contains(where: { $0.conforms(to: .image) || $0.conforms(to: .movie) })
+        && types.contains(where: { $0.conforms(to: .rtf) || $0.conforms(to: .html)
+          || $0.identifier == "com.apple.uikit.attributedstring"
+          || $0.identifier.hasPrefix("com.apple.notes.") })
+      guard isNote else { return [] }
+      if let (key, _) = pairs.first(where: { $0.1.conforms(to: .rtf) }),
+         let data = item[key] as? Data, data.count <= 1_000_000 {
+        sources.append((data, true))
+      }
+      if let (key, _) = pairs.first(where: { $0.1.conforms(to: .html) }),
+         let data = item[key] as? Data, data.count <= 1_000_000 {
+        sources.append((data, false))
+      }
+      if let (key, _) = pairs.first(where: { $0.1.identifier == "com.apple.webarchive" }),
+         let data = item[key] as? Data, data.count <= 1_000_000,
+         let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+         let archive = plist as? [String: Any],
+         let main = archive["WebMainResource"] as? [String: Any],
+         let html = main["WebResourceData"] as? Data, html.count <= 1_000_000 {
+        sources.append((html, false))
+      }
+    }
+    return sources
+  }
+
+  /// Текст из данных RTF или HTML. HTML-импорт `NSAttributedString` —
+  /// только на главном потоке: на фоновом импортер пытается
+  /// синхронизироваться с main, не может и время́тся (документация Apple).
+  /// Пустоту проверяем по триму, возвращаем исходную строку — трим съел бы
+  /// значимые отступы (скопированный код).
+  static func noteText(data: Data, rtf: Bool) -> String? {
+    let attributed = try? NSAttributedString(
+      data: data,
+      options: [.documentType: rtf ? NSAttributedString.DocumentType.rtf : .html],
+      documentAttributes: nil,
+    )
+    guard let string = attributed?.string,
+          !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+      return nil
+    }
+    return string
+  }
+
   /// Записать данные в `paste_<штамп>_<номер>.<расширение>`; настоящее имя
   /// ([name]) наводит Dart — уникальное в каталоге. `nil` — не записалось.
   private static func write(_ data: Data, ext: String, video: Bool, file: Bool, name: String, dir: URL, stamp: Int, i: Int) -> [String: Any]? {
