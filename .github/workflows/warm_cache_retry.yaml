@@ -20,6 +20,17 @@ on:
       - "macOS build"
     types: [completed]
 
+# Дубли retry-пусков по одному рану-источнику схлопываются в один: GitHub
+# иногда отдаёт событие завершения дважды (28.12.2026 один упавший Warm CI
+# cache породил пять retry-пусков, четыре из них дёргали rerun одного и того
+# же рана), и каждый перезапуск источника сам создаёт следующий retry-пуск.
+# Группа по id рана-источника: retry разных ранов (Warm CI cache и Android
+# build упали вместе) не мешают друг другу, а дубль-события одного рана
+# заменяют спящего собрата — rerun дёргает только самый свежий пуск.
+concurrency:
+  group: warm-cache-retry-${{ github.event.workflow_run.id }}
+  cancel-in-progress: true
+
 permissions:
   actions: write
 
