@@ -72,59 +72,83 @@ final class KeyboardPaste: NSObject {
   @objc func iperonPaste(_ sender: Any?) {
     guard let dir = Self.activeDir, MediaFiles.clipboardHasMedia() else {
       // Не поле чата / вложений нет — вставка текста, как умеет движок.
+      // Типы буфера — в журнал и на этом пути (метаданные без чтения
+      // содержимого): видно, что перехват пропущен и что лежало в буфере.
+      if Self.activeDir != nil, let itemTypes = UIPasteboard.general.types(forItemSet: nil) {
+        Self.logPaste("text", itemTypes.map { $0.sorted().joined(separator: " | ") }.joined(separator: " ;; "))
+      }
       Self.originalPaste?(self, #selector(UIResponder.paste(_:)), sender)
       return
     }
     // Буфер читаем синхронно здесь, в пользовательском действии вставки;
-    // файлы и событие в Dart — в фоне, тап не ждёт.
+    // файлы и событие в Dart — в фоне, тап не ждёт. Поколение буфера — до
+    // чтения: по нему поймём, что содержимое сменилось, пока разбирали.
+    let changeCount = UIPasteboard.general.changeCount
     let items = UIPasteboard.general.items
     let stamp = Int(Date().timeIntervalSince1970 * 1000)
     DispatchQueue.global(qos: .userInitiated).async {
-      // Типы буфера — в журнал (NSLog для Console, событие в Dart для
-      // экспортируемого журнала): будущие «вставка из …» разбираются сразу.
-      let types = items.map { $0.keys.sorted().joined(separator: " | ") }
-      NSLog("media files: keyboard paste types \(types.joined(separator: " ;; "))")
-      // Текст заметки из подсказки «Вставить из Заметки»: webarchive в
-      // элементе без строки — детекция по метаданным здесь, парсинг
-      // кандидатов по очереди и подмена буфера — на главном потоке
-      // (HTML-импорт NSAttributedString вне main время́тся), движок вставит
-      // текст как обычную вставку (план 36).
-      let sources = MediaFiles.noteTextSources(from: items)
-      if !sources.isEmpty {
-        NSLog("media files: keyboard paste note candidates \(sources.map { "\($0.data.count)B rtf=\($0.rtf)" }.joined(separator: ", "))")
+      let types = items.map { $0.keys.sorted().joined(separator: " | ") }.joined(separator: " ;; ")
+      // Заметка без строки (rich-контейнер без plain text): детекция по
+      // метаданным здесь, парсинг кандидатов по очереди и подмена буфера —
+      // на главном потоке (HTML-импорт NSAttributedString вне main
+      // время́тся), движок вставит текст как обычную вставку (план 36).
+      if let groups = MediaFiles.noteTextSources(from: items) {
         DispatchQueue.main.async {
-          Self.channel?.invokeMethod("pasteboardTypes", arguments: types)
+          Self.logPaste("note", types)
           // Поле могло потерять фокус за время разбора — вставляем только
           // в активное, иначе текст ушёл бы в чужое поле или в никуда
           // (в рантайме self — FlutterTextInputView, UIResponder).
           guard (self as! UIResponder).isFirstResponder else { return }
-          // RTF → HTML → HTML из webarchive: первый успешный; всё неуспешно —
-          // откат к штатным файлам в фоне.
-          for source in sources {
-            if let text = MediaFiles.noteText(data: source.data, rtf: source.rtf) {
-              NSLog("media files: keyboard paste note text \(text.count) chars rtf=\(source.rtf)")
-              UIPasteboard.general.string = text
-              Self.originalPaste?(self, #selector(UIResponder.paste(_:)), sender)
-              return
+          // По элементу буфера — первый успешный из RTF → HTML → RTFD → HTML
+          // из webarchive; не удалось из каждого — откат к штатным файлам.
+          var texts: [String] = []
+          for candidates in groups {
+            var text: String?
+            for candidate in candidates {
+              if let parsed = MediaFiles.noteText(data: candidate.data, format: candidate.format) {
+                text = parsed
+                break
+              }
             }
-          }
-          NSLog("media files: keyboard paste note text failed")
-          DispatchQueue.global(qos: .userInitiated).async {
-            let pasted = MediaFiles.extract(items, into: dir, stamp: stamp)
-            NSLog("media files: keyboard paste \(pasted.count)")
-            DispatchQueue.main.async {
-              Self.channel?.invokeMethod("keyboardPaste", arguments: pasted)
+            guard let text else {
+              texts = []
+              break
             }
+            texts.append(text)
           }
+          guard !texts.isEmpty else {
+            NSLog("media files: keyboard paste note text failed")
+            DispatchQueue.global(qos: .userInitiated).async {
+              let pasted = MediaFiles.extract(items, into: dir, stamp: stamp)
+              DispatchQueue.main.async {
+                Self.channel?.invokeMethod("keyboardPaste", arguments: pasted)
+              }
+            }
+            return
+          }
+          let text = texts.joined(separator: "\n")
+          // Буфер сменился, пока разбирали, — не затираем новое содержимое
+          // текстом старого.
+          guard UIPasteboard.general.changeCount == changeCount else { return }
+          NSLog("media files: keyboard paste note text %lu chars", text.count)
+          UIPasteboard.general.string = text
+          Self.originalPaste?(self, #selector(UIResponder.paste(_:)), sender)
         }
         return
       }
       let pasted = MediaFiles.extract(items, into: dir, stamp: stamp)
-      NSLog("media files: keyboard paste \(pasted.count)")
       DispatchQueue.main.async {
-        Self.channel?.invokeMethod("pasteboardTypes", arguments: types)
+        Self.logPaste("files \(pasted.count)", types)
         Self.channel?.invokeMethod("keyboardPaste", arguments: pasted)
       }
     }
+  }
+
+  /// Состав буфера в журнал: NSLog — для Console, событие в Dart — для
+  /// экспортируемого журнала (строка целиком). Только с главного потока.
+  private static func logPaste(_ path: String, _ types: String) {
+    let line = "media files: keyboard paste \(path): \(types)"
+    NSLog("%@", line)
+    channel?.invokeMethod("pasteboardTypes", arguments: line)
   }
 }
