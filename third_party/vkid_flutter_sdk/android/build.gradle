@@ -32,7 +32,11 @@ allprojects {
         // android/build.gradle.kts (allprojects этого файла — только плагин).
         maven {
             url("$rootDir/../third_party/vkid_flutter_sdk/android/vkid-maven")
-            content { includeGroup("com.vk.id"); includeGroup("com.vk.id.captcha") }
+            content {
+                includeGroup("com.vk.id")
+                includeGroup("com.vk.id.captcha")
+                includeGroup("ru.ok.tracer")
+            }
         }
         maven {
             // [iperon fork] Artifactory VK (artifactory-external.vkpartner.ru) SDK больше
