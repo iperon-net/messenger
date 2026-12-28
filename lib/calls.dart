@@ -2505,6 +2505,16 @@ class Calls {
           response.token,
           connectOptions: ConnectOptions(
             timeouts: timeouts,
+            // livekit_client 2.16 включил singlePeerConnection по умолчанию (в
+            // 2.14 опции не было вовсе): на Android первая же комната не поднимает
+            // media — signal жив, ICE-кандидаты сходятся, но peer connection висит
+            // до клиентского таймаута (~10 с). CALL_RING отправляется только после
+            // room.connect, поэтому исходящий «не гудит» 10–20 с (ретраи) или не
+            // начинается вовсе: в логах SFU все первые сессии — 0 с,
+            // isConnected=false, в отличие от iOS, где 2.16 работает
+            // (см. 18:33–19:05 2026-12-28). До прогона звонков на 2.16 на
+            // устройствах держим поведение 2.14.
+            singlePeerConnection: false,
             rtcConfiguration: forceRelay.value
                 ? const RTCConfiguration(iceTransportPolicy: RTCIceTransportPolicy.relay)
                 : const RTCConfiguration(),
