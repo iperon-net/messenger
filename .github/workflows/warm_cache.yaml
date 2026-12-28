@@ -114,13 +114,14 @@ jobs:
         uses: actions/cache@v5
         with:
           path: build/ios/SourcePackages
-          # xcode27 в ключе отделяет артефакты, собранные Xcode 27, от старых
-          # (macos-26 = Xcode 26.6): смешивать объектники разных мажорных Xcode
-          # нельзя. При смене образа обновить токен и здесь, и в деплой-workflows.
-          key: spm-${{ runner.os }}-xcode27-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          # xcode26 в ключе отделяет артефакты, собранные Xcode 26.6 (образ
+          # macos-26), от оставшихся от образа xcode-27 (Xcode 27): смешивать
+          # объектники разных мажорных Xcode нельзя. При смене образа обновить
+          # токен и здесь, и в деплой-workflows.
+          key: spm-${{ runner.os }}-xcode26-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            spm-${{ runner.os }}-xcode27-${{ env.FLUTTER_VERSION }}-
-            spm-${{ runner.os }}-xcode27-
+            spm-${{ runner.os }}-xcode26-${{ env.FLUTTER_VERSION }}-
+            spm-${{ runner.os }}-xcode26-
 
       - name: Cache Xcode DerivedData
         # Тот же ключ, что restore в _deploy_testflight.yaml. flutter build ipa
@@ -132,10 +133,10 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/Library/Developer/Xcode/DerivedData
-          key: dd-${{ runner.os }}-xcode27-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          key: dd-${{ runner.os }}-xcode26-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            dd-${{ runner.os }}-xcode27-${{ env.FLUTTER_VERSION }}-
-            dd-${{ runner.os }}-xcode27-
+            dd-${{ runner.os }}-xcode26-${{ env.FLUTTER_VERSION }}-
+            dd-${{ runner.os }}-xcode26-
 
       - name: Build iOS app
         env:
@@ -163,8 +164,8 @@ jobs:
     name: Warm caches (macOS)
     # macOS-половина сознательно на macos-26: 24.12.2026 xcode-27 не отдал
     # раннер macOS-job ни в одной из 4 попыток (iOS прошла), macos-26 не
-    # подводил весь месяц. Ключи ниже без xcode27-токена: кэш собран Xcode 26.6,
-    # подмешивать его в xcode-27-сборки нельзя.
+    # подводил весь месяц. Ключи ниже без токена: кэш собран Xcode 26.6,
+    # подмешивать его в сборки других мажорных Xcode нельзя.
     runs-on: macos-26
     timeout-minutes: 35
     steps:

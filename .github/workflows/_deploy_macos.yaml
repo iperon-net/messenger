@@ -63,7 +63,7 @@ jobs:
     name: Build, notarize and publish
     # macOS-релиз на macos-26 (Xcode 26.6): 24.12.2026 xcode-27 не отдавал
     # раннеры macOS-job'ам, macos-26 не подводил. Тёплый кэш читает у
-    # warm_cache (макос-половина тоже на macos-26, ключи без xcode27-токена).
+    # warm_cache (макос-половина тоже на macos-26, ключи без токена).
     runs-on: macos-26
     timeout-minutes: 60
     env:
