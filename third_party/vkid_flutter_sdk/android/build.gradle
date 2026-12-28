@@ -27,9 +27,11 @@ allprojects {
         // 2026-12-28 19:45 UTC, остались альфы; см. git log этого файла), а холодные
         // CI-раннеры без Gradle-кэша из-за этого не собираются. Репо идёт ПЕРВЫМ и
         // закрывает ровно эти группы — остальное (androidx, kotlin) — из google/
-        // mavenCentral.
+        // mavenCentral. Путь от $rootDir: third_party/ лежит на уровень выше
+        // android/. Для резолва :app тот же репозиторий объявлен в
+        // android/build.gradle.kts (allprojects этого файла — только плагин).
         maven {
-            url("$projectDir/vkid-maven")
+            url("$rootDir/../third_party/vkid_flutter_sdk/android/vkid-maven")
             content { includeGroup("com.vk.id"); includeGroup("com.vk.id.captcha") }
         }
         maven {
