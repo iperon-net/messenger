@@ -276,7 +276,7 @@ class _IperonMessengerCupertino extends State<IperonMessengerCupertino> with Wid
         }
 
         return MediaQuery(
-          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(0.95)),
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(AppFontSizes.densityScale)),
           child: CupertinoApp.router(
             debugShowCheckedModeBanner: kDebugMode,
             routerConfig: goRouter,

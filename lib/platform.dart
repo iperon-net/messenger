@@ -10,6 +10,10 @@ abstract final class AppPlatform {
   static bool get isMobile => Platform.isIOS || Platform.isAndroid;
   static bool get isDesktop => Platform.isMacOS || Platform.isWindows || Platform.isLinux;
 
+  /// macOS-десктоп: работает на Material-варианте с плотностью
+  /// AppFontSizes.macosScale (типографика нативных Mac-приложений).
+  static bool get isMacOS => Platform.isMacOS;
+
   /// Firebase (Remote Config, Crashlytics, Messaging) — только на мобильных.
   static bool get hasFirebase => isMobile;
 

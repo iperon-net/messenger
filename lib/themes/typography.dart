@@ -11,6 +11,15 @@ abstract final class AppFontSizes {
   /// Базовый размер, от которого считаются остальные (Material-роль `bodyLarge`).
   static const double base = 16.0;
 
+  /// 0.95 — компактный масштаб текста на всех платформах (остаток убранной
+  /// настройки `fontScale`, dc23cd0): база 16 рендерится как 15.2.
+  static const double densityScale = 0.95;
+
+  /// 13/16 — плотность macOS: нативные Mac-приложения (Telegram в том числе)
+  /// держат основной текст ~13pt. Перекрывает [densityScale] в builder'е
+  /// Material-приложения.
+  static const double macosScale = 13 / 16;
+
   /// 12 — мелкие бейджи (напр. метка текущей сессии).
   static const double badge = base * (12 / 16);
 

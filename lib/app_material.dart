@@ -247,8 +247,12 @@ class _IperonMessengerMaterial extends State<IperonMessengerMaterial> with Widge
           themeMode = ThemeMode.light;
         }
 
+        // Плотность текста: на macOS — до нативных ~13pt из базы 16, как в
+        // Mac-приложениях (Telegram); на остальных платформах — компактные
+        // 0.95 как раньше. Системный масштаб домножается, а не отбрасывается.
+        final double density = AppPlatform.isMacOS ? AppFontSizes.macosScale : AppFontSizes.densityScale;
         return MediaQuery(
-          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(0.95)),
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(MediaQuery.textScalerOf(context).scale(1.0) * density)),
           child: MaterialApp.router(
             debugShowCheckedModeBanner: kDebugMode,
             routerConfig: goRouter,
