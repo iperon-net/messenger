@@ -1,0 +1,113 @@
+name: Monitor VK ID artifacts
+
+# Раннее предупреждение о повторе чистки Nexus VK (инцидент 2026-12-28:
+# стабильные com.vk.id 2.6.0, com.vk.id.captcha 0.0.10 и ru.ok.tracer
+# 1.0.0-beta.1 удалены из nexus-external.vkteam.ru — холодные CI-раннеры
+# перестали собираться; артефакты завендорены в
+# third_party/vkid_flutter_sdk/android/vkid-maven/, разбор —
+# docs/plans/37-vk-id-sdk-artifacts.md).
+#
+# Красный ран = требуется действие:
+#  - canary (logger-2.6.0.pom, уцелевший при чистке) отдает не 200 —
+#    Nexus реорганизуют: снапшот Gradle-кэша/вендора невозможен,
+#    сверяем состояние вендора с Nexus;
+#  - вычищенный артефакт вернулся с 200 — VK перепубликовал: проверяем
+#    sha256 вендоренных копий и снимаем вендор при совпадении;
+#  - новый релиз VKCOM/vkid-android-sdk — оценить апгрейд.
+#
+# Прубы IPv4-only: IPv6-путь Nexus зависает в TLS-хэндшейке
+# (curl -6, проверено 2026-12-29).
+
+on:
+  schedule:
+    - cron: "0 6 * * *"   # ежедневно 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NEXUS: https://nexus-external.vkteam.ru/repository/maven
+  CANARY: com/vk/id/logger/2.6.0/logger-2.6.0.pom
+
+jobs:
+  canary-and-tracer:
+    name: Nexus canary + tracer poms
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Probe canary and tracer artifacts
+        run: |
+          summary="$GITHUB_STEP_SUMMARY"
+          anomalies=""
+          echo "## Nexus canary + tracer (ожидаются 200)" >> "$summary"
+          echo "" >> "$summary"
+          echo "| Артефакт | HTTP |" >> "$summary"
+          echo "|---|---|" >> "$summary"
+
+          probe() { # $1 path
+            code=$(curl -4 -s --connect-timeout 15 --max-time 30 -o /dev/null -w '%{http_code}' "$NEXUS/$1")
+            echo "| \`$1\` | $code |" >> "$summary"
+            if [ "$code" != "200" ]; then
+              anomalies="$anomalies\n- $1 → HTTP $code"
+            fi
+          }
+
+          probe "$CANARY"
+
+          # tracer-lite-* — резолвятся с Nexus при каждой сборке (не вендорены):
+          # 404 = сломается следующая холодная сборка (инцидент v0.0.743).
+          for m in tracer-lite-crash-report tracer-lite-performance-metrics tracer-base tracer-lite-commons tracer-manifest; do
+            probe "ru/ok/tracer/$m/1.0.0-beta.1/$m-1.0.0-beta.1.pom"
+          done
+
+          if [ -n "$anomalies" ]; then
+            echo "::error::Nexus-аномалии:$anomalies — холодные сборки сломаются; снапшот Gradle-кэша/вендора, сверка с Nexus"
+            echo "" >> "$summary"
+            echo "⚠️ Аномалии:$anomalies" >> "$summary"
+            exit 1
+          fi
+          echo "✅ Canary и tracer-POM живы — Nexus в прежнем состоянии." >> "$summary"
+
+  wiped-stable:
+    name: Wiped stable artifacts stay gone (com.vk.id 2.6.0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Probe wiped set
+        run: |
+          republished=""
+          for m in analytics common group-subscription-common group-subscription-compose multibranding-common multibranding-compose multibranding-internal network onetap-common onetap-compose tracking-core tracking-tracer vkid; do
+            code=$(curl -4 -s --connect-timeout 15 --max-time 30 -o /dev/null -w '%{http_code}' "$NEXUS/com/vk/id/$m/2.6.0/$m-2.6.0.pom")
+            echo "| $m | $code |" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$code" != "404" ]; then
+              republished="$republished $m"
+            fi
+          done
+          {
+            echo "## Вычищенный набор"
+            echo ""
+            echo "Вернулись (не 404):$([ -n "$republished" ] && echo "$republished" || echo ' нет')"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$republished" ]; then
+            echo "::error::VK перепубликовал:$republished — проверь sha256 вендоренных копий (vkid-maven), при совпадении сними вендор"
+            exit 1
+          fi
+          echo "✅ Вычищенный набор стабильно 404 — вендор актуален." >> "$GITHUB_STEP_SUMMARY"
+
+  upstream-releases:
+    name: Upstream vkid-android-sdk releases
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api repos/VKCOM/vkid-android-sdk/releases/latest --jq '.tag_name' 2>/dev/null || echo "неизвестно")
+          published=$(gh api repos/VKCOM/vkid-android-sdk/releases/latest --jq '.published_at' 2>/dev/null || echo "?")
+          {
+            echo "## Upstream VKCOM/vkid-android-sdk"
+            echo ""
+            echo "Последний релиз: \`$latest\` (\`$published\`). У нас запинен Android SDK 2.6.0 (плагин 1.0.3, артефакты вендорены)."
+          } >> "$GITHUB_STEP_SUMMARY"

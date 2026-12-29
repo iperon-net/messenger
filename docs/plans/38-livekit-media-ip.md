@@ -23,10 +23,20 @@
   выберет проходящий путь; блокировка одного IP не ломает звонки.
   Альтернатива отклонена: только `.37` — если ISP забанит и его, останется
   ноль кандидатов; только `.35` — уже заблокирован `36`, тот же риск.
-- **TURN дублируется на `.37`**: `turn.bind_addresses: ["127.0.0.1",
-  "217.197.122.37"]` — TLS 443 и UDP 443 начнут слушать и на `.37` (на `.35`
-  443 занят nginx, на `.36` — недоступен из домашних сетей). UDP 443 добавлен
-  ранее (2026-12-28) как альтернатива UDP 7882.
+- **LiveKit TURN уходит на плейн loopback за nginx-терминатором** (схема
+  skynet): `turn.external_tls: true`, `turn.tls_port: 443`,
+  `turn.bind_addresses: ["127.0.0.1"]` — TLS клиентов снимает nginx
+  SNI-терминатор (:15349) и отдаёт плейн TURN на loopback:443; `.36` полностью
+  уходит из TURN. UDP 443 добавлен ранее (2026-12-28) как альтернатива UDP
+  7882.
+- **LiveKit v1.14.1 умный фолбэк UDP→TCP** (`rtc.allow_tcp_fallback: true`,
+  `rtc.tcp_fallback_rtt_threshold: 250`, `rtc.allow_udp_unstable_fallback:
+  true`): при нестабильном UDP (потери/RTT выше порога) сервер мигрирует
+  сессию на ICE-TCP/TURN-TLS — закрывает «моргание» провайдера без потери
+  звонков. Здоровые сети остаются на UDP (лучшее качество). Альтернатива
+  отклонена: глобальный TCP-only (`rtc.udp_port: 0`) — платим качеством для
+  всех сетей ради частного случая; включить можно одной строкой при
+  эскалации.
 - **Сигналинг остаётся через nginx на `.35:443`** — не связан с медиа-IP,
   сегодня не пострадал. Альтернатива отклонена: перенос сигналинга на `.37`
   ломает существующую схему nginx vhost'ов без пользы.
@@ -77,9 +87,12 @@
   4) все публичные vhost'ы в conf.d: `listen 217.197.122.35:443 ssl` →
   `listen 127.0.0.1:8443 ssl proxy_protocol` (IPv6-листены остаются);
   5) `docker compose exec nginx nginx -t` → `docker compose restart nginx`.
-- [ ] 4. `livekit.yaml` на alisa: `turn.external_tls: true`,
-  `turn.tls_port: 443`, `turn.bind_addresses: ["127.0.0.1"]` (плейн TURN на
-  loopback:443, TLS снимает nginx-терминатор); рестарт контейнера.
+- [ ] 4. `livekit.yaml` на alisa (один рестарт на оба изменения):
+  `turn.external_tls: true`, `turn.tls_port: 443`,
+  `turn.bind_addresses: ["127.0.0.1"]` (плейн TURN на
+  loopback:443, TLS снимает nginx-терминатор); в `rtc:` —
+  `allow_tcp_fallback: true`, `tcp_fallback_rtt_threshold: 250`,
+  `allow_udp_unstable_fallback: true` (умный фолбэк UDP→TCP).
 - [ ] 5. DNS: A-запись `turn.iperon.net` → `217.197.122.35` (было `.36`),
   TTL заранее ~300 с. `livekit.iperon.net` остаётся `.35`.
 - [ ] 6. Приёмка: звонок Pixel → iPhone и обратно на домашней сети; при

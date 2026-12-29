@@ -1,6 +1,6 @@
 # 37-vk-id-sdk-artifacts — VK ID SDK: устойчивость поставки артефактов
 
-**Статус:** draft
+**Статус:** in progress (2026-12-29)
 
 ## Цель
 
@@ -55,12 +55,12 @@ nexus-external.vkteam.ru — единственный источник Android-�
 
 - [x] 1. Вендоринг Android-артефактов VK ID SDK в репозиторий
   (commits `2d75cdc`, `a49d894`, `8d43d1f`).
-- [ ] 2. README процесса обновления (`third_party/vkid_flutter_sdk/android/
+- [x] 2. README процесса обновления (`third_party/vkid_flutter_sdk/android/
   vkid-maven/README.md`): как поднять версию SDK — полный граф скачать в
   Gradle-кэш ДО удаления с Nexus, сверить sha256, реконструировать POM
   (метод см. «Принятые решения»), обновить фильтры, прогнать
   `:app:checkReleaseDuplicateClasses --refresh-dependencies`.
-- [ ] 3. Ежедневный CI-воркфлоу мониторинга (по образцу `warm_cache.yaml`):
+- [x] 3. Ежедневный CI-воркфлоу мониторинга (по образцу `warm_cache.yaml`):
   скрипт пробы зафиксированных URL Nexus (`curl -4`, IPv6 у хоста сломан) +
   проверка новых релизов VKCOM/vkid-android-sdk и VKCOM/vkid-ios-sdk через
   GitHub API; изменение — падение джобы с понятным сообщением (алерт).
