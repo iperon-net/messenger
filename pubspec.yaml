@@ -138,6 +138,11 @@ dependencies:
   # continual ICE gathering и FlexFEC по умолчанию. Constraint оставляем точным,
   # как и раньше: pub upgrade --major-versions переписал бы его в caret, и версии
   # flutter_webrtc/livekit_client могли бы разъехаться (конфликт CocoaPods/ABI).
+  # «Откат» revert-коммита e1e715f (2026-12-29, «на 2.14.0 + 1.6.3» из-за
+  # Android room.connect) версии фактически не понижал — его diff трогал только
+  # calls.dart и dart_webrtc в lock; симптомы 2026-12-28 совпали с блокировкой
+  # ISP'ом медиа-IP .36 (план 38-livekit-media-ip). 2.16.0 остаётся и проверена
+  # звонками на устройствах (2026-12-29) — «возврат на 2.16» не требуется.
   flutter_webrtc: 1.8.0
   livekit_client: ^2.13.2
   hugeicons: ^4.4.0
