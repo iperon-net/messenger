@@ -9,6 +9,7 @@ import 'package:flutter_screen_lock/flutter_screen_lock.dart';
 import 'package:flutter/material.dart' as fm show ButtonStyle, WidgetStatePropertyAll, CircleBorder, BorderSide;
 
 import '../models.dart';
+import 'chat_bubble.dart';
 import 'typography.dart';
 
 /// Material-темы приложения (Android). Собираются из выбранного пользователем
@@ -187,6 +188,19 @@ class ThemesMaterial {
       ),
     );
   }
+
+  // --- Пузыри чата ---
+
+  /// Заливка входящих пузырей: нейтральная подложка (тёмная —
+  /// `surfaceContainerHigh` схемы, светлая — белый), тонированная долей
+  /// `primaryContainer` — входящие следуют за цветовой темой, оставаясь тише
+  /// исходящих (см. `ChatBubbleColors`). Material-аналог
+  /// [ThemesCupertino.chatIncoming].
+  static Color chatIncoming(ColorScheme scheme, {required bool dark}) => ChatBubbleColors.incoming(
+    neutral: dark ? scheme.surfaceContainerHigh : const Color(0xFFFFFFFF),
+    primaryContainer: scheme.primaryContainer,
+    dark: dark,
+  );
 
   // --- Экран блокировки (`ScreenLock`) ---
   // Material-аналоги хелперов [ThemesCupertino] для `flutter_screen_lock`.

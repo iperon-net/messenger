@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screen_lock/flutter_screen_lock.dart';
 
 import '../models/constants.dart';
+import 'chat_bubble.dart';
 
 class ThemesCupertino {
   static const CupertinoDynamicColor appBackground = CupertinoDynamicColor.withBrightness(
@@ -177,6 +178,12 @@ class ThemesCupertino {
   static ColorScheme darkScheme(Color seed) =>
       _darkSchemes.putIfAbsent(seed.toARGB32(), () => ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark));
 
+  /// Светлая seed-схема (для входящих пузырей, см. [chatIncomingOf]). Кэш — по seed.
+  static final _lightSchemes = <int, ColorScheme>{};
+
+  static ColorScheme lightScheme(Color seed) =>
+      _lightSchemes.putIfAbsent(seed.toARGB32(), () => ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.light));
+
   /// `primaryColor` темы из цвета оформления [base] (его светлый вариант — seed,
   /// как у [ThemesMaterial.seed]).
   static CupertinoDynamicColor accent(CupertinoDynamicColor base) {
@@ -220,6 +227,27 @@ class ThemesCupertino {
   /// Мета в пузырях (время, просмотры) — в тёмной теме как на Android.
   static Color chatMeta(BuildContext context) =>
       _chatScheme(context)?.onSurfaceVariant ?? CupertinoColors.secondaryLabel.resolveFrom(context);
+
+  /// Заливка входящих пузырей: нейтральная подложка (iOS `#262628` / белый),
+  /// тонированная долей `primaryContainer` seed-схемы темы текущей яркости —
+  /// входящие следуют за цветовой темой, оставаясь тише исходящих
+  /// (см. `ChatBubbleColors`).
+  static Color chatIncoming(BuildContext context) {
+    final dark = CupertinoTheme.brightnessOf(context) == Brightness.dark;
+    final primary = CupertinoTheme.of(context).primaryColor;
+    return chatIncomingOf(primary is CupertinoDynamicColor ? primary.color : primary, dark: dark);
+  }
+
+  /// То же для миниатюр «Цветовой темы» — по базовому цвету темы [base],
+  /// без живого контекста.
+  static Color chatIncomingOf(Color base, {required bool dark}) {
+    final scheme = dark ? darkScheme(base) : lightScheme(base);
+    return ChatBubbleColors.incoming(
+      neutral: ChatBubbleColors.iosNeutral(dark: dark),
+      primaryContainer: scheme.primaryContainer,
+      dark: dark,
+    );
+  }
 
   /// Полная конфигурация `ScreenLockConfig` с общим фоном.
   static ScreenLockConfig screenLockConfig(BuildContext context) =>

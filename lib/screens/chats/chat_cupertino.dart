@@ -62,9 +62,10 @@ class ChatCupertino extends StatefulWidget {
     final label = CupertinoColors.label.resolveFrom(context);
     final onOutgoing = ThemesCupertino.chatOnOutgoing(context);
     // В тёмной теме — тона Android: ссылки и мета мягкие (см. chatAccent),
-    // исходящие — `primaryContainer` со светлым текстом (см. chatOutgoing).
+    // исходящие — `primaryContainer` со светлым текстом (см. chatOutgoing);
+    // входящие — нейтраль, тонированная тоном темы (см. chatIncoming).
     return MessageBubbleStyle(
-      incoming: dark ? const Color(0xFF262628) : const Color(0xFFFFFFFF),
+      incoming: ThemesCupertino.chatIncoming(context),
       outgoing: ThemesCupertino.chatOutgoing(context),
       incomingText: MessageTextColors(
         text: label,

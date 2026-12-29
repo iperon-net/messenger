@@ -49,13 +49,18 @@ class _SettingsAppearanceMaterial extends State<SettingsAppearanceMaterial> {
   static final _schemes = <(ColorThemeModel, Brightness), ColorScheme>{};
 
   /// Цвета миниатюры темы — как у пузырей окна чата (`ChatMaterial.bubbleStyle`):
-  /// исходящие — `primaryContainer` seed-схемы темы.
-  static ColorThemeSwatch _swatch(ColorThemeModel colorTheme, {required Brightness brightness, required Color incoming}) {
+  /// исходящие — `primaryContainer` seed-схемы темы, входящие — нейтраль,
+  /// тонированная тоном темы.
+  static ColorThemeSwatch _swatch(ColorThemeModel colorTheme, {required Brightness brightness}) {
     final scheme = _schemes.putIfAbsent((
       colorTheme,
       brightness,
     ), () => ColorScheme.fromSeed(seedColor: ThemesMaterial.seed(colorTheme), brightness: brightness));
-    return ColorThemeSwatch(accent: scheme.primary, outgoing: scheme.primaryContainer, incoming: incoming);
+    return ColorThemeSwatch(
+      accent: scheme.primary,
+      outgoing: scheme.primaryContainer,
+      incoming: ThemesMaterial.chatIncoming(scheme, dark: brightness == Brightness.dark),
+    );
   }
 
   Widget _sectionHeader(BuildContext context, String text) => Padding(
@@ -108,7 +113,6 @@ class _SettingsAppearanceMaterial extends State<SettingsAppearanceMaterial> {
                     final intensity = common.settingsDevice.chatWallpaperIntensity;
                     final theme = Theme.of(context);
                     final dark = theme.brightness == Brightness.dark;
-                    final incoming = dark ? theme.colorScheme.surfaceContainerHigh : const Color(0xFFFFFFFF);
                     return Column(
                       children: [
                         Padding(
@@ -124,7 +128,7 @@ class _SettingsAppearanceMaterial extends State<SettingsAppearanceMaterial> {
                         const SizedBox(height: 12),
                         ColorThemeStrip(
                           selected: state.colorTheme,
-                          swatchOf: (colorTheme) => _swatch(colorTheme, brightness: theme.brightness, incoming: incoming),
+                          swatchOf: (colorTheme) => _swatch(colorTheme, brightness: theme.brightness),
                           pattern: pattern,
                           colorIndex: color,
                           intensity: intensity,

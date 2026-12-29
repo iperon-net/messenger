@@ -57,12 +57,16 @@ class _SettingsAppearanceCupertino extends State<SettingsAppearanceCupertino> {
   }
 
   /// Цвета миниатюры темы — как у пузырей окна чата (`ChatCupertino.bubbleStyle`):
-  /// в светлой теме исходящие — акцент, в тёмной — `primaryContainer` seed-схемы.
+  /// в светлой теме исходящие — акцент, в тёмной — `primaryContainer` seed-схемы;
+  /// входящие — нейтраль, тонированная тоном темы.
   static ColorThemeSwatch _swatch(ColorThemeModel colorTheme, {required bool dark}) {
     final base = ThemesCupertino.base(colorTheme).color;
-    if (!dark) return ColorThemeSwatch(accent: base, outgoing: base, incoming: const Color(0xFFFFFFFF));
-    final scheme = ThemesCupertino.darkScheme(base);
-    return ColorThemeSwatch(accent: scheme.primary, outgoing: scheme.primaryContainer, incoming: const Color(0xFF262628));
+    final scheme = dark ? ThemesCupertino.darkScheme(base) : ThemesCupertino.lightScheme(base);
+    return ColorThemeSwatch(
+      accent: dark ? scheme.primary : base,
+      outgoing: dark ? scheme.primaryContainer : base,
+      incoming: ThemesCupertino.chatIncomingOf(base, dark: dark),
+    );
   }
 
   @override

@@ -64,7 +64,7 @@ class ChatMaterial extends StatefulWidget {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     return MessageBubbleStyle(
-      incoming: dark ? scheme.surfaceContainerHigh : const Color(0xFFFFFFFF),
+      incoming: ThemesMaterial.chatIncoming(scheme, dark: dark),
       outgoing: scheme.primaryContainer,
       incomingText: MessageTextColors(
         text: scheme.onSurface,
