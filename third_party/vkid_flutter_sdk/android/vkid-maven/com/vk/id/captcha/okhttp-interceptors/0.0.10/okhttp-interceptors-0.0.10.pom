@@ -6,4 +6,20 @@
   <artifactId>okhttp-interceptors</artifactId>
   <version>0.0.10</version>
   <packaging>aar</packaging>
+  <name>VK ID Captcha OkHttp interceptors</name>
+  <description>Android library for VK Captcha</description>
+  <licenses>
+    <license>
+      <name>MIT</name>
+      <url>https://github.com/VKCOM/vk-android-sdk/raw/master/LICENSE</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+  <developers>
+    <developer>
+      <id>vkcom</id>
+      <name>VK</name>
+      <email>vksdk@vk.com</email>
+    </developer>
+  </developers>
 </project>
