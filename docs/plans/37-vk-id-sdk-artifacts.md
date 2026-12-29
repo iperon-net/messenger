@@ -61,9 +61,13 @@ nexus-external.vkteam.ru — единственный источник Android-�
   (метод см. «Принятые решения»), обновить фильтры, прогнать
   `:app:checkReleaseDuplicateClasses --refresh-dependencies`.
 - [x] 3. Ежедневный CI-воркфлоу мониторинга (по образцу `warm_cache.yaml`):
-  скрипт пробы зафиксированных URL Nexus (`curl -4`, IPv6 у хоста сломан) +
-  проверка новых релизов VKCOM/vkid-android-sdk и VKCOM/vkid-ios-sdk через
-  GitHub API; изменение — падение джобы с понятным сообщением (алерт).
+  **работает и уже отработал по назначению** — первый запуск 2026-12-29
+  (`.github/workflows/monitor_vk_artifacts.yaml`, `7378f1f`) поймал
+  перепубликацию VK: стабильные com.vk.id 2.6.0 вернулись на Nexus с 200
+  (red run по плану). sha256 вендора сверен: 28/28 идентичны, POM captcha
+  заменены на оригинальные (`1c707b2`). Вендор остаётся как страховка от
+  повторной чистки; canary logger-2.6.0.pom продолжает отслеживать
+  состояние Nexus.
 - [ ] 4. Прекоммиты (`dart format lib`, `flutter analyze`, `flutter test`),
   регенерация `INDEX.md` перед docs-коммитами.
 
