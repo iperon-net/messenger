@@ -53,6 +53,8 @@ class SettingsTicketsSectionCupertino extends StatelessWidget {
 }
 
 /// Бейдж счётчика на плитке настроек: красный круг с числом непрочитанных.
+/// Заливка — системный красный, не акцент, поэтому цифра всегда белая (как
+/// `onError` у Material-версии); `onAccent` в тёмной теме дал бы тёмную цифру.
 class TicketCountBadgeCupertino extends StatelessWidget {
   const TicketCountBadgeCupertino({super.key, required this.count});
 
@@ -67,7 +69,7 @@ class TicketCountBadgeCupertino extends StatelessWidget {
     decoration: BoxDecoration(color: CupertinoColors.systemRed.resolveFrom(context), borderRadius: BorderRadius.circular(10)),
     child: Text(
       count > 99 ? '99+' : count.toString(),
-      style: TextStyle(fontSize: AppFontSizes.badge, fontWeight: FontWeight.w600, color: ThemesCupertino.onAccent(context)),
+      style: TextStyle(fontSize: AppFontSizes.badge, fontWeight: FontWeight.w600, color: CupertinoColors.white),
     ),
   );
 }
@@ -111,7 +113,9 @@ class TicketCategoryIconCupertino extends StatelessWidget {
       width: 36,
       height: 36,
       decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-      child: Center(child: FaIcon(icon, size: 16, color: ThemesCupertino.onAccent(context))),
+      // Круг фиксированного насыщенного цвета (не акцент) — значок белый, как
+      // у Material-версии; `onAccent` в тёмной теме сделал бы его тёмным.
+      child: Center(child: FaIcon(icon, size: 16, color: CupertinoColors.white)),
     );
   }
 }
