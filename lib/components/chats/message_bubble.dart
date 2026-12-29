@@ -1034,7 +1034,8 @@ class MessageBubble extends StatelessWidget {
     final visual =
         m.kind == models.MessageKind.photo || m.kind == models.MessageKind.video || m.kind == models.MessageKind.videoMessage || m.isAlbum;
     final captionInset = visual ? 7.0 : 0.0;
-    // [selectableText] (превью меню) — текст живой, остальное без жестов.
+    // [selectableText] (десктоп и превью меню) — текст живой, остальное без
+    // жестов, кроме медиа: в ленте оно должно открываться (см. ниже).
     List<Widget> buildContent(Widget Function(Widget text)? selectableText, {bool forMenu = false}) {
       final content = <Widget>[];
       Widget? textBlock;
@@ -1235,7 +1236,10 @@ class MessageBubble extends StatelessWidget {
         );
       }
       if (selectableText == null) return content;
-      return [for (final w in content) identical(w, textBlock) ? w : IgnorePointer(child: w)];
+      // Медиа в ленте остаётся тапабельным: иначе у сообщения с текстом
+      // (фото с подписью, файл с подписью) на десктопе просмотр/файл вообще
+      // не открыть. В превью меню (iOS) пузырь — копия без жестов, как раньше.
+      return [for (final w in content) identical(w, textBlock) ? w : (identical(w, media) && !forMenu ? w : IgnorePointer(child: w))];
     }
 
     // [maxWidth] — предел ширины: в ленте 80% строки, в превью меню — ширина
