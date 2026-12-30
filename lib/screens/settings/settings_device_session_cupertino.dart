@@ -126,7 +126,7 @@ class SettingsDeviceSessionCupertino extends StatelessWidget {
   }
 
   Widget _missing(BuildContext context, SettingsDeviceSessionsState state) {
-    final secondary = TextStyle(fontSize: AppFontSizes.body, color: CupertinoColors.secondaryLabel);
+    final secondary = TextStyle(fontSize: AppFontSizes.body, color: CupertinoColors.secondaryLabel.resolveFrom(context));
     return switch (deviceSessionMissing(synced: state.synced)) {
       // Пришёл снимок, а сессии в нём нет — её завершили с другого устройства.
       DeviceSessionMissing.notFound => Center(child: Text(context.t.screenSettingsDevices.sessionNotFound, style: secondary)),
@@ -231,7 +231,10 @@ class SettingsDeviceSessionCupertino extends StatelessWidget {
             child: CupertinoButton.filled(
               color: CupertinoColors.systemRed,
               onPressed: busy ? null : () => _terminate(context, session),
-              child: Text(t.terminateDeviceSession, style: TextStyle(color: ThemesCupertino.onAccent(context))),
+              // Плашка фиксированного красного (не акцент темы): текст белый
+              // в обеих темах; onAccent в тёмной тёмный — он для акцентных
+              // заливок темы.
+              child: Text(t.terminateDeviceSession, style: const TextStyle(color: CupertinoColors.white)),
             ),
           ),
         ],
