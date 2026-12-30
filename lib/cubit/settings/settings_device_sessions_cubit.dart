@@ -16,12 +16,23 @@ import '../../protobuf.dart';
 import 'settings_device_sessions_state.dart';
 
 class SettingsDeviceSessionsCubit extends Cubit<SettingsDeviceSessionsState> {
-  SettingsDeviceSessionsCubit({this.syncTimeout = defaultSyncTimeout}) : super(SettingsDeviceSessionsState(deviceSessions: []));
+  SettingsDeviceSessionsCubit({this.syncTimeout = defaultSyncTimeout, this.snapshotInterval = defaultSnapshotInterval})
+    : super(SettingsDeviceSessionsState(deviceSessions: []));
 
   /// Сколько после смены флага «Принимать на этом устройстве» ждать снимок,
   /// подтверждающий её.
   static const defaultSyncTimeout = Duration(seconds: 5);
   final Duration syncTimeout;
+
+  /// Минимальная пауза между автоматическими перезапросами снимка. Статус
+  /// `connected` дёргается на каждый входящий пакет — и на ответ на сам
+  /// снимок тоже, — а этот кубит живёт в ветке таба, пока пользователь не
+  /// закроет её. Без паузы ответ на снимок порождал бы следующий запрос:
+  /// экран «Устройств» зацикливал трафик (~200 unary/с, инцидент 0.0.748).
+  static const defaultSnapshotInterval = Duration(seconds: 5);
+  final Duration snapshotInterval;
+
+  DateTime _lastSnapshotRequest = DateTime.fromMillisecondsSinceEpoch(0);
 
   final logger = getIt.get<Logger>();
   final api = getIt.get<API>();
@@ -43,8 +54,10 @@ class SettingsDeviceSessionsCubit extends Cubit<SettingsDeviceSessionsState> {
   ({Uint8List sessionID, bool? secretChatsDisabled, bool? callsDisabled})? _pendingChange;
 
   /// Запросить свежий снимок; ошибка отправки — только в журнал: снимок придёт
-  /// и push-ем, а при переподключении стрима запрос повторится сам.
+  /// и push-ем, а при переподключении стрима запрос повторится сам (не раньше,
+  /// чем через [snapshotInterval] — см. слушателя ниже).
   void _requestSnapshotLogged() {
+    _lastSnapshotRequest = DateTime.now();
     unawaited(_requestSnapshot().then((_) {}, onError: (Object error, StackTrace stackTrace) => logger.handle(error, stackTrace)));
   }
 
@@ -70,9 +83,14 @@ class SettingsDeviceSessionsCubit extends Cubit<SettingsDeviceSessionsState> {
     // Стрим снова открыт — свежий снимок: флаги могли сменить с другого
     // устройства, пока сети не было (push до нас не дошёл).
     _connection = api.connectionStatusStream.listen((status) {
-      if (status == ApiConnectionStatus.connected) unawaited(_requestSnapshot());
+      if (status != ApiConnectionStatus.connected) return;
+      // В том числе на ответ на сам снимок: без паузы ответ порождал бы
+      // следующий запрос (см. [defaultSnapshotInterval]).
+      if (DateTime.now().difference(_lastSnapshotRequest) < snapshotInterval) return;
+      _requestSnapshotLogged();
     });
 
+    _lastSnapshotRequest = DateTime.now();
     await _requestSnapshot();
   }
 

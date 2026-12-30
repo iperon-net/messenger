@@ -270,7 +270,11 @@ void main() {
   });
 
   test('переподключение к стриму — свежий снимок', () async {
-    await cubit.initialization();
+    // Без паузы: reconnect обычно случается много позже последнего запроса,
+    // здесь проверяем только сам факт запроса на connected.
+    final instant = SettingsDeviceSessionsCubit(snapshotInterval: Duration.zero);
+    addTearDown(instant.close);
+    await instant.initialization();
     int snapshotRequests() => api.sentMessages.where((message) => message.type == MessageType.DEVICE_SESSIONS).length;
     final before = snapshotRequests();
 
@@ -278,6 +282,27 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     expect(snapshotRequests(), before + 1);
+  });
+
+  test('частые connected не зацикливают запросы снимка (инцидент 0.0.748)', () async {
+    final quick = SettingsDeviceSessionsCubit(snapshotInterval: const Duration(milliseconds: 100));
+    addTearDown(quick.close);
+    await quick.initialization();
+    int snapshotRequests() => api.sentMessages.where((message) => message.type == MessageType.DEVICE_SESSIONS).length;
+    expect(snapshotRequests(), 1, reason: 'стартовый запрос');
+
+    // Каждый входящий пакет дёргает connected; ответ на снимок — тоже пакет:
+    // пять «connected» подряд в пределах паузы дают один запрос, не пять.
+    for (var i = 0; i < 5; i++) {
+      api.emitConnectionStatus(ApiConnectionStatus.connected);
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(snapshotRequests(), 1, reason: 'ответ не должен порождать новый запрос');
+
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    api.emitConnectionStatus(ApiConnectionStatus.connected);
+    await Future<void>.delayed(Duration.zero);
+    expect(snapshotRequests(), 2, reason: 'после паузы reconnect-запрос снова работает');
   });
 
   test('завершение сеанса без сети не идёт на сервер и сразу сообщает ошибку', () async {
