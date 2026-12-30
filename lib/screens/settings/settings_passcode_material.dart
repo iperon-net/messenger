@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -62,7 +64,12 @@ class _SettingsPasscodeMaterial extends State<SettingsPasscodeMaterial> {
         return Scaffold(
           appBar: AppBar(
             title: state.isBiometricAvailable
-                ? Text(context.t.screenSettingsPasscode.passcodeAndBiometric)
+                // Windows: PIN, лицо или отпечаток — всё это Windows Hello.
+                ? Text(
+                    Platform.isWindows
+                        ? context.t.screenSettingsPasscode.passcodeAndHello
+                        : context.t.screenSettingsPasscode.passcodeAndBiometric,
+                  )
                 : Text(context.t.screenSettingsPasscode.passcode),
           ),
           body: SafeArea(
@@ -119,7 +126,11 @@ class _SettingsPasscodeMaterial extends State<SettingsPasscodeMaterial> {
                         ),
                         if (state.isBiometricAvailable)
                           MaterialListTileIcon(
-                            title: Text(context.t.screenSettingsPasscode.biometricUnlock),
+                            title: Text(
+                              Platform.isWindows
+                                  ? context.t.screenSettingsPasscode.helloUnlock
+                                  : context.t.screenSettingsPasscode.biometricUnlock,
+                            ),
                             color: const Color(0xFF5856D6),
                             icon: FontAwesomeIcons.fingerprint,
                             onTab: null,

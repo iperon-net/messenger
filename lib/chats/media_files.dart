@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:image/image.dart' as img;
 import 'package:pasteboard/pasteboard.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -17,6 +18,24 @@ import '../di.dart';
 import '../logger.dart';
 import '../platform.dart';
 import '../repositories.dart';
+
+/// BMP → PNG в изоляте: `image` — чистый Dart, плагины не нужны.
+Uint8List _bmpToPng(Uint8List bytes) {
+  var image = img.decodeBmp(bytes);
+  if (image == null) throw const FormatException('clipboard image is not a BMP');
+  // 32-битный BMP из буфера (плагин читает CF_DIB) часто несёт альфу 0 у всех
+  // пикселей — например, снимок экрана. Это непрозрачная картинка, а не
+  // прозрачная: альфу убираем.
+  if (image.hasAlpha && _fullyTransparent(image)) image = image.convert(numChannels: 3);
+  return img.encodePng(image);
+}
+
+bool _fullyTransparent(img.Image image) {
+  for (final pixel in image) {
+    if (pixel.a != 0) return false;
+  }
+  return true;
+}
 
 /// Файл вложения для системы: [path] — где лежит (кэш скачанного / outbox),
 /// [name] — как его назвать снаружи (имя файла из сообщения; пусто — как
@@ -225,12 +244,12 @@ class MediaFiles {
   /// Выбранная в «Данных и памяти» папка, если она на месте; `null` — по
   /// умолчанию.
   static Future<String?> customDownloadsDir() async {
-    if (!Platform.isMacOS) return null;
+    if (!AppPlatform.isDesktop) return null;
     final path = (await getIt.get<DeviceRepositories>().settingsDevice.getAll()).downloadsDir;
     return path.isNotEmpty && await Directory(path).exists() ? path : null;
   }
 
-  static String _exportName(MediaFile file) => _safeName(file.name).isEmpty ? p.basename(file.path) : _safeName(file.name);
+  static String _exportName(MediaFile file) => safeName(file.name).isEmpty ? p.basename(file.path) : safeName(file.name);
 
   /// Копия [file] в [dir]; занятое имя — «имя (1).ext».
   static Future<String> _copyUnique(MediaFile file, Directory dir) async {
@@ -278,7 +297,7 @@ class MediaFiles {
   /// Вставленный объект с настоящим именем: имя из буфера наводится на файле
   /// (занятое — «имя (1).ext»); без него файл остаётся `paste_…`.
   static Future<PastedFile> _pastedFile(Map<Object?, Object?> item) async {
-    final name = _safeName(item['name'] as String? ?? '');
+    final name = safeName(item['name'] as String? ?? '');
     var path = item['path'] as String;
     if (name.isNotEmpty && name != p.basename(path)) {
       final dir = p.dirname(path);
@@ -316,8 +335,25 @@ class MediaFiles {
       _logger.info('media files: pasted ${clipboard.files.length} files');
       return [for (final path in clipboard.files) PastedFile(path)];
     }
-    final path = await saveInserted(clipboard.image, 'image/png');
+    final image = await clipboardImage(clipboard.image!);
+    final path = await saveInserted(image.bytes, image.mimeType);
     return path == null ? const [] : [PastedFile(path)];
+  }
+
+  /// Картинка из буфера обмена как PNG. pasteboard на Windows отдаёт BMP
+  /// (CF_DIB → файл .bmp), на macOS — PNG; BMP перекодируем в PNG в изоляте,
+  /// чтобы вставленное было обычным фото, а не «image.png» с BMP внутри. Не BMP —
+  /// [bytes] как есть; BMP, который не раскрылся, — тоже как есть, но с честным
+  /// `image/bmp`.
+  static Future<({Uint8List bytes, String mimeType})> clipboardImage(Uint8List bytes) async {
+    const png = 'image/png';
+    if (bytes.length < 2 || bytes[0] != 0x42 || bytes[1] != 0x4D) return (bytes: bytes, mimeType: png);
+    try {
+      return (bytes: await compute(_bmpToPng, bytes), mimeType: png);
+    } catch (error, stackTrace) {
+      _logger.handle(error, stackTrace, 'media files: clipboard bmp');
+      return (bytes: bytes, mimeType: 'image/bmp');
+    }
   }
 
   /// Картинка / видео с клавиатуры (Android: вставка из буфера Gboard,
@@ -328,6 +364,7 @@ class MediaFiles {
       'image/png' => 'png',
       'image/gif' => 'gif',
       'image/webp' => 'webp',
+      'image/bmp' => 'bmp',
       'image/heic' || 'image/heif' => 'heic',
       'video/mp4' => 'mp4',
       'video/3gpp' => '3gp',
@@ -380,7 +417,7 @@ class MediaFiles {
   /// Путь с настоящим именем: имя совпадает — сам файл, иначе — копия во
   /// временном каталоге.
   static Future<String> _named(MediaFile file) async {
-    final name = _safeName(file.name);
+    final name = safeName(file.name);
     if (name.isEmpty || name == p.basename(file.path)) return file.path;
     final root = Directory(p.join((await getTemporaryDirectory()).path, 'media_export'));
     await _cleanExports(root);
@@ -389,8 +426,22 @@ class MediaFiles {
     return (await File(file.path).copy(p.join(dir.path, name))).path;
   }
 
-  /// Имя файла без каталогов и запрещённых символов.
-  static String _safeName(String name) => p.basename(name.trim()).replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1F]'), '_');
+  /// Имя файла без каталогов и запрещённых символов, безопасное на любой
+  /// файловой системе — правила Windows действуют всегда, чтобы имя не
+  /// менялось между платформами: точки и пробелы в конце файловая система
+  /// Windows молча отбрасывает (имя из одних точек вообще недопустимо), а
+  /// имена устройств (`CON`, `NUL`, `COM1`, `LPT1`…, в любом расширении)
+  /// открывают устройство вместо файла. Такие имена получаем приставку `_`.
+  static String safeName(String name) {
+    final base = p.basename(name.trim()).replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1F]'), '_');
+    final safe = base.replaceAll(RegExp(r'[. ]+$'), '');
+    // Имя до первой точки: «NUL.txt» для Windows — то же устройство, что NUL.
+    final stem = safe.split('.').first.replaceAll(RegExp(r'[. ]+$'), '');
+    if (_windowsDeviceName.hasMatch(stem)) return '_$safe';
+    return safe;
+  }
+
+  static final RegExp _windowsDeviceName = RegExp(r'^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]|CONIN\$|CONOUT\$)$', caseSensitive: false);
 
   static Future<void> _cleanExports(Directory root) async {
     if (!await root.exists()) return;

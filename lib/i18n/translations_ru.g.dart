@@ -1060,6 +1060,7 @@ class _Translations$screenSettingsData$ru extends Translations$screenSettingsDat
 	@override String get downloadsDefault => 'Загрузки/Iperon';
 	@override String get downloadsReset => 'По умолчанию';
 	@override String get downloadsNote => 'Сюда сохраняются файлы из чатов, а также файлы, которые вы открываете или показываете в Finder.';
+	@override String get downloadsNoteWindows => 'Сюда сохраняются файлы из чатов, а также файлы, которые вы открываете или показываете в Проводнике.';
 	@override String get calculating => 'Подсчёт…';
 	@override String get onDevice => 'на этом устройстве';
 	@override String get photos => 'Фото';
@@ -1407,6 +1408,7 @@ class _Translations$screenSettingsPasscode$ru extends Translations$screenSetting
 	@override String get passcode => 'Код-пароль';
 	@override String get passcodeAndFaceID => 'Код-пароль и Face ID';
 	@override String get passcodeAndBiometric => 'Код-пароль и биометрия';
+	@override String get passcodeAndHello => 'Код-пароль и Windows Hello';
 	@override String get note => 'Примечание: если вы забудете код-пароль, потребуется переустановить приложение';
 	@override String get turnOn => 'Включить код-пароль';
 	@override String get turnOff => 'Отключить код-пароль';
@@ -1414,6 +1416,7 @@ class _Translations$screenSettingsPasscode$ru extends Translations$screenSetting
 	@override String get autoLock => 'Автоблокировка';
 	@override String get faceIDUnlock => 'Разблокировка с Face ID';
 	@override String get biometricUnlock => 'Разблокировка по биометрии';
+	@override String get helloUnlock => 'Разблокировка по Windows Hello';
 	@override String get autoLockOff => 'Выключена';
 	@override String autoLockMinutes({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n,
 		one: 'Через ${n} минуту',
@@ -1451,6 +1454,7 @@ class _Translations$sessionsPrivacyAndSecurity$ru extends Translations$sessionsP
 	@override String get privacyAndSecurity => 'Конфиденциальность';
 	@override String get passcodeAndFaceID => 'Код-пароль и Face ID';
 	@override String get passcodeAndBiometric => 'Код-пароль и биометрия';
+	@override String get passcodeAndHello => 'Код-пароль и Windows Hello';
 	@override String get passcode => 'Код-пароль';
 	@override String get cloudPassword => 'Облачный пароль';
 	@override String get passkeys => 'Ключи доступа';
@@ -3425,6 +3429,7 @@ extension on TranslationsRu {
 			'screenSettingsData.downloadsDefault' => 'Загрузки/Iperon',
 			'screenSettingsData.downloadsReset' => 'По умолчанию',
 			'screenSettingsData.downloadsNote' => 'Сюда сохраняются файлы из чатов, а также файлы, которые вы открываете или показываете в Finder.',
+			'screenSettingsData.downloadsNoteWindows' => 'Сюда сохраняются файлы из чатов, а также файлы, которые вы открываете или показываете в Проводнике.',
 			'screenSettingsData.calculating' => 'Подсчёт…',
 			'screenSettingsData.onDevice' => 'на этом устройстве',
 			'screenSettingsData.photos' => 'Фото',
@@ -3674,9 +3679,9 @@ extension on TranslationsRu {
 			'screenTickets.wait.minutes' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} минута', few: '${n} минуты', many: '${n} минут', other: '${n} минуты', ), 
 			'screenTickets.wait.seconds' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} секунда', few: '${n} секунды', many: '${n} секунд', other: '${n} секунды', ), 
 			'screenTickets.create.title' => 'Новое обращение',
-			'screenTickets.create.category' => 'Категория',
 			_ => null,
 		} ?? switch (path) {
+			'screenTickets.create.category' => 'Категория',
 			'screenTickets.create.subject' => 'Тема',
 			'screenTickets.create.subjectPlaceholder' => 'Коротко: что случилось',
 			'screenTickets.create.description' => 'Описание',
@@ -3744,6 +3749,7 @@ extension on TranslationsRu {
 			'screenSettingsPasscode.passcode' => 'Код-пароль',
 			'screenSettingsPasscode.passcodeAndFaceID' => 'Код-пароль и Face ID',
 			'screenSettingsPasscode.passcodeAndBiometric' => 'Код-пароль и биометрия',
+			'screenSettingsPasscode.passcodeAndHello' => 'Код-пароль и Windows Hello',
 			'screenSettingsPasscode.note' => 'Примечание: если вы забудете код-пароль, потребуется переустановить приложение',
 			'screenSettingsPasscode.turnOn' => 'Включить код-пароль',
 			'screenSettingsPasscode.turnOff' => 'Отключить код-пароль',
@@ -3751,6 +3757,7 @@ extension on TranslationsRu {
 			'screenSettingsPasscode.autoLock' => 'Автоблокировка',
 			'screenSettingsPasscode.faceIDUnlock' => 'Разблокировка с Face ID',
 			'screenSettingsPasscode.biometricUnlock' => 'Разблокировка по биометрии',
+			'screenSettingsPasscode.helloUnlock' => 'Разблокировка по Windows Hello',
 			'screenSettingsPasscode.autoLockOff' => 'Выключена',
 			'screenSettingsPasscode.autoLockMinutes' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: 'Через ${n} минуту', other: 'Через ${n} минут', ), 
 			'screenSettingsPasscode.autoLockHours' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: 'Через ${n} час', other: 'Через ${n} часов', ), 
@@ -3764,6 +3771,7 @@ extension on TranslationsRu {
 			'sessionsPrivacyAndSecurity.privacyAndSecurity' => 'Конфиденциальность',
 			'sessionsPrivacyAndSecurity.passcodeAndFaceID' => 'Код-пароль и Face ID',
 			'sessionsPrivacyAndSecurity.passcodeAndBiometric' => 'Код-пароль и биометрия',
+			'sessionsPrivacyAndSecurity.passcodeAndHello' => 'Код-пароль и Windows Hello',
 			'sessionsPrivacyAndSecurity.passcode' => 'Код-пароль',
 			'sessionsPrivacyAndSecurity.cloudPassword' => 'Облачный пароль',
 			'sessionsPrivacyAndSecurity.passkeys' => 'Ключи доступа',
@@ -4185,12 +4193,12 @@ extension on TranslationsRu {
 			'vk.unavailable' => 'VK ID сейчас недоступен. Попробуйте позже.',
 			'chatAction.createdYou' => ({required Object title}) => 'Вы создали группу «${title}»',
 			'chatAction.created' => ({required Object name, required Object title}) => '${name} создал(а) группу «${title}»',
+			_ => null,
+		} ?? switch (path) {
 			'chatAction.addedYou' => ({required Object names}) => 'Вы добавили ${names}',
 			'chatAction.added' => ({required Object name, required Object names}) => '${name} добавил(а) ${names}',
 			'chatAction.joinedYou' => 'Вы вступили в группу',
 			'chatAction.joined' => ({required Object name}) => '${name} вступил(а) в группу',
-			_ => null,
-		} ?? switch (path) {
 			'chatAction.leftYou' => 'Вы вышли из группы',
 			'chatAction.left' => ({required Object name}) => '${name} вышел(а) из группы',
 			'chatAction.removedYou' => ({required Object names}) => 'Вы исключили ${names}',

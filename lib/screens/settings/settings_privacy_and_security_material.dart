@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -52,7 +54,11 @@ class _SettingsPrivacyAndSecurityMaterial extends State<SettingsPrivacyAndSecuri
                     children: [
                       MaterialListTileIcon(
                         title: state.isBiometricAvailable
-                            ? Text(context.t.sessionsPrivacyAndSecurity.passcodeAndBiometric)
+                            ? Text(
+                                Platform.isWindows
+                                    ? context.t.sessionsPrivacyAndSecurity.passcodeAndHello
+                                    : context.t.sessionsPrivacyAndSecurity.passcodeAndBiometric,
+                              )
                             : Text(context.t.sessionsPrivacyAndSecurity.passcode),
                         color: const Color(0xFF41CA22),
                         icon: FontAwesomeIcons.unlockKeyhole,

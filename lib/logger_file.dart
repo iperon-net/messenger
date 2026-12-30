@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:talker/talker.dart';
 
@@ -50,11 +51,11 @@ class FileLogger {
   Future<void> open() async {
     try {
       final base = await getApplicationSupportDirectory();
-      final dir = Directory('${base.path}/logs');
+      final dir = Directory(p.join(base.path, 'logs'));
       if (!dir.existsSync()) dir.createSync(recursive: true);
 
-      _currentFile = File('${dir.path}/$baseName.log');
-      _previousFile = File('${dir.path}/$baseName.1.log');
+      _currentFile = File(p.join(dir.path, '$baseName.log'));
+      _previousFile = File(p.join(dir.path, '$baseName.1.log'));
       _currentSize = _currentFile!.existsSync() ? _currentFile!.lengthSync() : 0;
       _sink = _currentFile!.openWrite(mode: FileMode.writeOnlyAppend);
       _ready = true;

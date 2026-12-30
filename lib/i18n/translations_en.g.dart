@@ -2541,6 +2541,9 @@ class Translations$screenSettingsData$en {
 	/// en: 'Files you save from chats go here, as well as files you open or show in Finder.'
 	String get downloadsNote => 'Files you save from chats go here, as well as files you open or show in Finder.';
 
+	/// en: 'Files you save from chats go here, as well as files you open or show in File Explorer.'
+	String get downloadsNoteWindows => 'Files you save from chats go here, as well as files you open or show in File Explorer.';
+
 	/// en: 'Calculating…'
 	String get calculating => 'Calculating…';
 
@@ -3401,6 +3404,9 @@ class Translations$screenSettingsPasscode$en {
 	/// en: 'Passcode & Biometric'
 	String get passcodeAndBiometric => 'Passcode & Biometric';
 
+	/// en: 'Passcode & Windows Hello'
+	String get passcodeAndHello => 'Passcode & Windows Hello';
+
 	/// en: 'Note: If you forget your passcode, you will need to reinstall the app'
 	String get note => 'Note: If you forget your passcode, you will need to reinstall the app';
 
@@ -3421,6 +3427,9 @@ class Translations$screenSettingsPasscode$en {
 
 	/// en: 'Unlock with biometric'
 	String get biometricUnlock => 'Unlock with biometric';
+
+	/// en: 'Unlock with Windows Hello'
+	String get helloUnlock => 'Unlock with Windows Hello';
 
 	/// en: 'Off'
 	String get autoLockOff => 'Off';
@@ -3484,6 +3493,9 @@ class Translations$sessionsPrivacyAndSecurity$en {
 
 	/// en: 'Passcode & Biometric'
 	String get passcodeAndBiometric => 'Passcode & Biometric';
+
+	/// en: 'Passcode & Windows Hello'
+	String get passcodeAndHello => 'Passcode & Windows Hello';
 
 	/// en: 'Passcode'
 	String get passcode => 'Passcode';
@@ -6941,6 +6953,7 @@ extension on Translations {
 			'screenSettingsData.downloadsDefault' => 'Downloads/Iperon',
 			'screenSettingsData.downloadsReset' => 'Default',
 			'screenSettingsData.downloadsNote' => 'Files you save from chats go here, as well as files you open or show in Finder.',
+			'screenSettingsData.downloadsNoteWindows' => 'Files you save from chats go here, as well as files you open or show in File Explorer.',
 			'screenSettingsData.calculating' => 'Calculating…',
 			'screenSettingsData.onDevice' => 'on this device',
 			'screenSettingsData.photos' => 'Photos',
@@ -7190,9 +7203,9 @@ extension on Translations {
 			'screenTickets.wait.minutes' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} minute', other: '${n} minutes', ), 
 			'screenTickets.wait.seconds' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} second', other: '${n} seconds', ), 
 			'screenTickets.create.title' => 'New ticket',
-			'screenTickets.create.category' => 'Category',
 			_ => null,
 		} ?? switch (path) {
+			'screenTickets.create.category' => 'Category',
 			'screenTickets.create.subject' => 'Subject',
 			'screenTickets.create.subjectPlaceholder' => 'In short: what happened',
 			'screenTickets.create.description' => 'Description',
@@ -7260,6 +7273,7 @@ extension on Translations {
 			'screenSettingsPasscode.passcode' => 'Passcode',
 			'screenSettingsPasscode.passcodeAndFaceID' => 'Passcode & Face ID',
 			'screenSettingsPasscode.passcodeAndBiometric' => 'Passcode & Biometric',
+			'screenSettingsPasscode.passcodeAndHello' => 'Passcode & Windows Hello',
 			'screenSettingsPasscode.note' => 'Note: If you forget your passcode, you will need to reinstall the app',
 			'screenSettingsPasscode.turnOn' => 'Turn passcode on',
 			'screenSettingsPasscode.turnOff' => 'Turn passcode off',
@@ -7267,6 +7281,7 @@ extension on Translations {
 			'screenSettingsPasscode.autoLock' => 'Auto-Lock',
 			'screenSettingsPasscode.faceIDUnlock' => 'Unlock with Face ID',
 			'screenSettingsPasscode.biometricUnlock' => 'Unlock with biometric',
+			'screenSettingsPasscode.helloUnlock' => 'Unlock with Windows Hello',
 			'screenSettingsPasscode.autoLockOff' => 'Off',
 			'screenSettingsPasscode.autoLockMinutes' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: 'After ${n} minute', other: 'After ${n} minutes', ), 
 			'screenSettingsPasscode.autoLockHours' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: 'After ${n} hour', other: 'After ${n} hours', ), 
@@ -7280,6 +7295,7 @@ extension on Translations {
 			'sessionsPrivacyAndSecurity.privacyAndSecurity' => 'Privacy and security',
 			'sessionsPrivacyAndSecurity.passcodeAndFaceID' => 'Passcode & Face ID',
 			'sessionsPrivacyAndSecurity.passcodeAndBiometric' => 'Passcode & Biometric',
+			'sessionsPrivacyAndSecurity.passcodeAndHello' => 'Passcode & Windows Hello',
 			'sessionsPrivacyAndSecurity.passcode' => 'Passcode',
 			'sessionsPrivacyAndSecurity.cloudPassword' => 'Cloud password',
 			'sessionsPrivacyAndSecurity.passkeys' => 'Passkeys',
@@ -7701,12 +7717,12 @@ extension on Translations {
 			'vk.unavailable' => 'VK ID is unavailable right now. Please try again later.',
 			'chatAction.createdYou' => ({required Object title}) => 'You created the group «${title}»',
 			'chatAction.created' => ({required Object name, required Object title}) => '${name} created the group «${title}»',
+			_ => null,
+		} ?? switch (path) {
 			'chatAction.addedYou' => ({required Object names}) => 'You added ${names}',
 			'chatAction.added' => ({required Object name, required Object names}) => '${name} added ${names}',
 			'chatAction.joinedYou' => 'You joined the group',
 			'chatAction.joined' => ({required Object name}) => '${name} joined the group',
-			_ => null,
-		} ?? switch (path) {
 			'chatAction.leftYou' => 'You left the group',
 			'chatAction.left' => ({required Object name}) => '${name} left the group',
 			'chatAction.removedYou' => ({required Object names}) => 'You removed ${names}',

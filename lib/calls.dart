@@ -26,6 +26,7 @@ import 'package:livekit_client/livekit_client.dart';
 import 'package:livekit_client/src/managers/broadcast_manager.dart';
 // ignore: implementation_imports
 import 'package:livekit_client/src/support/websocket.dart' as sdk_websocket show WebSocketException;
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'api.dart';
@@ -5005,7 +5006,7 @@ class Calls {
   static Future<void> _cacheLiveKitUrl(String url) async {
     try {
       final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/$_livekitUrlCacheName');
+      final file = File(p.join(dir.path, _livekitUrlCacheName));
       await file.writeAsString(url, flush: true);
     } catch (_) {
       // Кэш косметика — нет файла, нет прогрева.
@@ -5015,7 +5016,7 @@ class Calls {
   static Future<String?> _readCachedLiveKitUrl() async {
     try {
       final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/$_livekitUrlCacheName');
+      final file = File(p.join(dir.path, _livekitUrlCacheName));
       return await file.exists() ? await file.readAsString() : null;
     } catch (_) {
       return null;

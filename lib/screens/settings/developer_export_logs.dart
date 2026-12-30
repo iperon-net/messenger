@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -20,7 +21,7 @@ Future<void> exportDeviceLogs() async {
 
   final dir = await getTemporaryDirectory();
   final stamp = DateTime.now().toIso8601String().replaceAll(':', '-');
-  final file = await File('${dir.path}/iperon_logs_$stamp.txt').create(recursive: true);
+  final file = await File(p.join(dir.path, 'iperon_logs_$stamp.txt')).create(recursive: true);
   await file.writeAsString(await logger.logText());
 
   await SharePlus.instance.share(ShareParams(files: <XFile>[XFile(file.path)], subject: 'Iperon logs', sharePositionOrigin: shareOrigin()));

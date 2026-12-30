@@ -14,6 +14,7 @@ import '../../device_performance.dart';
 import '../../split_layout.dart';
 import '../../components.dart';
 import '../../i18n/translations.g.dart';
+import '../../platform.dart';
 import '../../themes.dart';
 import 'settings_data_common.dart';
 
@@ -90,7 +91,8 @@ class SettingsDataMaterial extends StatelessWidget {
                 ),
               ),
             ),
-            if (Platform.isMacOS) ...[
+            // Папка для загрузок — на десктопе (Windows: план 39, шаг 8).
+            if (AppPlatform.isDesktop) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
                 child: Text(
@@ -102,7 +104,7 @@ class SettingsDataMaterial extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
                 child: Text(
-                  t.downloadsNote,
+                  Platform.isWindows ? t.downloadsNoteWindows : t.downloadsNote,
                   style: TextStyle(fontSize: AppFontSizes.caption, color: muted),
                 ),
               ),
@@ -137,8 +139,9 @@ class _VoiceSpeedTile extends StatelessWidget {
   }
 }
 
-/// macOS: «Папка для загрузок» — путь (домашняя папка — «~»), тап — выбрать
-/// другую, ↺ — вернуть «Загрузки/Iperon».
+/// Десктоп: «Папка для загрузок» — путь (на macOS домашняя папка — «~», на
+/// Windows путь показываем целиком: «~» там не в ходу), тап — выбрать другую,
+/// ↺ — вернуть «Загрузки/Iperon».
 class _DownloadsDirTile extends StatelessWidget {
   const _DownloadsDirTile();
 
@@ -149,7 +152,7 @@ class _DownloadsDirTile extends StatelessWidget {
     final home = Platform.environment['HOME'] ?? '';
     final shown = dir.isEmpty
         ? t.downloadsDefault
-        : home.isNotEmpty && dir.startsWith('$home/')
+        : AppPlatform.isMacOS && home.isNotEmpty && dir.startsWith('$home/')
         ? '~${dir.substring(home.length)}'
         : dir;
     return ListTile(
@@ -169,11 +172,12 @@ class _DownloadsDirTile extends StatelessWidget {
           initialDirectory: dir.isNotEmpty ? dir : await MediaFiles.defaultDownloadsDir(),
         );
         if (picked == null) return;
-        // macOS отдаёт file-URI директории; toFilePath оставляет «/» на конце —
-        // храним путь без него, как раньше.
-        final path = picked.toFilePath();
-        final clean = path.length > 1 && path.endsWith('/') ? path.substring(0, path.length - 1) : path;
-        if (clean.isNotEmpty) await cubit.setDownloadsDir(clean);
+        // macOS отдаёт file-URI директории; toFilePath оставляет разделитель на
+        // конце — храним путь без него. Корень диска («C:\») не трогаем: без
+        // обратного слэша это другой путь.
+        var path = picked.toFilePath();
+        if (path.length > 3 && (path.endsWith('/') || path.endsWith(r'\'))) path = path.substring(0, path.length - 1);
+        if (path.isNotEmpty) await cubit.setDownloadsDir(path);
       },
     );
   }
