@@ -116,12 +116,21 @@ class ChatsPresence implements AccountService {
     });
   }
 
+  /// Минимальная пауза между автоматическими опросами присутствия. Статус
+  /// `connected` дёргается на каждый входящий пакет, в том числе на ответ
+  /// самого опроса: без паузы ответ порождал бы следующий (инцидент 0.0.748).
+  static const autoRefreshInterval = Duration(seconds: 30);
+  DateTime _lastAutoRefresh = DateTime.fromMillisecondsSinceEpoch(0);
+
   void _refreshWatched() {
     // Стрима нет (фон, нет сети) — не дёргаем сервер впустую; после
     // переподключения освежит connectionStatusStream.
     if (_api.connectionStatus != ApiConnectionStatus.connected) return;
+    final now = DateTime.now();
+    if (now.difference(_lastAutoRefresh) < autoRefreshInterval) return;
     final userIDs = {for (final w in _watched.values) idHex(w.userID): w.userID, ..._listPeers};
     if (userIDs.isEmpty) return;
+    _lastAutoRefresh = now;
     unawaited(_refresh(userIDs.values.toList()));
   }
 
