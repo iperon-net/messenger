@@ -32,6 +32,13 @@ set(CMAKE_CXX_FLAGS_PROFILE "${CMAKE_CXX_FLAGS_RELEASE}")
 # Use Unicode for all projects.
 add_definitions(-DUNICODE -D_UNICODE)
 
+# MSVC 14.44+ (VS 2022 17.14, VS 2026) отклоняет <experimental/coroutine>
+# ошибкой STL1011. local_auth_windows собирается с /await и pplawait.h, то есть
+# на этих устаревших заголовках; новой версии пакета нет. Макрос — заглушка,
+# которую для этого и завёл STL. Действует на все цели: плагины подключаются
+# следующей строкой.
+add_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
+
 # Compilation settings that should be applied to most targets.
 #
 # Be cautious about adding new options here, as plugins use this function by
