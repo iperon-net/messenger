@@ -116,11 +116,14 @@ void main() {
     expect(copied.single, 'сообщение$codeText');
   });
 
-  // Раскладка: хвост-WidgetSpan резервирует ровно те же ширину и высоту, что и
-  // прежний невидимый TextSpan — плашка времени остаётся на своём месте.
-  testWidgets('хвост резервирует ту же ширину, что и обычный невидимый TextSpan', (tester) async {
+  // Раскладка: хвост резервирует ту же ширину, что и прежний невидимый
+  // TextSpan, при любом масштабе системного шрифта — плашка времени не
+  // наползает на текст и строка не переносится раньше (double scaling
+  // ребёнка WidgetSpan при увеличенном шрифте здесь бы проявился).
+  testWidgets('хвост резервирует ту же ширину, что и невидимый TextSpan, на любом масштабе шрифта', (tester) async {
+    // Мелкий шрифт времени — как metaStyle в пузыре.
+    const timeStyle = TextStyle(fontSize: 12, height: 1.3, color: Color(0x00000000));
     Widget paragraph(InlineSpan tail) => Text.rich(TextSpan(text: 'для партнеров.', style: style, children: [tail]));
-    const transparent = TextStyle(fontSize: 16, height: 1.3, color: Color(0x00000000));
     Future<double> measure(Widget child) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -129,22 +132,21 @@ void main() {
           ),
         ),
       );
-      final box = tester.renderObject<RenderBox>(find.byType(RichText).first);
-      return box.size.width;
+      return tester.renderObject<RenderBox>(find.byType(RichText).first).size.width;
     }
 
-    // Старый вариант: невидимый TextSpan.
-    final oldWidth = await measure(paragraph(const TextSpan(text: trailing, style: transparent)));
-    // Новый: WidgetSpan с невидимым текстом.
-    final newWidth = await measure(
-      paragraph(
-        const WidgetSpan(
-          alignment: PlaceholderAlignment.baseline,
-          baseline: TextBaseline.alphabetic,
-          child: SelectionContainer.disabled(child: Text(trailing, style: transparent)),
-        ),
-      ),
-    );
-    expect(newWidth, oldWidth);
+    for (final scale in [1.0, 0.85, 1.3, 2.0]) {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      // Прежний вариант: невидимый TextSpan (масштабируется сам параграф).
+      final oldWidth = await measure(paragraph(const TextSpan(text: trailing, style: timeStyle)));
+      // Новый: MessageText с хвостом-placeholder'ом.
+      final newWidth = await measure(
+        const MessageText(text: 'для партнеров.', entities: [], style: style, colors: colors, trailing: trailing, trailingStyle: timeStyle),
+      );
+      // Допуск в пиксель: кернинг на стыке видимого текста и хвоста в новом
+      // варианте отсутствует (хвост — своя строка шейпинга), в старом был.
+      expect(newWidth, closeTo(oldWidth, 1.0), reason: 'scale=$scale');
+    }
   });
 }

@@ -293,16 +293,34 @@ class _MessageTextState extends State<MessageText> with TickerProviderStateMixin
       // один выделяемый фрагмент параграфа (RenderParagraph режет
       // выделяемое по границам WidgetSpan), поэтому выделение и копирование
       // заканчиваются на последнем видимом символе, а ширина под время всё
-      // равно резервируется. Ребёнок — SelectionContainer.disabled: иначе
-      // собственный параграф ребёнка регистрируется в registrar и хвост
-      // становится выделяемым сам по себе.
+      // равно резервируется.
+      //
+      // Ребёнок — SizedBox без текста (своему параграфу нечего регистрировать
+      // в registrar). Размер резерва меряем TextPainter'ом с текущим
+      // textScaler, как у прежнего TextSpan. Стиль хвоста резолвится, как в
+      // дереве: DefaultTextStyle ← корневой стиль параграфа ← стиль хвоста —
+      // иначе незаданные fontFamily/letterSpacing возьмутся из движка и
+      // резерв разойдётся с реальным рендером (у Material bodyMedium
+      // letterSpacing 0.25). Сам WidgetSpan дополнительно умножает размер
+      // ребёнка на factor = scale(fontSize)/fontSize (fontSize в style —
+      // размер хвоста: у нелинейного TextScaler доступности factor считается
+      // по нему), поэтому ребёнок — размер/factor, итог ровно измеренный при
+      // любом масштабе системного шрифта.
+      final tailResolved = DefaultTextStyle.of(context).style.merge(widget.style).merge(widget.trailingStyle ?? widget.style);
+      final scaler = MediaQuery.textScalerOf(context);
+      final (tailWidth, tailHeight) = _measureTextSize(
+        widget.trailing,
+        tailResolved.copyWith(color: const Color(0x00000000)),
+        scaler,
+        Directionality.of(context),
+      );
+      final fontSize = tailResolved.fontSize;
+      final factor = fontSize == null ? 1.0 : scaler.scale(fontSize) / fontSize;
       spans.add(
         WidgetSpan(
-          alignment: PlaceholderAlignment.baseline,
-          baseline: TextBaseline.alphabetic,
-          child: SelectionContainer.disabled(
-            child: Text(widget.trailing, style: (widget.trailingStyle ?? widget.style).copyWith(color: const Color(0x00000000))),
-          ),
+          alignment: PlaceholderAlignment.bottom,
+          style: fontSize == null ? null : TextStyle(fontSize: fontSize),
+          child: SizedBox(width: tailWidth / factor, height: tailHeight / factor),
         ),
       );
     }
@@ -345,6 +363,19 @@ class _MessageTextState extends State<MessageText> with TickerProviderStateMixin
         for (final box in render.getBoxesForSelection(range))
           if (box.right > box.left) box.toRect(),
     ];
+  }
+
+  /// Ширина и высота однострочного [text] в стиле [style] при масштабе
+  /// [scaler] — замер для невидимого резерва под время.
+  (double, double) _measureTextSize(String text, TextStyle style, TextScaler scaler, TextDirection direction) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: direction,
+      textScaler: scaler,
+    )..layout();
+    final result = (painter.width, painter.height);
+    painter.dispose();
+    return result;
   }
 
   TapGestureRecognizer _tapUp(GestureTapUpCallback onTapUp) {
