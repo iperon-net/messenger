@@ -319,4 +319,53 @@ void main() {
     expect(models.SettingsDeviceModel.fromSqlite({'videoMessageShape': 'star'}).videoMessageShape, models.VideoMessageShape.star);
     expect(models.SettingsDeviceModel.fromSqlite({'videoMessageShape': 'hexagon'}).videoMessageShape, models.VideoMessageShape.circle);
   });
+
+  group('каталоги данных устройства', () {
+    late Directory root;
+
+    setUp(() async {
+      root = await Directory.systemTemp.createTemp('device_dirs');
+    });
+
+    tearDown(() => root.delete(recursive: true));
+
+    test('debug десктопа — подпапка debug, заведённая с нуля', () async {
+      final dirs = await DeviceRepositories.dataDirectories(
+        support: '${root.path}/support',
+        cache: '${root.path}/cache',
+        debugDesktop: true,
+      );
+
+      expect(dirs.support, '${root.path}/support/debug');
+      expect(dirs.cache, '${root.path}/cache/debug');
+      // path_provider заводит только корень приложения, sqlite3.open — ничего:
+      // без этих каталогов чистый старт debug падал бы на открытии device.db.
+      expect(await FileSystemEntity.isDirectory(dirs.support), isTrue);
+      expect(await FileSystemEntity.isDirectory(dirs.cache), isTrue);
+    });
+
+    test('release и мобильные — сами каталоги поддержки и кэша', () async {
+      final dirs = await DeviceRepositories.dataDirectories(
+        support: '${root.path}/support',
+        cache: '${root.path}/cache',
+        debugDesktop: false,
+      );
+
+      expect(dirs.support, '${root.path}/support');
+      expect(dirs.cache, '${root.path}/cache');
+      expect(await FileSystemEntity.isDirectory(dirs.support), isTrue);
+      expect(await FileSystemEntity.isDirectory(dirs.cache), isTrue);
+    });
+
+    test('повторный запуск не трогает существующие данные', () async {
+      final support = '${root.path}/support/debug';
+      await Directory(support).create(recursive: true);
+      final database = await File('$support/device.db').writeAsString('SQLite format 3');
+
+      await DeviceRepositories.dataDirectories(support: '${root.path}/support', cache: '${root.path}/cache', debugDesktop: true);
+      await DeviceRepositories.dataDirectories(support: '${root.path}/support', cache: '${root.path}/cache', debugDesktop: true);
+
+      expect(await database.readAsString(), 'SQLite format 3');
+    });
+  });
 }

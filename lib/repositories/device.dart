@@ -56,8 +56,9 @@ class DeviceRepositories {
     final cache = (await getApplicationCacheDirectory()).path;
     final debugDesktop = AppPlatform.isDesktop && kDebugMode;
     if (AppPlatform.isDesktop) await _separateDebugData(support, cache);
-    supportDir = debugDesktop ? p.join(support, _debugDirName) : support;
-    cacheRoot = debugDesktop ? p.join(cache, _debugDirName) : cache;
+    final dirs = await dataDirectories(support: support, cache: cache, debugDesktop: debugDesktop);
+    supportDir = dirs.support;
+    cacheRoot = dirs.cache;
     if (debugDesktop) {
       _debugRewrite[p.join(support, AccountFiles.accountsDirName)] = p.join(supportDir, AccountFiles.accountsDirName);
     }
@@ -80,8 +81,13 @@ class DeviceRepositories {
       } catch (e) {
         logger.error("error delete database $e");
       }
-      for (final key in (await _storage.readAll()).keys) {
-        if (key == "databasePassword" || key.startsWith("databasePassword:")) await _storage.delete(key: key);
+      // Пароли баз принадлежат release (debug — без шифрования — их не читает).
+      // На десктопе обе сборки делят secure storage: удали ключи из debug — и
+      // база release, сами данные debug не трогает, больше не откроется.
+      if (!kDebugMode) {
+        for (final key in (await _storage.readAll()).keys) {
+          if (key == "databasePassword" || key.startsWith("databasePassword:")) await _storage.delete(key: key);
+        }
       }
     }
 
@@ -218,6 +224,25 @@ class DeviceRepositories {
   Map<String, String> takeMovedFiles(String accountID) => {..._debugRewrite, ...?_movedFiles.remove(accountID)};
 
   static const _debugDirName = 'debug';
+
+  /// Каталоги данных устройства: debug-сборка десктопа живёт в подпапке `debug`
+  /// (см. [_separateDebugData]). Заводятся здесь: path_provider создаёт только
+  /// корень приложения, `sqlite3.open` — никаких каталогов, и чистый старт debug
+  /// (новая машина, Windows) падал бы на открытии `device.db`.
+  static Future<({String support, String cache})> dataDirectories({
+    required String support,
+    required String cache,
+    required bool debugDesktop,
+  }) async {
+    final dirs = (
+      support: debugDesktop ? p.join(support, _debugDirName) : support,
+      cache: debugDesktop ? p.join(cache, _debugDirName) : cache,
+    );
+    for (final path in [dirs.support, dirs.cache]) {
+      await Directory(path).create(recursive: true);
+    }
+    return dirs;
+  }
 
   /// Корень `accounts` → он же в подпапке debug (см. [_separateDebugData]).
   final _debugRewrite = <String, String>{};
