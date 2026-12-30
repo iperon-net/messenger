@@ -13,7 +13,8 @@ typedef QuoteToolbarBuilder = Widget Function(BuildContext context, TextSelectio
 /// Текст сообщения в меню (iOS — приподнятый пузырь, Android — шторка),
 /// который можно выделить: над выделением — «Копировать | Цитировать», как в
 /// Telegram. [child] — `MessageText` этого [text]; offset'ы выделения
-/// считаются от его начала (невидимый хвост под время отрезается).
+/// считаются от его начала (невидимый хвост под время не входит в выделение —
+/// он резервируется WidgetSpan'ом, см. [MessageText.trailing]).
 class QuotableText extends StatefulWidget {
   final String text;
   final List<models.MessageEntity> entities;

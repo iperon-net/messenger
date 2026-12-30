@@ -48,6 +48,8 @@ class MessageTextColors {
 /// Спойлер скрыт мерцающей «пылью» до тапа (как в Telegram), по тапу
 /// раскрывается волной от пальца. [trailing] — невидимый хвост под время и
 /// галочки, которые пузырь рисует поверх последней строки (как в Telegram).
+/// Хвост резервирует только ширину: он не выделяется и не копируется, маркер
+/// выделения останавливается на конце видимого текста.
 class MessageText extends StatefulWidget {
   /// Ссылки внутри приложения (`iperon.net/…` — канал, группа, приглашение):
   /// вернуть `true`, если ссылку открыли сами; иначе — во внешнем браузере.
@@ -287,10 +289,20 @@ class _MessageTextState extends State<MessageText> with TickerProviderStateMixin
       spans.add(TextSpan(text: text.substring(a, b), style: style, recognizer: recognizer));
     }
     if (widget.trailing.isNotEmpty) {
+      // Хвост — WidgetSpan, а не TextSpan: placeholder-символ не входит ни в
+      // один выделяемый фрагмент параграфа (RenderParagraph режет
+      // выделяемое по границам WidgetSpan), поэтому выделение и копирование
+      // заканчиваются на последнем видимом символе, а ширина под время всё
+      // равно резервируется. Ребёнок — SelectionContainer.disabled: иначе
+      // собственный параграф ребёнка регистрируется в registrar и хвост
+      // становится выделяемым сам по себе.
       spans.add(
-        TextSpan(
-          text: widget.trailing,
-          style: (widget.trailingStyle ?? widget.style).copyWith(color: const Color(0x00000000)),
+        WidgetSpan(
+          alignment: PlaceholderAlignment.baseline,
+          baseline: TextBaseline.alphabetic,
+          child: SelectionContainer.disabled(
+            child: Text(widget.trailing, style: (widget.trailingStyle ?? widget.style).copyWith(color: const Color(0x00000000))),
+          ),
         ),
       );
     }
@@ -449,12 +461,16 @@ class _MessageBlocks extends StatelessWidget {
       pos = block.end;
       if (pos < text.length && text[pos] == '\n') pos++;
       // Последний — блок: место под время отдельной строкой под ним.
+      // SelectionContainer.disabled — чтобы невидимый хвост не выделялся и не
+      // попадал в копирование (внутри SelectableRegion превью меню).
       if (last && source.trailing.isNotEmpty) {
         children.add(
-          Text(
-            source.trailing,
-            textAlign: TextAlign.right,
-            style: (source.trailingStyle ?? source.style).copyWith(color: const Color(0x00000000)),
+          SelectionContainer.disabled(
+            child: Text(
+              source.trailing,
+              textAlign: TextAlign.right,
+              style: (source.trailingStyle ?? source.style).copyWith(color: const Color(0x00000000)),
+            ),
           ),
         );
       }
