@@ -4,6 +4,7 @@ import 'package:bloc/bloc.dart';
 import 'package:flutter/foundation.dart';
 import 'package:messenger/auth.dart';
 import 'package:messenger/repositories.dart';
+import 'package:messenger/utils.dart';
 
 import '../../constants.dart';
 import '../../di.dart';
@@ -15,19 +16,31 @@ import '../../protobuf.dart';
 import 'settings_device_sessions_state.dart';
 
 class SettingsDeviceSessionsCubit extends Cubit<SettingsDeviceSessionsState> {
-  SettingsDeviceSessionsCubit() : super(SettingsDeviceSessionsState(deviceSessions: []));
+  SettingsDeviceSessionsCubit({this.syncTimeout = defaultSyncTimeout}) : super(SettingsDeviceSessionsState(deviceSessions: []));
+
+  /// Сколько после смены флага «Принимать на этом устройстве» ждать снимок,
+  /// подтверждающий её.
+  static const defaultSyncTimeout = Duration(seconds: 5);
+  final Duration syncTimeout;
 
   final logger = getIt.get<Logger>();
   final api = getIt.get<API>();
   final auth = getIt.get<Auth>();
   final repositories = getIt.get<Repositories>();
+  final utils = getIt.get<Utils>();
 
   StreamSubscription<Uint8List>? _subscription;
+  StreamSubscription<ApiConnectionStatus>? _connection;
+
+  /// Ждущий подтверждения смены флага «Принимать на этом устройстве»: его
+  /// завершает первый пришедший снимок `DEVICE_SESSIONS`.
+  Completer<void>? _snapshotWaiter;
 
   Future<void> initialization() async {
     emit(state.copyWith(status: Status.loading));
 
     final deviceSessions = await repositories.deviceSessions.getAll();
+    if (isClosed) return;
     final currentSessionID = auth.session.sessionID;
 
     emit(
@@ -41,43 +54,47 @@ class SettingsDeviceSessionsCubit extends Cubit<SettingsDeviceSessionsState> {
 
     // Подписываемся до отправки запроса, чтобы не пропустить ответ, если он
     // придёт быстро.
-    _subscription = api.on(MessageType.DEVICE_SESSIONS).listen((payload) {
-      if (isClosed) return;
-
-      final response = DeviceSessions_Response.fromBuffer(payload);
-      final currentSessionID = auth.session.sessionID;
-      List<DeviceSessionsModel> deviceSessions = <DeviceSessionsModel>[];
-
-      for (final item in response.results) {
-        final sessionID = Uint8List.fromList(item.sessionID);
-        deviceSessions.add(
-          DeviceSessionsModel(
-            sessionID: sessionID,
-            isCurrent: listEquals(sessionID, currentSessionID),
-            updateAt: item.updateAt.toDateTime(),
-            deviceModel: item.deviceModel,
-            os: item.os,
-            osVersion: item.osVersion,
-            appVersion: item.appVersion,
-            appBuildNumber: item.appBuildNumber,
-            locationEnglish: item.locationEnglish,
-            locationRussian: item.locationRussian,
-          ),
-        );
-      }
-      emit(state.copyWith(status: Status.success, deviceSessions: deviceSessions));
+    _subscription = api.on(MessageType.DEVICE_SESSIONS).listen(_onSnapshot);
+    // Стрим снова открыт — свежий снимок: флаги могли сменить с другого
+    // устройства, пока сети не было (push до нас не дошёл).
+    _connection = api.connectionStatusStream.listen((status) {
+      if (status == ApiConnectionStatus.connected) unawaited(_requestSnapshot());
     });
 
-    // sendEncoded может ждать готовности стрима (до отправки Subscribe), поэтому
-    // экран мог закрыться за время await — не эмитим в закрытый кубит.
-    await api.sendEncoded(MessageType.DEVICE_SESSIONS, DeviceSessions_Request().writeToBuffer());
+    await _requestSnapshot();
+  }
+
+  Future<void> _requestSnapshot() => api.sendEncoded(MessageType.DEVICE_SESSIONS, DeviceSessions_Request().writeToBuffer());
+
+  void _onSnapshot(Uint8List payload) {
     if (isClosed) return;
 
-    emit(state.copyWith(status: Status.success));
+    final response = DeviceSessions_Response.fromBuffer(payload);
+    final currentSessionID = auth.session.sessionID;
+    final deviceSessions = <DeviceSessionsModel>[
+      for (final item in response.results)
+        DeviceSessionsModel.fromDeviceSession(item, isCurrent: listEquals(item.sessionID, currentSessionID)),
+    ];
+    emit(state.copyWith(status: Status.success, deviceSessions: deviceSessions, synced: true));
+
+    // Смена флага подтверждена — переключатели можно разблокировать.
+    _snapshotWaiter?.complete();
+    _snapshotWaiter = null;
   }
 
   Future<void> terminate(List<Uint8List> sessionID) async {
+    if (state.requestStatus == Status.loading) return;
+    // loading и пустая ошибка — до первого await: пока идёт проверка сети,
+    // повторное нажатие не уйдёт вторым запросом, а повторная ошибка снова
+    // покажется (неотличимое состояние кубит не эмитит).
     emit(state.copyWith(requestStatus: Status.loading, error: ''));
+    final online = await utils.hasNetwork();
+    if (isClosed) return;
+    if (!online) {
+      emit(state.copyWith(requestStatus: Status.success, error: 'grpcError.unableConnectServer'));
+      return;
+    }
+
     final status = await api.unaryEncoded(
       MessageType.DEVICE_SESSIONS_TERMINATE,
       DeviceSessionsTerminate_Request(sessionID: sessionID).writeToBuffer(),
@@ -90,9 +107,72 @@ class SettingsDeviceSessionsCubit extends Cubit<SettingsDeviceSessionsState> {
     emit(state.copyWith(requestStatus: Status.success));
   }
 
+  /// «Принимать на этом устройстве» (план 41): сменить у своей [sessionID]
+  /// приём новых секретных чатов / входящих звонков (null — не менять).
+  /// Значение в состоянии не подменяем: его принесёт свежий снимок
+  /// `DEVICE_SESSIONS`, который сервер рассылает после смены (его же получат
+  /// соседние устройства). Без сети на сервер не идём — ошибка сразу, а не
+  /// после дедлайна unary.
+  Future<void> update(Uint8List sessionID, {bool? secretChatsDisabled, bool? callsDisabled}) async {
+    if (state.requestStatus == Status.loading) return;
+    emit(state.copyWith(requestStatus: Status.loading, error: ''));
+    final online = await utils.hasNetwork();
+    if (isClosed) return;
+    if (!online) {
+      emit(state.copyWith(requestStatus: Status.success, error: 'grpcError.unableConnectServer'));
+      return;
+    }
+
+    // Переключатели разблокируем не по ответу unary, а по снимку с новым
+    // значением: иначе при утерянном push и оборванном стриме старое значение
+    // осталось бы на экране как будто ничего не случилось. Снимок может
+    // прийти и до ответа — ждущий заводим до запроса.
+    final waiter = Completer<void>();
+    _snapshotWaiter = waiter;
+    final status = await api.unaryEncoded(
+      MessageType.DEVICE_SESSIONS_UPDATE,
+      DeviceSessionsUpdate_Request(
+        sessionID: sessionID,
+        secretChatsDisabled: secretChatsDisabled,
+        callsDisabled: callsDisabled,
+      ).writeToBuffer(),
+    );
+    if (isClosed) return;
+    if (status.status == APIStatus.error) {
+      _snapshotWaiter = null;
+      // Сессии уже нет (завершена с другого устройства, а снимок ещё не дошёл).
+      final notFound = status.error == 'deviceSessions.notFound';
+      emit(
+        state.copyWith(
+          requestStatus: Status.success,
+          error: notFound
+              ? 'screenSettingsDevices.sessionNotFound'
+              : status.error.isEmpty
+              ? 'grpcError.internalServerError'
+              : status.error,
+        ),
+      );
+      return;
+    }
+
+    // Снимок придёт push-ем; доставка push — best-effort, так что на случай
+    // утери переспрашиваем (лишний снимок безвреден).
+    await _requestSnapshot();
+    var error = '';
+    try {
+      await waiter.future.timeout(syncTimeout);
+    } on TimeoutException {
+      error = 'screenSettingsDevices.changeNotConfirmed';
+    }
+    if (isClosed) return;
+    if (identical(_snapshotWaiter, waiter)) _snapshotWaiter = null;
+    emit(state.copyWith(requestStatus: Status.success, error: error));
+  }
+
   @override
   Future<void> close() {
     _subscription?.cancel();
+    _connection?.cancel();
     return super.close();
   }
 }

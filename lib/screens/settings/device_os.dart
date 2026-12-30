@@ -15,3 +15,11 @@ Color deviceOsColor(int os) => switch (os) {
   4 => const Color(0xFF0078D4),
   _ => const Color(0xFF78C257),
 };
+
+/// «Приложение» на экране «Сеанс» — имя собственное, не переводится.
+String deviceOsAppName(int os) => switch (os) {
+  1 => 'Iperon iOS',
+  3 => 'Iperon macOS',
+  4 => 'Iperon Windows',
+  _ => 'Iperon Android',
+};

@@ -15,6 +15,7 @@ class DeviceSessionsModelMapper extends ClassMapperBase<DeviceSessionsModel> {
   static DeviceSessionsModelMapper ensureInitialized() {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = DeviceSessionsModelMapper._());
+      MapperContainer.globals.useAll([EpochDateTimeMapper(), BoolMapper()]);
     }
     return _instance!;
   }
@@ -89,6 +90,27 @@ class DeviceSessionsModelMapper extends ClassMapperBase<DeviceSessionsModel> {
     opt: true,
     def: '',
   );
+  static DateTime _$createdAt(DeviceSessionsModel v) => v.createdAt;
+  static const Field<DeviceSessionsModel, DateTime> _f$createdAt = Field(
+    'createdAt',
+    _$createdAt,
+    opt: true,
+  );
+  static bool _$secretChatsDisabled(DeviceSessionsModel v) =>
+      v.secretChatsDisabled;
+  static const Field<DeviceSessionsModel, bool> _f$secretChatsDisabled = Field(
+    'secretChatsDisabled',
+    _$secretChatsDisabled,
+    opt: true,
+    def: false,
+  );
+  static bool _$callsDisabled(DeviceSessionsModel v) => v.callsDisabled;
+  static const Field<DeviceSessionsModel, bool> _f$callsDisabled = Field(
+    'callsDisabled',
+    _$callsDisabled,
+    opt: true,
+    def: false,
+  );
 
   @override
   final MappableFields<DeviceSessionsModel> fields = const {
@@ -102,6 +124,9 @@ class DeviceSessionsModelMapper extends ClassMapperBase<DeviceSessionsModel> {
     #appBuildNumber: _f$appBuildNumber,
     #locationEnglish: _f$locationEnglish,
     #locationRussian: _f$locationRussian,
+    #createdAt: _f$createdAt,
+    #secretChatsDisabled: _f$secretChatsDisabled,
+    #callsDisabled: _f$callsDisabled,
   };
 
   static DeviceSessionsModel _instantiate(DecodingData data) {
@@ -116,6 +141,9 @@ class DeviceSessionsModelMapper extends ClassMapperBase<DeviceSessionsModel> {
       appBuildNumber: data.dec(_f$appBuildNumber),
       locationEnglish: data.dec(_f$locationEnglish),
       locationRussian: data.dec(_f$locationRussian),
+      createdAt: data.dec(_f$createdAt),
+      secretChatsDisabled: data.dec(_f$secretChatsDisabled),
+      callsDisabled: data.dec(_f$callsDisabled),
     );
   }
 
@@ -200,6 +228,9 @@ abstract class DeviceSessionsModelCopyWith<
     String? appBuildNumber,
     String? locationEnglish,
     String? locationRussian,
+    DateTime? createdAt,
+    bool? secretChatsDisabled,
+    bool? callsDisabled,
   });
   DeviceSessionsModelCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
@@ -226,6 +257,9 @@ class _DeviceSessionsModelCopyWithImpl<$R, $Out>
     String? appBuildNumber,
     String? locationEnglish,
     String? locationRussian,
+    Object? createdAt = $none,
+    bool? secretChatsDisabled,
+    bool? callsDisabled,
   }) => $apply(
     FieldCopyWithData({
       if (sessionID != null) #sessionID: sessionID,
@@ -238,6 +272,10 @@ class _DeviceSessionsModelCopyWithImpl<$R, $Out>
       if (appBuildNumber != null) #appBuildNumber: appBuildNumber,
       if (locationEnglish != null) #locationEnglish: locationEnglish,
       if (locationRussian != null) #locationRussian: locationRussian,
+      if (createdAt != $none) #createdAt: createdAt,
+      if (secretChatsDisabled != null)
+        #secretChatsDisabled: secretChatsDisabled,
+      if (callsDisabled != null) #callsDisabled: callsDisabled,
     }),
   );
   @override
@@ -252,6 +290,12 @@ class _DeviceSessionsModelCopyWithImpl<$R, $Out>
     appBuildNumber: data.get(#appBuildNumber, or: $value.appBuildNumber),
     locationEnglish: data.get(#locationEnglish, or: $value.locationEnglish),
     locationRussian: data.get(#locationRussian, or: $value.locationRussian),
+    createdAt: data.get(#createdAt, or: $value.createdAt),
+    secretChatsDisabled: data.get(
+      #secretChatsDisabled,
+      or: $value.secretChatsDisabled,
+    ),
+    callsDisabled: data.get(#callsDisabled, or: $value.callsDisabled),
   );
 
   @override

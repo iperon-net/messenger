@@ -34,6 +34,9 @@ const DeviceSessions_DeviceSession$json = {
     {'1': 'appBuildNumber', '3': 7, '4': 1, '5': 9, '10': 'appBuildNumber'},
     {'1': 'LocationEnglish', '3': 8, '4': 1, '5': 9, '10': 'LocationEnglish'},
     {'1': 'LocationRussian', '3': 9, '4': 1, '5': 9, '10': 'LocationRussian'},
+    {'1': 'createdAt', '3': 10, '4': 1, '5': 11, '6': '.google.protobuf.Timestamp', '10': 'createdAt'},
+    {'1': 'secretChatsDisabled', '3': 11, '4': 1, '5': 8, '10': 'secretChatsDisabled'},
+    {'1': 'callsDisabled', '3': 12, '4': 1, '5': 8, '10': 'callsDisabled'},
   ],
 };
 
@@ -52,15 +55,17 @@ const DeviceSessions_Response$json = {
 
 /// Descriptor for `DeviceSessions`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List deviceSessionsDescriptor =
-    $convert.base64Decode('Cg5EZXZpY2VTZXNzaW9ucxrRAgoNRGV2aWNlU2Vzc2lvbhIcCglzZXNzaW9uSUQYASABKAxSCX'
+    $convert.base64Decode('Cg5EZXZpY2VTZXNzaW9ucxrjAwoNRGV2aWNlU2Vzc2lvbhIcCglzZXNzaW9uSUQYASABKAxSCX'
         'Nlc3Npb25JRBI2Cgh1cGRhdGVBdBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBS'
         'CHVwZGF0ZUF0EiAKC2RldmljZU1vZGVsGAMgASgJUgtkZXZpY2VNb2RlbBIOCgJvcxgEIAEoBV'
         'ICb3MSHAoJb3NWZXJzaW9uGAUgASgJUglvc1ZlcnNpb24SHgoKYXBwVmVyc2lvbhgGIAEoCVIK'
         'YXBwVmVyc2lvbhImCg5hcHBCdWlsZE51bWJlchgHIAEoCVIOYXBwQnVpbGROdW1iZXISKAoPTG'
         '9jYXRpb25FbmdsaXNoGAggASgJUg9Mb2NhdGlvbkVuZ2xpc2gSKAoPTG9jYXRpb25SdXNzaWFu'
-        'GAkgASgJUg9Mb2NhdGlvblJ1c3NpYW4aCQoHUmVxdWVzdBpNCghSZXNwb25zZRJBCgdyZXN1bH'
-        'RzGAEgAygLMicuaXBlcm9uLnYxLkRldmljZVNlc3Npb25zLkRldmljZVNlc3Npb25SB3Jlc3Vs'
-        'dHM=');
+        'GAkgASgJUg9Mb2NhdGlvblJ1c3NpYW4SOAoJY3JlYXRlZEF0GAogASgLMhouZ29vZ2xlLnByb3'
+        'RvYnVmLlRpbWVzdGFtcFIJY3JlYXRlZEF0EjAKE3NlY3JldENoYXRzRGlzYWJsZWQYCyABKAhS'
+        'E3NlY3JldENoYXRzRGlzYWJsZWQSJAoNY2FsbHNEaXNhYmxlZBgMIAEoCFINY2FsbHNEaXNhYm'
+        'xlZBoJCgdSZXF1ZXN0Gk0KCFJlc3BvbnNlEkEKB3Jlc3VsdHMYASADKAsyJy5pcGVyb24udjEu'
+        'RGV2aWNlU2Vzc2lvbnMuRGV2aWNlU2Vzc2lvblIHcmVzdWx0cw==');
 
 @$core.Deprecated('Use deviceSessionsTerminateDescriptor instead')
 const DeviceSessionsTerminate$json = {
@@ -85,3 +90,35 @@ const DeviceSessionsTerminate_Response$json = {
 final $typed_data.Uint8List deviceSessionsTerminateDescriptor =
     $convert.base64Decode('ChdEZXZpY2VTZXNzaW9uc1Rlcm1pbmF0ZRonCgdSZXF1ZXN0EhwKCXNlc3Npb25JRBgBIAMoDF'
         'IJc2Vzc2lvbklEGgoKCFJlc3BvbnNl');
+
+@$core.Deprecated('Use deviceSessionsUpdateDescriptor instead')
+const DeviceSessionsUpdate$json = {
+  '1': 'DeviceSessionsUpdate',
+  '3': [DeviceSessionsUpdate_Request$json, DeviceSessionsUpdate_Response$json],
+};
+
+@$core.Deprecated('Use deviceSessionsUpdateDescriptor instead')
+const DeviceSessionsUpdate_Request$json = {
+  '1': 'Request',
+  '2': [
+    {'1': 'sessionID', '3': 1, '4': 1, '5': 12, '10': 'sessionID'},
+    {'1': 'secretChatsDisabled', '3': 2, '4': 1, '5': 8, '9': 0, '10': 'secretChatsDisabled', '17': true},
+    {'1': 'callsDisabled', '3': 3, '4': 1, '5': 8, '9': 1, '10': 'callsDisabled', '17': true},
+  ],
+  '8': [
+    {'1': '_secretChatsDisabled'},
+    {'1': '_callsDisabled'},
+  ],
+};
+
+@$core.Deprecated('Use deviceSessionsUpdateDescriptor instead')
+const DeviceSessionsUpdate_Response$json = {
+  '1': 'Response',
+};
+
+/// Descriptor for `DeviceSessionsUpdate`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List deviceSessionsUpdateDescriptor =
+    $convert.base64Decode('ChREZXZpY2VTZXNzaW9uc1VwZGF0ZRqzAQoHUmVxdWVzdBIcCglzZXNzaW9uSUQYASABKAxSCX'
+        'Nlc3Npb25JRBI1ChNzZWNyZXRDaGF0c0Rpc2FibGVkGAIgASgISABSE3NlY3JldENoYXRzRGlz'
+        'YWJsZWSIAQESKQoNY2FsbHNEaXNhYmxlZBgDIAEoCEgBUg1jYWxsc0Rpc2FibGVkiAEBQhYKFF'
+        '9zZWNyZXRDaGF0c0Rpc2FibGVkQhAKDl9jYWxsc0Rpc2FibGVkGgoKCFJlc3BvbnNl');

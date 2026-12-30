@@ -28,6 +28,9 @@ class DeviceSessions_DeviceSession extends $pb.GeneratedMessage {
     $core.String? appBuildNumber,
     $core.String? locationEnglish,
     $core.String? locationRussian,
+    $0.Timestamp? createdAt,
+    $core.bool? secretChatsDisabled,
+    $core.bool? callsDisabled,
   }) {
     final result = create();
     if (sessionID != null) result.sessionID = sessionID;
@@ -39,6 +42,9 @@ class DeviceSessions_DeviceSession extends $pb.GeneratedMessage {
     if (appBuildNumber != null) result.appBuildNumber = appBuildNumber;
     if (locationEnglish != null) result.locationEnglish = locationEnglish;
     if (locationRussian != null) result.locationRussian = locationRussian;
+    if (createdAt != null) result.createdAt = createdAt;
+    if (secretChatsDisabled != null) result.secretChatsDisabled = secretChatsDisabled;
+    if (callsDisabled != null) result.callsDisabled = callsDisabled;
     return result;
   }
 
@@ -61,6 +67,9 @@ class DeviceSessions_DeviceSession extends $pb.GeneratedMessage {
     ..aOS(7, _omitFieldNames ? '' : 'appBuildNumber', protoName: 'appBuildNumber')
     ..aOS(8, _omitFieldNames ? '' : 'LocationEnglish', protoName: 'LocationEnglish')
     ..aOS(9, _omitFieldNames ? '' : 'LocationRussian', protoName: 'LocationRussian')
+    ..aOM<$0.Timestamp>(10, _omitFieldNames ? '' : 'createdAt', protoName: 'createdAt', subBuilder: $0.Timestamp.create)
+    ..aOB(11, _omitFieldNames ? '' : 'secretChatsDisabled', protoName: 'secretChatsDisabled')
+    ..aOB(12, _omitFieldNames ? '' : 'callsDisabled', protoName: 'callsDisabled')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -163,6 +172,43 @@ class DeviceSessions_DeviceSession extends $pb.GeneratedMessage {
   $core.bool hasLocationRussian() => $_has(8);
   @$pb.TagNumber(9)
   void clearLocationRussian() => $_clearField(9);
+
+  /// Дата первого входа (создания сессии) — «Дата первого входа» на экране
+  /// «Сеанса». У сервера поле было всегда, в выдачу не уходило.
+  @$pb.TagNumber(10)
+  $0.Timestamp get createdAt => $_getN(9);
+  @$pb.TagNumber(10)
+  set createdAt($0.Timestamp value) => $_setField(10, value);
+  @$pb.TagNumber(10)
+  $core.bool hasCreatedAt() => $_has(9);
+  @$pb.TagNumber(10)
+  void clearCreatedAt() => $_clearField(10);
+  @$pb.TagNumber(10)
+  $0.Timestamp ensureCreatedAt() => $_ensure(9);
+
+  /// «Принимать на этом устройстве»: пользователь выключил на этой сессии
+  /// новые секретные чаты / входящие звонки. false (у старых сессий поля нет)
+  /// — принимает. Меняются DeviceSessionsUpdate; сервер перестаёт
+  /// доставлять такой сессии новые запросы секретных чатов и CALL_RING (плюс
+  /// incoming call-push). Существующие секретные чаты и остальные сигналы
+  /// звонка доставляются как раньше.
+  @$pb.TagNumber(11)
+  $core.bool get secretChatsDisabled => $_getBF(10);
+  @$pb.TagNumber(11)
+  set secretChatsDisabled($core.bool value) => $_setBool(10, value);
+  @$pb.TagNumber(11)
+  $core.bool hasSecretChatsDisabled() => $_has(10);
+  @$pb.TagNumber(11)
+  void clearSecretChatsDisabled() => $_clearField(11);
+
+  @$pb.TagNumber(12)
+  $core.bool get callsDisabled => $_getBF(11);
+  @$pb.TagNumber(12)
+  set callsDisabled($core.bool value) => $_setBool(11, value);
+  @$pb.TagNumber(12)
+  $core.bool hasCallsDisabled() => $_has(11);
+  @$pb.TagNumber(12)
+  void clearCallsDisabled() => $_clearField(12);
 }
 
 class DeviceSessions_Request extends $pb.GeneratedMessage {
@@ -380,6 +426,151 @@ class DeviceSessionsTerminate extends $pb.GeneratedMessage {
   @$core.pragma('dart2js:noInline')
   static DeviceSessionsTerminate getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<DeviceSessionsTerminate>(create);
   static DeviceSessionsTerminate? _defaultInstance;
+}
+
+class DeviceSessionsUpdate_Request extends $pb.GeneratedMessage {
+  factory DeviceSessionsUpdate_Request({
+    $core.List<$core.int>? sessionID,
+    $core.bool? secretChatsDisabled,
+    $core.bool? callsDisabled,
+  }) {
+    final result = create();
+    if (sessionID != null) result.sessionID = sessionID;
+    if (secretChatsDisabled != null) result.secretChatsDisabled = secretChatsDisabled;
+    if (callsDisabled != null) result.callsDisabled = callsDisabled;
+    return result;
+  }
+
+  DeviceSessionsUpdate_Request._();
+
+  factory DeviceSessionsUpdate_Request.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory DeviceSessionsUpdate_Request.fromJson($core.String json, [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'DeviceSessionsUpdate.Request',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'iperon.v1'), createEmptyInstance: create)
+    ..a<$core.List<$core.int>>(1, _omitFieldNames ? '' : 'sessionID', $pb.PbFieldType.OY, protoName: 'sessionID')
+    ..aOB(2, _omitFieldNames ? '' : 'secretChatsDisabled', protoName: 'secretChatsDisabled')
+    ..aOB(3, _omitFieldNames ? '' : 'callsDisabled', protoName: 'callsDisabled')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DeviceSessionsUpdate_Request clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DeviceSessionsUpdate_Request copyWith(void Function(DeviceSessionsUpdate_Request) updates) =>
+      super.copyWith((message) => updates(message as DeviceSessionsUpdate_Request)) as DeviceSessionsUpdate_Request;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static DeviceSessionsUpdate_Request create() => DeviceSessionsUpdate_Request._();
+  @$core.override
+  DeviceSessionsUpdate_Request createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static DeviceSessionsUpdate_Request getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<DeviceSessionsUpdate_Request>(create);
+  static DeviceSessionsUpdate_Request? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.List<$core.int> get sessionID => $_getN(0);
+  @$pb.TagNumber(1)
+  set sessionID($core.List<$core.int> value) => $_setBytes(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasSessionID() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSessionID() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.bool get secretChatsDisabled => $_getBF(1);
+  @$pb.TagNumber(2)
+  set secretChatsDisabled($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasSecretChatsDisabled() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearSecretChatsDisabled() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.bool get callsDisabled => $_getBF(2);
+  @$pb.TagNumber(3)
+  set callsDisabled($core.bool value) => $_setBool(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasCallsDisabled() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearCallsDisabled() => $_clearField(3);
+}
+
+class DeviceSessionsUpdate_Response extends $pb.GeneratedMessage {
+  factory DeviceSessionsUpdate_Response() => create();
+
+  DeviceSessionsUpdate_Response._();
+
+  factory DeviceSessionsUpdate_Response.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory DeviceSessionsUpdate_Response.fromJson($core.String json, [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'DeviceSessionsUpdate.Response',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'iperon.v1'), createEmptyInstance: create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DeviceSessionsUpdate_Response clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DeviceSessionsUpdate_Response copyWith(void Function(DeviceSessionsUpdate_Response) updates) =>
+      super.copyWith((message) => updates(message as DeviceSessionsUpdate_Response)) as DeviceSessionsUpdate_Response;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static DeviceSessionsUpdate_Response create() => DeviceSessionsUpdate_Response._();
+  @$core.override
+  DeviceSessionsUpdate_Response createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static DeviceSessionsUpdate_Response getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<DeviceSessionsUpdate_Response>(create);
+  static DeviceSessionsUpdate_Response? _defaultInstance;
+}
+
+/// «Принимать на этом устройстве»: выключить/включить на своей сессии новые
+/// секретные чаты и входящие звонки. Зашифрованный unary в стриме; сессия должна
+/// принадлежать тому же пользователю (иначе NotFound). Незаданное (optional)
+/// поле не меняется. После смены сервер рассылает всем сессиям пользователя
+/// свежий DEVICE_SESSIONS.
+class DeviceSessionsUpdate extends $pb.GeneratedMessage {
+  factory DeviceSessionsUpdate() => create();
+
+  DeviceSessionsUpdate._();
+
+  factory DeviceSessionsUpdate.fromBuffer($core.List<$core.int> data, [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory DeviceSessionsUpdate.fromJson($core.String json, [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'DeviceSessionsUpdate',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'iperon.v1'), createEmptyInstance: create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DeviceSessionsUpdate clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DeviceSessionsUpdate copyWith(void Function(DeviceSessionsUpdate) updates) =>
+      super.copyWith((message) => updates(message as DeviceSessionsUpdate)) as DeviceSessionsUpdate;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static DeviceSessionsUpdate create() => DeviceSessionsUpdate._();
+  @$core.override
+  DeviceSessionsUpdate createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static DeviceSessionsUpdate getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<DeviceSessionsUpdate>(create);
+  static DeviceSessionsUpdate? _defaultInstance;
 }
 
 const $core.bool _omitFieldNames = $core.bool.fromEnvironment('protobuf.omit_field_names');

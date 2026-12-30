@@ -22,8 +22,8 @@ class DeviceSessions {
       await txn.executeBatch(
         """
         INSERT INTO deviceSessions (sessionID, userID, deviceModel, os, osVersion, appVersion, appBuildNumber,
-        locationRussian, locationEnglish, updateAt)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        locationRussian, locationEnglish, updateAt, createdAt, secretChatsDisabled, callsDisabled)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       """,
         [
           for (final item in deviceSessionsModel)
@@ -38,6 +38,9 @@ class DeviceSessions {
               item.locationRussian,
               item.locationEnglish,
               item.updateAt.millisecondsSinceEpoch,
+              item.createdAt.millisecondsSinceEpoch,
+              item.secretChatsDisabled ? 1 : 0,
+              item.callsDisabled ? 1 : 0,
             ],
         ],
       );

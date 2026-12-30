@@ -248,6 +248,11 @@ class MessageType extends $pb.ProtobufEnum {
   /// См. SessionKeyRotate в auth_v1.proto.
   static const MessageType SESSION_KEY_ROTATE = MessageType._(120, _omitEnumNames ? '' : 'SESSION_KEY_ROTATE');
 
+  /// «Принимать на этом устройстве»: сменить на своей сессии приём новых
+  /// секретных чатов и входящих звонков. См. DeviceSessionsUpdate в
+  /// device_sessions_v1.proto.
+  static const MessageType DEVICE_SESSIONS_UPDATE = MessageType._(121, _omitEnumNames ? '' : 'DEVICE_SESSIONS_UPDATE');
+
   static const $core.List<MessageType> values = <MessageType>[
     HEALTHCHECK,
     META_DATA_INFO,
@@ -363,9 +368,10 @@ class MessageType extends $pb.ProtobufEnum {
     TICKET_CLOSE,
     TICKET_UPDATE,
     SESSION_KEY_ROTATE,
+    DEVICE_SESSIONS_UPDATE,
   ];
 
-  static final $core.List<MessageType?> _byValue = $pb.ProtobufEnum.$_initByValueList(values, 120);
+  static final $core.List<MessageType?> _byValue = $pb.ProtobufEnum.$_initByValueList(values, 121);
   static MessageType? valueOf($core.int value) => value < 0 || value >= _byValue.length ? null : _byValue[value];
 
   const MessageType._(super.value, super.name);

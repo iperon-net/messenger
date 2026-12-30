@@ -1,12 +1,13 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
-import '../../split_layout.dart';
-import '../../themes.dart';
-
-import '../../components.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:messenger/constants.dart';
+
+import '../../split_layout.dart';
+import '../../themes.dart';
+
+import '../../components.dart';
 
 import '../../cubit.dart';
 import '../../models.dart' show osWithVersion;
@@ -14,6 +15,7 @@ import '../../extensions/date_time_extensions.dart';
 import '../../i18n/translations.g.dart';
 import 'device_link_cupertino.dart';
 import 'device_os.dart';
+import 'settings_device_session_common.dart' show deviceSessionRoute;
 
 class SettingsDeviceSessionsCupertino extends StatefulWidget {
   const SettingsDeviceSessionsCupertino({super.key});
@@ -87,8 +89,10 @@ class _SettingsDeviceSessionsCupertino extends State<SettingsDeviceSessionsCuper
                           style: TextStyle(fontSize: AppFontSizes.caption, fontWeight: FontWeight.normal),
                         ),
                         children: [
+                          // Нажатие на устройство — экран «Сеанс» (план 41).
                           CupertinoListTile(
                             padding: EdgeInsets.all(10),
+                            onTap: () => openFromList(context, deviceSessionRoute(currentSession)),
                             leading: Container(
                               width: 50,
                               height: 50,
@@ -220,6 +224,7 @@ class _SettingsDeviceSessionsCupertino extends State<SettingsDeviceSessionsCuper
                                 ),
                                 child: CupertinoListTile(
                                   padding: EdgeInsets.all(10),
+                                  onTap: () => openFromList(context, deviceSessionRoute(deviceSession)),
                                   leading: Container(
                                     width: 50,
                                     height: 50,

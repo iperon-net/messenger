@@ -1336,6 +1336,21 @@ class _Translations$screenSettingsDevices$ru extends Translations$screenSettings
 	@override String get cancel => _root.common.cancel;
 	@override String get online => _root.common.online;
 	@override String get terminate => 'Завершить';
+	@override String get session => 'Сеанс';
+	@override String get device => 'Устройство';
+	@override String get application => 'Приложение';
+	@override String get version => 'Версия';
+	@override String get os => 'ОС';
+	@override String get connection => 'Подключение';
+	@override String get location => 'Геопозиция';
+	@override String get firstLoginDate => 'Дата первого входа';
+	@override String get lastActivityDate => 'Последняя активность';
+	@override String get unknownDate => 'Неизвестна';
+	@override String get acceptOnDevice => 'Принимать на этом устройстве';
+	@override String get newSecretChats => 'Новые секретные чаты';
+	@override String get incomingCalls => 'Входящие звонки';
+	@override String get sessionNotFound => 'Сеанс уже завершён';
+	@override String get changeNotConfirmed => 'Сервер не подтвердил изменение. Проверьте подключение и попробуйте снова.';
 }
 
 // Path: screenTickets
@@ -3660,10 +3675,27 @@ extension on TranslationsRu {
 			'screenSettingsDevices.cancel' => _root.common.cancel,
 			'screenSettingsDevices.online' => _root.common.online,
 			'screenSettingsDevices.terminate' => 'Завершить',
+			'screenSettingsDevices.session' => 'Сеанс',
+			'screenSettingsDevices.device' => 'Устройство',
+			'screenSettingsDevices.application' => 'Приложение',
+			'screenSettingsDevices.version' => 'Версия',
+			'screenSettingsDevices.os' => 'ОС',
+			'screenSettingsDevices.connection' => 'Подключение',
+			'screenSettingsDevices.location' => 'Геопозиция',
+			'screenSettingsDevices.firstLoginDate' => 'Дата первого входа',
+			'screenSettingsDevices.lastActivityDate' => 'Последняя активность',
+			'screenSettingsDevices.unknownDate' => 'Неизвестна',
+			'screenSettingsDevices.acceptOnDevice' => 'Принимать на этом устройстве',
+			'screenSettingsDevices.newSecretChats' => 'Новые секретные чаты',
+			'screenSettingsDevices.incomingCalls' => 'Входящие звонки',
+			'screenSettingsDevices.sessionNotFound' => 'Сеанс уже завершён',
+			'screenSettingsDevices.changeNotConfirmed' => 'Сервер не подтвердил изменение. Проверьте подключение и попробуйте снова.',
 			'screenTickets.title' => 'Мои обращения',
 			'screenTickets.newTicket' => 'Новое обращение',
 			'screenTickets.empty' => 'Сообщите об ошибке или предложите идею — поддержка ответит здесь.',
 			'screenTickets.loadFailed' => 'Не удалось загрузить обращения',
+			_ => null,
+		} ?? switch (path) {
 			'screenTickets.retry' => 'Повторить',
 			'screenTickets.stale' => 'Не удалось обновить — показаны сохранённые обращения. Нажмите, чтобы повторить.',
 			'screenTickets.statusNew' => 'Новый',
@@ -3679,8 +3711,6 @@ extension on TranslationsRu {
 			'screenTickets.wait.minutes' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} минута', few: '${n} минуты', many: '${n} минут', other: '${n} минуты', ), 
 			'screenTickets.wait.seconds' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ru'))(n, one: '${n} секунда', few: '${n} секунды', many: '${n} секунд', other: '${n} секунды', ), 
 			'screenTickets.create.title' => 'Новое обращение',
-			_ => null,
-		} ?? switch (path) {
 			'screenTickets.create.category' => 'Категория',
 			'screenTickets.create.subject' => 'Тема',
 			'screenTickets.create.subjectPlaceholder' => 'Коротко: что случилось',
@@ -4178,6 +4208,8 @@ extension on TranslationsRu {
 			'passkey.retry' => 'Повторить',
 			'passkey.verificationFailed' => 'Не удалось проверить ключ. Попробуйте ещё раз.',
 			'passkey.ceremonyExpired' => 'Срок запроса истёк. Попробуйте ещё раз.',
+			_ => null,
+		} ?? switch (path) {
 			'passkey.unknownCredential' => 'Этот ключ не распознан.',
 			'passkey.alreadyRegistered' => 'Этот ключ уже зарегистрирован.',
 			'passkey.notFound' => 'Ключ не найден.',
@@ -4193,8 +4225,6 @@ extension on TranslationsRu {
 			'vk.unavailable' => 'VK ID сейчас недоступен. Попробуйте позже.',
 			'chatAction.createdYou' => ({required Object title}) => 'Вы создали группу «${title}»',
 			'chatAction.created' => ({required Object name, required Object title}) => '${name} создал(а) группу «${title}»',
-			_ => null,
-		} ?? switch (path) {
 			'chatAction.addedYou' => ({required Object names}) => 'Вы добавили ${names}',
 			'chatAction.added' => ({required Object name, required Object names}) => '${name} добавил(а) ${names}',
 			'chatAction.joinedYou' => 'Вы вступили в группу',

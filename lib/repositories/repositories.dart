@@ -1156,6 +1156,18 @@ class Repositories {
       }),
     );
 
+    migrations.add(
+      SqliteMigration(59, (tx) async {
+        // План 41-device-session-accept: экран «Сеанс» — дата первого входа и
+        // «Принимать на этом устройстве» (выключены ли на сессии новые секретные
+        // чаты и входящие звонки). Снимок сервера; у старых строк дата 0
+        // (неизвестна), флаги 0 (принимает) — до следующего DEVICE_SESSIONS.
+        await tx.execute('ALTER TABLE deviceSessions ADD COLUMN createdAt INTEGER NOT NULL DEFAULT 0;');
+        await tx.execute('ALTER TABLE deviceSessions ADD COLUMN secretChatsDisabled INTEGER NOT NULL DEFAULT 0;');
+        await tx.execute('ALTER TABLE deviceSessions ADD COLUMN callsDisabled INTEGER NOT NULL DEFAULT 0;');
+      }),
+    );
+
     return migrations;
   }
 }

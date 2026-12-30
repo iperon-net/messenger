@@ -212,6 +212,10 @@ enum MessageType {
   // сервер инкапсулирует под новые пары ML-KEM-768 и подписывает ML-DSA-65.
   // См. SessionKeyRotate в auth_v1.proto.
   SESSION_KEY_ROTATE = 120;
+  // «Принимать на этом устройстве»: сменить на своей сессии приём новых
+  // секретных чатов и входящих звонков. См. DeviceSessionsUpdate в
+  // device_sessions_v1.proto.
+  DEVICE_SESSIONS_UPDATE = 121;
 }
 
 service Iperon {

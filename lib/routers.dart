@@ -1054,6 +1054,25 @@ class Routers {
             pane: split,
             context: context,
           ),
+          routes: [
+            // Экран «Сеанс» (план 41): сведения, «Принимать на этом устройстве»,
+            // «Завершить сеанс». Свой кубит: с pane ключ страницы включает URI,
+            // иначе `go` на другой сеанс переиспользовал бы страницу с кубитом
+            // предыдущего.
+            GoRoute(
+              path: ":id",
+              parentNavigatorKey: pane,
+              pageBuilder: (context, state) => _page(
+                state,
+                BlocProvider<SettingsDeviceSessionsCubit>(
+                  create: (_) => SettingsDeviceSessionsCubit()..initialization(),
+                  child: SettingsDeviceSessionCupertino(sessionHex: state.pathParameters["id"] ?? ''),
+                ),
+                pane: split,
+                context: context,
+              ),
+            ),
+          ],
         ),
       ],
     );
@@ -2316,6 +2335,25 @@ class Routers {
             pane: split,
             context: context,
           ),
+          routes: [
+            // Экран «Сеанс» (план 41): сведения, «Принимать на этом устройстве»,
+            // «Завершить сеанс». Свой кубит: с pane ключ страницы включает URI,
+            // иначе `go` на другой сеанс переиспользовал бы страницу с кубитом
+            // предыдущего.
+            GoRoute(
+              path: ":id",
+              parentNavigatorKey: pane,
+              pageBuilder: (context, state) => _pageMaterial(
+                state,
+                BlocProvider<SettingsDeviceSessionsCubit>(
+                  create: (_) => SettingsDeviceSessionsCubit()..initialization(),
+                  child: SettingsDeviceSessionMaterial(sessionHex: state.pathParameters["id"] ?? ''),
+                ),
+                pane: split,
+                context: context,
+              ),
+            ),
+          ],
         ),
       ],
     );

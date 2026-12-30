@@ -12,17 +12,20 @@ import 'package:messenger/logger.dart';
 import 'package:messenger/models.dart' as models;
 import 'package:messenger/protobuf.dart';
 import 'package:messenger/repositories/repositories.dart' as repo;
+import 'package:messenger/utils.dart';
 import 'package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart';
 
 import '../support/fake_api.dart';
 
 void main() {
   late FakeApi api;
+  late FakeUtils utils;
   late FakeDeviceSessions deviceSessions;
   late SettingsDeviceSessionsCubit cubit;
 
   setUp(() async {
     api = FakeApi();
+    utils = FakeUtils();
     deviceSessions = FakeDeviceSessions();
     deviceSessions.cached = [
       models.DeviceSessionsModel(sessionID: Uint8List.fromList([1]), deviceModel: 'Current Phone', os: 2, osVersion: '16'),
@@ -34,6 +37,7 @@ void main() {
     getIt.registerSingleton<API>(api);
     getIt.registerSingleton<Auth>(FakeAuth(models.Session(sessionID: [1])));
     getIt.registerSingleton<repo.Repositories>(FakeRepositories(deviceSessions));
+    getIt.registerSingleton<Utils>(utils);
     cubit = SettingsDeviceSessionsCubit();
   });
 
@@ -115,6 +119,194 @@ void main() {
     expect(cubit.state.error, 'grpcError.unableConnectServer');
     expect(cubit.state.deviceSessions, cachedSessions);
   });
+
+  // --- «Принимать на этом устройстве» (план 41) ---
+
+  test('снимок с сервера ставит synced и читает флаги и дату первого входа', () async {
+    expect(cubit.state.synced, isFalse);
+    await cubit.initialization();
+    expect(cubit.state.synced, isFalse, reason: 'кэш SQLite — ещё не снимок');
+
+    api.emitMessage(
+      MessageType.DEVICE_SESSIONS,
+      DeviceSessions_Response(
+        results: [
+          DeviceSessions_DeviceSession(
+            sessionID: [2],
+            deviceModel: 'Other Mac',
+            os: 3,
+            callsDisabled: true,
+            secretChatsDisabled: true,
+            createdAt: Timestamp(seconds: Int64(1700000000)),
+          ),
+        ],
+      ).writeToBuffer(),
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    expect(cubit.state.synced, isTrue);
+    final session = cubit.state.deviceSessions.single;
+    expect(session.callsDisabled, isTrue);
+    expect(session.secretChatsDisabled, isTrue);
+    expect(session.createdAt.millisecondsSinceEpoch, 1700000000000);
+  });
+
+  test('старый сервер без createdAt: дата неизвестна', () async {
+    await cubit.initialization();
+    api.emitMessage(
+      MessageType.DEVICE_SESSIONS,
+      DeviceSessions_Response(
+        results: [
+          DeviceSessions_DeviceSession(sessionID: [2]),
+        ],
+      ).writeToBuffer(),
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    final session = cubit.state.deviceSessions.single;
+    expect(session.hasCreatedAt, isFalse);
+    expect(session.callsDisabled, isFalse);
+    expect(session.secretChatsDisabled, isFalse);
+  });
+
+  test('update уходит unary только с заданным флагом; значение меняет и разблокирует только снимок', () async {
+    await cubit.initialization();
+    final before = cubit.state.deviceSessions;
+
+    final changing = cubit.update(Uint8List.fromList([2]), callsDisabled: true);
+    await Future<void>.delayed(Duration.zero);
+
+    // Unary ушёл и отвечен, но переключатели ещё заблокированы и состояние не
+    // подменено — ждём снимок с новым значением.
+    expect(cubit.state.requestStatus, Status.loading);
+    expect(cubit.state.deviceSessions, before);
+    expect(api.unaryCalls.single.type, MessageType.DEVICE_SESSIONS_UPDATE);
+    final request = DeviceSessionsUpdate_Request.fromBuffer(api.unaryCalls.single.payload);
+    expect(request.sessionID, [2]);
+    expect(request.callsDisabled, isTrue);
+    expect(request.hasSecretChatsDisabled(), isFalse, reason: 'незаданное поле сервер не меняет');
+
+    api.emitMessage(
+      MessageType.DEVICE_SESSIONS,
+      DeviceSessions_Response(
+        results: [
+          DeviceSessions_DeviceSession(sessionID: [2], deviceModel: 'Other Mac', os: 3, callsDisabled: true),
+        ],
+      ).writeToBuffer(),
+    );
+    await changing;
+
+    expect(cubit.state.requestStatus, Status.success);
+    expect(cubit.state.error, isEmpty);
+    expect(cubit.state.deviceSessions.single.callsDisabled, isTrue);
+    // Push — best-effort: после смены снимок переспрашен (кэш → запрос + перезапрос).
+    expect(api.sentMessages.where((message) => message.type == MessageType.DEVICE_SESSIONS), hasLength(2));
+  });
+
+  test('снимок не пришёл за таймаут — переключатели разблокируются с ошибкой', () async {
+    final slow = SettingsDeviceSessionsCubit(syncTimeout: const Duration(milliseconds: 40));
+    await slow.initialization();
+    final cachedSessions = slow.state.deviceSessions;
+
+    await slow.update(Uint8List.fromList([2]), callsDisabled: true);
+
+    expect(slow.state.requestStatus, Status.success);
+    expect(slow.state.error, 'screenSettingsDevices.changeNotConfirmed');
+    expect(slow.state.deviceSessions, cachedSessions);
+    expect(api.unaryCalls, hasLength(1));
+    await slow.close();
+  });
+
+  test('пока запрос идёт, второй переключатель не уходит; ошибка офлайн показывается повторно', () async {
+    // initialization — подписка на снимок: им завершается ожидание после unary.
+    await cubit.initialization();
+    final errors = <String>[];
+    final subscription = cubit.stream.listen((state) => errors.add(state.error));
+    addTearDown(subscription.cancel);
+    utils.online = false;
+
+    await cubit.update(Uint8List.fromList([2]), callsDisabled: true);
+    await cubit.update(Uint8List.fromList([2]), secretChatsDisabled: true);
+
+    // События broadcast-стрима доставляются микротаском после emit.
+    await Future<void>.delayed(Duration.zero);
+    expect(api.unaryCalls, isEmpty);
+    expect(cubit.state.requestStatus, isNot(Status.loading));
+    // Каждая попытка начинается с пустой ошибки — повторная видна как новой.
+    expect(errors.where((error) => error == 'grpcError.unableConnectServer'), hasLength(2));
+
+    utils.online = true;
+    final first = cubit.update(Uint8List.fromList([2]), callsDisabled: true);
+    // loading ставится до первого await: проверка сети ещё не прошла, а второй
+    // запрос уже не уйдёт.
+    expect(cubit.state.requestStatus, Status.loading);
+    await cubit.update(Uint8List.fromList([2]), secretChatsDisabled: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(api.unaryCalls, hasLength(1));
+    api.emitMessage(
+      MessageType.DEVICE_SESSIONS,
+      DeviceSessions_Response(
+        results: [
+          DeviceSessions_DeviceSession(sessionID: [2], callsDisabled: true),
+        ],
+      ).writeToBuffer(),
+    );
+    await first;
+  });
+
+  test('переподключение к стриму — свежий снимок', () async {
+    await cubit.initialization();
+    int snapshotRequests() => api.sentMessages.where((message) => message.type == MessageType.DEVICE_SESSIONS).length;
+    final before = snapshotRequests();
+
+    api.emitConnectionStatus(ApiConnectionStatus.connected);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(snapshotRequests(), before + 1);
+  });
+
+  test('завершение сеанса без сети не идёт на сервер и сразу сообщает ошибку', () async {
+    utils.online = false;
+
+    await cubit.terminate([
+      Uint8List.fromList([2]),
+    ]);
+
+    expect(api.unaryCalls, isEmpty);
+    expect(cubit.state.error, 'grpcError.unableConnectServer');
+    expect(cubit.state.requestStatus, isNot(Status.loading));
+  });
+
+  test('ошибка update: сессии нет — понятный текст, иная — как есть; список сохраняется', () async {
+    await cubit.initialization();
+    final cachedSessions = cubit.state.deviceSessions;
+
+    api.enqueueUnaryResult(
+      MessageType.DEVICE_SESSIONS_UPDATE,
+      const APICallStatus(status: APIStatus.error, statusCode: StatusCode.notFound, error: 'deviceSessions.notFound'),
+    );
+    await cubit.update(Uint8List.fromList([2]), callsDisabled: true);
+    expect(cubit.state.error, 'screenSettingsDevices.sessionNotFound');
+    expect(cubit.state.requestStatus, Status.success);
+
+    api.enqueueUnaryResult(
+      MessageType.DEVICE_SESSIONS_UPDATE,
+      const APICallStatus(status: APIStatus.error, statusCode: StatusCode.internal, error: 'grpcError.internalServerError'),
+    );
+    await cubit.update(Uint8List.fromList([2]), callsDisabled: true);
+    expect(cubit.state.error, 'grpcError.internalServerError');
+    expect(cubit.state.deviceSessions, cachedSessions);
+  });
+}
+
+final class FakeUtils implements Utils {
+  bool online = true;
+
+  @override
+  Future<bool> hasNetwork() async => online;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 final class FakeAuth implements Auth {

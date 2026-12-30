@@ -3278,6 +3278,51 @@ class Translations$screenSettingsDevices$en {
 
 	/// en: 'Terminate'
 	String get terminate => 'Terminate';
+
+	/// en: 'Session'
+	String get session => 'Session';
+
+	/// en: 'Device'
+	String get device => 'Device';
+
+	/// en: 'Application'
+	String get application => 'Application';
+
+	/// en: 'Version'
+	String get version => 'Version';
+
+	/// en: 'OS'
+	String get os => 'OS';
+
+	/// en: 'Connection'
+	String get connection => 'Connection';
+
+	/// en: 'Location'
+	String get location => 'Location';
+
+	/// en: 'First login'
+	String get firstLoginDate => 'First login';
+
+	/// en: 'Last activity'
+	String get lastActivityDate => 'Last activity';
+
+	/// en: 'Unknown'
+	String get unknownDate => 'Unknown';
+
+	/// en: 'Accept on this device'
+	String get acceptOnDevice => 'Accept on this device';
+
+	/// en: 'New secret chats'
+	String get newSecretChats => 'New secret chats';
+
+	/// en: 'Incoming calls'
+	String get incomingCalls => 'Incoming calls';
+
+	/// en: 'This session has already been terminated'
+	String get sessionNotFound => 'This session has already been terminated';
+
+	/// en: 'The server did not confirm the change. Check your connection and try again.'
+	String get changeNotConfirmed => 'The server did not confirm the change. Check your connection and try again.';
 }
 
 // Path: screenTickets
@@ -7184,10 +7229,27 @@ extension on Translations {
 			'screenSettingsDevices.cancel' => _root.common.cancel,
 			'screenSettingsDevices.online' => _root.common.online,
 			'screenSettingsDevices.terminate' => 'Terminate',
+			'screenSettingsDevices.session' => 'Session',
+			'screenSettingsDevices.device' => 'Device',
+			'screenSettingsDevices.application' => 'Application',
+			'screenSettingsDevices.version' => 'Version',
+			'screenSettingsDevices.os' => 'OS',
+			'screenSettingsDevices.connection' => 'Connection',
+			'screenSettingsDevices.location' => 'Location',
+			'screenSettingsDevices.firstLoginDate' => 'First login',
+			'screenSettingsDevices.lastActivityDate' => 'Last activity',
+			'screenSettingsDevices.unknownDate' => 'Unknown',
+			'screenSettingsDevices.acceptOnDevice' => 'Accept on this device',
+			'screenSettingsDevices.newSecretChats' => 'New secret chats',
+			'screenSettingsDevices.incomingCalls' => 'Incoming calls',
+			'screenSettingsDevices.sessionNotFound' => 'This session has already been terminated',
+			'screenSettingsDevices.changeNotConfirmed' => 'The server did not confirm the change. Check your connection and try again.',
 			'screenTickets.title' => 'My tickets',
 			'screenTickets.newTicket' => 'New ticket',
 			'screenTickets.empty' => 'Report a bug or suggest an idea — support will reply here.',
 			'screenTickets.loadFailed' => 'Couldn\'t load tickets',
+			_ => null,
+		} ?? switch (path) {
 			'screenTickets.retry' => 'Retry',
 			'screenTickets.stale' => 'Couldn\'t update — showing saved tickets. Tap to retry.',
 			'screenTickets.statusNew' => 'New',
@@ -7203,8 +7265,6 @@ extension on Translations {
 			'screenTickets.wait.minutes' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} minute', other: '${n} minutes', ), 
 			'screenTickets.wait.seconds' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '${n} second', other: '${n} seconds', ), 
 			'screenTickets.create.title' => 'New ticket',
-			_ => null,
-		} ?? switch (path) {
 			'screenTickets.create.category' => 'Category',
 			'screenTickets.create.subject' => 'Subject',
 			'screenTickets.create.subjectPlaceholder' => 'In short: what happened',
@@ -7702,6 +7762,8 @@ extension on Translations {
 			'passkey.retry' => 'Retry',
 			'passkey.verificationFailed' => 'Couldn\'t verify the passkey. Please try again.',
 			'passkey.ceremonyExpired' => 'The request expired. Please try again.',
+			_ => null,
+		} ?? switch (path) {
 			'passkey.unknownCredential' => 'This passkey isn\'t recognized.',
 			'passkey.alreadyRegistered' => 'This passkey is already registered.',
 			'passkey.notFound' => 'Passkey not found.',
@@ -7717,8 +7779,6 @@ extension on Translations {
 			'vk.unavailable' => 'VK ID is unavailable right now. Please try again later.',
 			'chatAction.createdYou' => ({required Object title}) => 'You created the group «${title}»',
 			'chatAction.created' => ({required Object name, required Object title}) => '${name} created the group «${title}»',
-			_ => null,
-		} ?? switch (path) {
 			'chatAction.addedYou' => ({required Object names}) => 'You added ${names}',
 			'chatAction.added' => ({required Object name, required Object names}) => '${name} added ${names}',
 			'chatAction.joinedYou' => 'You joined the group',

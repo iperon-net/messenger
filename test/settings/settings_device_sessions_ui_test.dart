@@ -17,6 +17,7 @@ import 'package:messenger/protobuf.dart';
 import 'package:messenger/repositories/repositories.dart' as repo;
 import 'package:messenger/screens/settings/settings_device_sessions_cupertino.dart';
 import 'package:messenger/screens/settings/settings_device_sessions_material.dart';
+import 'package:messenger/utils.dart';
 
 import '../support/fake_api.dart';
 
@@ -41,6 +42,7 @@ void main() {
     ];
     await getIt.reset();
     getIt.registerSingleton<Logger>(Logger());
+    getIt.registerSingleton<Utils>(FakeUtils());
     getIt.registerSingleton<API>(api);
     getIt.registerSingleton<Auth>(FakeAuth(models.Session(sessionID: [1])));
     getIt.registerSingleton<repo.Repositories>(FakeRepositories(deviceSessions));
@@ -160,6 +162,14 @@ final class FakeRepositories implements repo.Repositories {
   final FakeDeviceSessions deviceSessions;
 
   const FakeRepositories(this.deviceSessions);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class FakeUtils implements Utils {
+  @override
+  Future<bool> hasNetwork() async => true;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

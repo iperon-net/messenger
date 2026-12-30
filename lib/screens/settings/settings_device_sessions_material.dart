@@ -12,6 +12,7 @@ import '../../i18n/translations.g.dart';
 import '../../platform.dart';
 import 'device_link_material.dart';
 import 'device_os.dart';
+import 'settings_device_session_common.dart' show deviceSessionRoute;
 import '../../themes.dart';
 
 class SettingsDeviceSessionsMaterial extends StatefulWidget {
@@ -73,7 +74,9 @@ class _SettingsDeviceSessionsMaterial extends State<SettingsDeviceSessionsMateri
                         margin: const EdgeInsets.symmetric(horizontal: 12),
                         child: Column(
                           children: [
+                            // Нажатие на устройство — экран «Сеанс» (план 41).
                             ListTile(
+                              onTap: () => openFromList(context, deviceSessionRoute(currentSession)),
                               leading: _deviceLeading(currentSession.os),
                               title: Column(
                                 spacing: 4,
@@ -173,6 +176,7 @@ class _SettingsDeviceSessionsMaterial extends State<SettingsDeviceSessionsMateri
                                     ],
                                   ),
                                   child: ListTile(
+                                    onTap: () => openFromList(context, deviceSessionRoute(deviceSession)),
                                     leading: _deviceLeading(deviceSession.os),
                                     title: Column(
                                       spacing: 4,

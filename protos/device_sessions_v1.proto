@@ -17,6 +17,18 @@ message DeviceSessions {
     string appBuildNumber = 7;
     string LocationEnglish = 8;
     string LocationRussian = 9;
+
+    // Дата первого входа (создания сессии) — «Дата первого входа» на экране
+    // «Сеанса». У сервера поле было всегда, в выдачу не уходило.
+    google.protobuf.Timestamp createdAt = 10;
+    // «Принимать на этом устройстве»: пользователь выключил на этой сессии
+    // новые секретные чаты / входящие звонки. false (у старых сессий поля нет)
+    // — принимает. Меняются DeviceSessionsUpdate; сервер перестаёт
+    // доставлять такой сессии новые запросы секретных чатов и CALL_RING (плюс
+    // incoming call-push). Существующие секретные чаты и остальные сигналы
+    // звонка доставляются как раньше.
+    bool secretChatsDisabled = 11;
+    bool callsDisabled = 12;
   }
 
   message Request {}
@@ -30,6 +42,20 @@ message DeviceSessions {
 message DeviceSessionsTerminate {
   message Request {
     repeated bytes sessionID = 1;
+  }
+  message Response {}
+}
+
+// «Принимать на этом устройстве»: выключить/включить на своей сессии новые
+// секретные чаты и входящие звонки. Зашифрованный unary в стриме; сессия должна
+// принадлежать тому же пользователю (иначе NotFound). Незаданное (optional)
+// поле не меняется. После смены сервер рассылает всем сессиям пользователя
+// свежий DEVICE_SESSIONS.
+message DeviceSessionsUpdate {
+  message Request {
+    bytes sessionID = 1;
+    optional bool secretChatsDisabled = 2;
+    optional bool callsDisabled = 3;
   }
   message Response {}
 }

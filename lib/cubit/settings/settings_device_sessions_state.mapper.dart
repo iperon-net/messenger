@@ -59,6 +59,13 @@ class SettingsDeviceSessionsStateMapper
     opt: true,
     def: '',
   );
+  static bool _$synced(SettingsDeviceSessionsState v) => v.synced;
+  static const Field<SettingsDeviceSessionsState, bool> _f$synced = Field(
+    'synced',
+    _$synced,
+    opt: true,
+    def: false,
+  );
 
   @override
   final MappableFields<SettingsDeviceSessionsState> fields = const {
@@ -66,6 +73,7 @@ class SettingsDeviceSessionsStateMapper
     #deviceSessions: _f$deviceSessions,
     #requestStatus: _f$requestStatus,
     #error: _f$error,
+    #synced: _f$synced,
   };
 
   static SettingsDeviceSessionsState _instantiate(DecodingData data) {
@@ -74,6 +82,7 @@ class SettingsDeviceSessionsStateMapper
       deviceSessions: data.dec(_f$deviceSessions),
       requestStatus: data.dec(_f$requestStatus),
       error: data.dec(_f$error),
+      synced: data.dec(_f$synced),
     );
   }
 
@@ -162,6 +171,7 @@ abstract class SettingsDeviceSessionsStateCopyWith<
     List<DeviceSessionsModel>? deviceSessions,
     Status? requestStatus,
     String? error,
+    bool? synced,
   });
   SettingsDeviceSessionsStateCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
@@ -202,12 +212,14 @@ class _SettingsDeviceSessionsStateCopyWithImpl<$R, $Out>
     List<DeviceSessionsModel>? deviceSessions,
     Status? requestStatus,
     String? error,
+    bool? synced,
   }) => $apply(
     FieldCopyWithData({
       if (status != null) #status: status,
       if (deviceSessions != null) #deviceSessions: deviceSessions,
       if (requestStatus != null) #requestStatus: requestStatus,
       if (error != null) #error: error,
+      if (synced != null) #synced: synced,
     }),
   );
   @override
@@ -217,6 +229,7 @@ class _SettingsDeviceSessionsStateCopyWithImpl<$R, $Out>
         deviceSessions: data.get(#deviceSessions, or: $value.deviceSessions),
         requestStatus: data.get(#requestStatus, or: $value.requestStatus),
         error: data.get(#error, or: $value.error),
+        synced: data.get(#synced, or: $value.synced),
       );
 
   @override

@@ -1201,19 +1201,7 @@ class API {
 
         List<models.DeviceSessionsModel> deviceSessionsModel = [];
         for (final item in payload.results) {
-          deviceSessionsModel.add(
-            models.DeviceSessionsModel(
-              sessionID: Uint8List.fromList(item.sessionID),
-              updateAt: item.updateAt.toDateTime(),
-              deviceModel: item.deviceModel,
-              os: item.os,
-              osVersion: item.osVersion,
-              appVersion: item.appVersion,
-              appBuildNumber: item.appBuildNumber,
-              locationEnglish: item.locationEnglish,
-              locationRussian: item.locationRussian,
-            ),
-          );
+          deviceSessionsModel.add(models.DeviceSessionsModel.fromDeviceSession(item));
         }
         logger.debug(deviceSessionsModel);
         await repositories.deviceSessions.deleteAndCreate(deviceSessionsModel: deviceSessionsModel, userID: session.userID);
