@@ -28,13 +28,22 @@ class TicketsCubit extends Cubit<TicketsState> {
   StreamSubscription<void>? _changes;
   StreamSubscription<ApiConnectionStatus>? _connection;
 
+  /// Минимальная пауза между автоматическими обновлениями списка.
+  static const autoRefreshInterval = Duration(seconds: 30);
+  DateTime _lastAutoRefresh = DateTime.fromMillisecondsSinceEpoch(0);
+
   Future<void> initialization() async {
     emit(state.copyWith(status: Status.loading));
     _changes = repositories.db.onChange(const ['tickets'], triggerImmediately: false).listen((_) => unawaited(_reload()));
     // Стрим снова открыт — свежий список: изменения, пришедшие без нас (без
-    // сети, в фоне), иначе ждали бы ручного обновления.
+    // сети, в фоне), иначе ждали бы ручного обновления. Статус дёргается на
+    // каждый входящий пакет, в том числе на ответ на сам список: без паузы
+    // ответ порождал бы следующий refresh (инцидент 0.0.748).
     _connection = api.connectionStatusStream.listen((status) {
       if (status != ApiConnectionStatus.connected) return;
+      final now = DateTime.now();
+      if (now.difference(_lastAutoRefresh) < autoRefreshInterval) return;
+      _lastAutoRefresh = now;
       unawaited(refresh());
     });
     await _load();

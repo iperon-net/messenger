@@ -42,8 +42,14 @@ class SettingsCubit extends Cubit<SettingsState> {
     _tickets = repositories.db.onChange(const ['tickets']).listen((_) => unawaited(_reloadTicketsUnread()));
     // Стрим снова открыт — список и бейдж догоняют ответы поддержки, пришедшие
     // без нас (без сети, в фоне).
+    // Статус дёргается на каждый входящий пакет, в том числе на ответ на сам
+    // список: без паузы ответ порождал бы следующий refresh (инцидент 0.0.748).
     _ticketsConnection = api.connectionStatusStream.listen((status) {
-      if (status == ApiConnectionStatus.connected) unawaited(_refreshTickets());
+      if (status != ApiConnectionStatus.connected) return;
+      final now = DateTime.now();
+      if (now.difference(_lastAutoTicketsRefresh) < autoTicketsRefreshInterval) return;
+      _lastAutoTicketsRefresh = now;
+      unawaited(_refreshTickets());
     });
     await _loadTicketsUnread();
 
@@ -86,6 +92,10 @@ class SettingsCubit extends Cubit<SettingsState> {
   /// быть свежее.
   Future<void>? _ticketsRefresh;
   bool _ticketsRefreshQueued = false;
+
+  /// Минимальная пауза между автоматическими обновлениями бейджа обращений.
+  static const autoTicketsRefreshInterval = Duration(seconds: 30);
+  DateTime _lastAutoTicketsRefresh = DateTime.fromMillisecondsSinceEpoch(0);
 
   Future<void> _refreshTickets() {
     final running = _ticketsRefresh;
