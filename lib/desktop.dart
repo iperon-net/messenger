@@ -142,8 +142,9 @@ abstract final class Desktop {
   /// сборке выключено (debug, нет ключа Sparkle).
   static Future<String?> latestVersion() => _invoke<String>('latestVersion');
 
-  /// Жив ли автообновитель (Sparkle): `false` — обновление из приложения
-  /// невозможно (debug, сборка без ключа), вести на скачивание DMG.
+  /// Жив ли автообновитель (Sparkle, WinSparkle): `false` — обновление из
+  /// приложения невозможно (debug, сборка без ключа), вести на скачивание
+  /// установщика с сайта.
   static Future<bool> updatesEnabled() async => await _invoke<bool>('updatesEnabled') ?? false;
 
   static Future<bool> launchAtLogin() async => await _invoke<bool>('launchAtLogin') ?? false;

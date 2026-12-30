@@ -22,4 +22,9 @@ void main() {
     expect(apkDownloadUri([]).toString(), 'https://download.iperon.net/android/Iperon-arm64-v8a.apk');
     expect(apkDownloadUri(['riscv64']).toString(), 'https://download.iperon.net/android/Iperon-arm64-v8a.apk');
   });
+
+  test('ссылка на установщик десктопа — по платформе', () {
+    expect(desktopDownloadUri(windows: false).toString(), 'https://download.iperon.net/macos/Iperon.dmg');
+    expect(desktopDownloadUri(windows: true).toString(), 'https://download.iperon.net/windows/Iperon.exe');
+  });
 }
