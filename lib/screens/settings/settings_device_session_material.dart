@@ -1,6 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:material_ui/material_ui.dart' hide ConnectionState;
+import 'package:material_ui/material_ui.dart';
 import 'package:messenger/constants.dart';
 
 import '../../cubit.dart';
@@ -109,35 +109,25 @@ class SettingsDeviceSessionMaterial extends StatelessWidget {
     );
   }
 
-  Widget _missing(BuildContext context, SettingsDeviceSessionsState state) => BlocBuilder<ConnectionCubit, ConnectionState>(
-    buildWhen: (previous, current) => previous.connection != current.connection,
-    builder: (context, connection) {
-      final status = connection.connection;
-      final label = switch (status) {
-        ConnectionStatusModel.waitingForNetwork => context.t.componentsConnectionTitle.waitingForNetwork,
-        _ => context.t.componentsConnectionTitle.connecting,
-      };
-      final secondary = TextStyle(fontSize: AppFontSizes.body, color: Theme.of(context).colorScheme.onSurfaceVariant);
-      return switch (deviceSessionMissing(synced: state.synced, connection: status)) {
-        // Пришёл снимок, а сессии в нём нет — её завершили с другого устройства.
-        DeviceSessionMissing.notFound => Center(child: Text(context.t.screenSettingsDevices.sessionNotFound, style: secondary)),
-        DeviceSessionMissing.syncing => const Center(child: CircularProgressIndicator()),
-        DeviceSessionMissing.offline => switch (status) {
-          ConnectionStatusModel.waitingForNetwork => Center(child: Text(label, style: secondary)),
-          _ => Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 12,
-              children: [
-                const CircularProgressIndicator(),
-                Text(label, style: secondary),
-              ],
-            ),
-          ),
-        },
-      };
-    },
-  );
+  Widget _missing(BuildContext context, SettingsDeviceSessionsState state) {
+    final secondary = TextStyle(fontSize: AppFontSizes.body, color: Theme.of(context).colorScheme.onSurfaceVariant);
+    return switch (deviceSessionMissing(synced: state.synced)) {
+      // Пришёл снимок, а сессии в нём нет — её завершили с другого устройства.
+      DeviceSessionMissing.notFound => Center(child: Text(context.t.screenSettingsDevices.sessionNotFound, style: secondary)),
+      // Кэша нет, снимок ещё не дошёл — ждём; при переподключении кубит
+      // переспросит снимок сам.
+      DeviceSessionMissing.syncing => Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 12,
+          children: [
+            const CircularProgressIndicator(),
+            Text(context.t.componentsConnectionTitle.connecting, style: secondary),
+          ],
+        ),
+      ),
+    };
+  }
 
   Widget _body(BuildContext context, SettingsDeviceSessionsState state, DeviceSessionsModel session) {
     final t = context.t.screenSettingsDevices;

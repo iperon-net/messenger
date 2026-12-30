@@ -10,9 +10,6 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart' as m;
 import 'package:messenger/api.dart';
 import 'package:messenger/auth.dart';
-import 'package:messenger/constants.dart' show Status;
-import 'package:messenger/cubit/connection_cubit.dart';
-import 'package:messenger/cubit/connection_state.dart' as cs;
 import 'package:messenger/cubit/settings/settings_device_sessions_cubit.dart';
 import 'package:messenger/di.dart';
 import 'package:messenger/i18n/translations.g.dart';
@@ -35,7 +32,6 @@ void main() {
   late FakeApi api;
   late FakeUtils utils;
   late FakeDeviceSessions deviceSessions;
-  late FakeConnectionCubit connection;
   late SettingsDeviceSessionsCubit cubit;
 
   const currentHex = '01';
@@ -84,7 +80,6 @@ void main() {
     getIt.registerSingleton<Auth>(FakeAuth(models.Session(sessionID: [1])));
     getIt.registerSingleton<repo.Repositories>(FakeRepositories(deviceSessions));
     getIt.registerSingleton<Utils>(utils);
-    connection = FakeConnectionCubit();
     cubit = SettingsDeviceSessionsCubit();
     await cubit.initialization();
     // Свежий снимок с сервера: до него экран «Сеанс» ждёт (кэш пуст).
@@ -95,7 +90,6 @@ void main() {
 
   tearDown(() async {
     await cubit.close();
-    await connection.close();
     await api.dispose();
     await getIt.reset();
   });
@@ -106,12 +100,10 @@ void main() {
     required String hex,
     bool pushed = false,
     SettingsDeviceSessionsCubit? underTest,
+    bool settle = true,
   }) async {
     final screen = material ? SettingsDeviceSessionMaterial(sessionHex: hex) : SettingsDeviceSessionCupertino(sessionHex: hex);
-    final page = BlocProvider<ConnectionCubit>.value(
-      value: connection,
-      child: BlocProvider<SettingsDeviceSessionsCubit>.value(value: underTest ?? cubit, child: screen),
-    );
+    final page = BlocProvider<SettingsDeviceSessionsCubit>.value(value: underTest ?? cubit, child: screen);
     // pushed — экран открывается маршрутом поверх хоста: есть что закрывать
     // после завершения сеанса.
     final home = pushed ? _OpenButton(page) : page;
@@ -124,7 +116,12 @@ void main() {
         child: material ? m.MaterialApp(home: home) : c.CupertinoApp(home: home),
       ),
     );
-    await tester.pumpAndSettle();
+    // settle: false — экран ожидания с индикатором не успокаивается никогда.
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump();
+    }
     if (pushed) {
       await tester.tap(find.byKey(_OpenButton.openKey));
       await tester.pumpAndSettle();
@@ -214,27 +211,19 @@ void main() {
       expect(find.text(t.screenSettingsDevices.terminateDeviceSession), findsOneWidget);
     });
 
-    testWidgets('$platform: в кэше сессии нет — статус соединения, индикатор, затем «уже завершён»', (tester) async {
+    testWidgets('$platform: в кэше сессии нет — индикатор, затем «уже завершён»', (tester) async {
       final freshCubit = SettingsDeviceSessionsCubit();
       addTearDown(freshCubit.close);
       await freshCubit.initialization();
       Finder spinner() => material ? find.byType(m.CircularProgressIndicator) : find.byType(c.CupertinoActivityIndicator);
       Finder missing() => find.text(t.screenSettingsDevices.sessionNotFound);
 
-      // Нет сети: крутить индикатор бессмысленно — статус соединения.
-      connection.setConnection(cs.ConnectionStatusModel.waitingForNetwork);
-      await pumpScreen(tester, material: material, hex: otherHex, underTest: freshCubit);
-      expect(find.text(t.componentsConnectionTitle.waitingForNetwork), findsOneWidget);
-      expect(spinner(), findsNothing);
-      expect(missing(), findsNothing);
-
-      // Сеть появилась — ждём ответа сервера.
-      connection.setConnection(cs.ConnectionStatusModel.connected);
-      // Событие кубита доставляется микротаском, кадр — следующим pump.
-      await tester.pump();
+      // Кэша нет, снимок не дошёл — ждём (экран с индикатором не «успокаивается»).
+      await pumpScreen(tester, material: material, hex: otherHex, underTest: freshCubit, settle: false);
       await tester.pump();
       expect(spinner(), findsOneWidget);
-      expect(find.text(t.componentsConnectionTitle.waitingForNetwork), findsNothing);
+      expect(find.text(t.componentsConnectionTitle.connecting), findsOneWidget);
+      expect(missing(), findsNothing);
 
       // Пришёл снимок, а сессии в нём нет — её завершили с другого устройства.
       api.emitMessage(MessageType.DEVICE_SESSIONS, DeviceSessions_Response(results: [phone()]).writeToBuffer());
@@ -248,9 +237,9 @@ void main() {
       final slowCubit = SettingsDeviceSessionsCubit(syncTimeout: const Duration(milliseconds: 100));
       addTearDown(slowCubit.close);
       await slowCubit.initialization();
-      // Пустой кэш без сети — без индикатора, иначе pumpAndSettle не успокоится.
-      connection.setConnection(cs.ConnectionStatusModel.waitingForNetwork);
-      await pumpScreen(tester, material: material, hex: otherHex, underTest: slowCubit);
+      // Пустой кэш без снимка — вместо него индикатор, иначе pumpAndSettle
+      // не успокоится.
+      await pumpScreen(tester, material: material, hex: otherHex, underTest: slowCubit, settle: false);
       api.emitMessage(MessageType.DEVICE_SESSIONS, DeviceSessions_Response(results: [phone(), mac]).writeToBuffer());
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pumpAndSettle();
@@ -412,10 +401,4 @@ final class FakeUtils implements Utils {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// Статус соединения экрана «Сеанс»: без сессии в кэше он решает, ждать
-/// ответа (индикатор) или показать статус соединения.
-final class FakeConnectionCubit extends ConnectionCubit {
-  void setConnection(cs.ConnectionStatusModel status) => emit(cs.ConnectionState(status: Status.success, connection: status));
 }

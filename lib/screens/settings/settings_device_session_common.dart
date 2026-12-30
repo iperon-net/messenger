@@ -1,6 +1,5 @@
 import 'package:intl/intl.dart';
 
-import '../../cubit.dart';
 import '../../i18n/translations.g.dart';
 import '../../models.dart';
 import 'device_os.dart';
@@ -34,12 +33,9 @@ bool deviceSessionAcceptsSecretChats(DeviceSessionsModel session) => switch (osN
 
 /// Чего не хватает экрану «Сеанс», когда сессии нет ни в кэше, ни в снимке.
 enum DeviceSessionMissing {
-  /// Снимок ещё не пришёл, соединение в норме — ждём ответа.
+  /// Снимок ещё не пришёл — ждём ответа (кубит перезапрашивает снимок при
+  /// переподключении стрима).
   syncing,
-
-  /// Соединения нет: крутить индикатор бессмысленно — показываем статус
-  /// соединения; снимок придёт сам при переподключении.
-  offline,
 
   /// Пришёл свежий снимок, а сессии в нём нет — её завершили с другого
   /// устройства.
@@ -47,13 +43,8 @@ enum DeviceSessionMissing {
 }
 
 /// Сессия из кэша SQLite показывается сразу, offline тоже — свежий снимок
-/// придёт push-ем. Пока её нет: пришёл снимок ([synced]) — сессии больше нет;
-/// иначе ждём ответа, если соединение в норме, либо показываем статус соединения.
-DeviceSessionMissing deviceSessionMissing({required bool synced, required ConnectionStatusModel connection}) => switch (synced) {
-  true => DeviceSessionMissing.notFound,
-  false when connection == ConnectionStatusModel.connected => DeviceSessionMissing.syncing,
-  _ => DeviceSessionMissing.offline,
-};
+/// придёт push-ем. Пока её нет и снимок не дошёл — ждём.
+DeviceSessionMissing deviceSessionMissing({required bool synced}) => synced ? DeviceSessionMissing.notFound : DeviceSessionMissing.syncing;
 
 /// Строки сведений экрана «Сеанс».
 class DeviceSessionDetails {

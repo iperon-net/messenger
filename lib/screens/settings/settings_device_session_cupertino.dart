@@ -1,4 +1,4 @@
-import 'package:cupertino_ui/cupertino_ui.dart' hide ConnectionState;
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:messenger/constants.dart';
@@ -125,35 +125,25 @@ class SettingsDeviceSessionCupertino extends StatelessWidget {
     );
   }
 
-  Widget _missing(BuildContext context, SettingsDeviceSessionsState state) => BlocBuilder<ConnectionCubit, ConnectionState>(
-    buildWhen: (previous, current) => previous.connection != current.connection,
-    builder: (context, connection) {
-      final status = connection.connection;
-      final label = switch (status) {
-        ConnectionStatusModel.waitingForNetwork => context.t.componentsConnectionTitle.waitingForNetwork,
-        _ => context.t.componentsConnectionTitle.connecting,
-      };
-      final secondary = TextStyle(fontSize: AppFontSizes.body, color: CupertinoColors.secondaryLabel);
-      return switch (deviceSessionMissing(synced: state.synced, connection: status)) {
-        // Пришёл снимок, а сессии в нём нет — её завершили с другого устройства.
-        DeviceSessionMissing.notFound => Center(child: Text(context.t.screenSettingsDevices.sessionNotFound, style: secondary)),
-        DeviceSessionMissing.syncing => const Center(child: CupertinoActivityIndicator()),
-        DeviceSessionMissing.offline => switch (status) {
-          ConnectionStatusModel.waitingForNetwork => Center(child: Text(label, style: secondary)),
-          _ => Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 8,
-              children: [
-                const CupertinoActivityIndicator(),
-                Text(label, style: secondary),
-              ],
-            ),
-          ),
-        },
-      };
-    },
-  );
+  Widget _missing(BuildContext context, SettingsDeviceSessionsState state) {
+    final secondary = TextStyle(fontSize: AppFontSizes.body, color: CupertinoColors.secondaryLabel);
+    return switch (deviceSessionMissing(synced: state.synced)) {
+      // Пришёл снимок, а сессии в нём нет — её завершили с другого устройства.
+      DeviceSessionMissing.notFound => Center(child: Text(context.t.screenSettingsDevices.sessionNotFound, style: secondary)),
+      // Кэша нет, снимок ещё не дошёл — ждём; при переподключении кубит
+      // переспросит снимок сам.
+      DeviceSessionMissing.syncing => Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 8,
+          children: [
+            const CupertinoActivityIndicator(),
+            Text(context.t.componentsConnectionTitle.connecting, style: secondary),
+          ],
+        ),
+      ),
+    };
+  }
 
   Widget _body(BuildContext context, SettingsDeviceSessionsState state, DeviceSessionsModel session) {
     final t = context.t.screenSettingsDevices;
@@ -175,7 +165,9 @@ class SettingsDeviceSessionCupertino extends StatelessWidget {
                 width: 64,
                 height: 64,
                 decoration: BoxDecoration(color: deviceOsColor(session.os), borderRadius: BorderRadius.circular(16)),
-                child: Center(child: FaIcon(deviceOsIcon(session.os), size: 28, color: ThemesCupertino.onAccent(context))),
+                // Плашка — фиксированный насыщенный цвет (не акцент темы):
+                // значок белый в обеих темах, как в списке «Устройств».
+                child: Center(child: FaIcon(deviceOsIcon(session.os), size: 28, color: CupertinoColors.white)),
               ),
               Text(
                 session.deviceModel,
