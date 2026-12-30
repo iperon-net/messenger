@@ -1,0 +1,189 @@
+name: Windows build
+
+# Ручная сборка Windows-клиента x64 (docs/plans/39-windows-client.md, шаг 4):
+# Actions → Windows build → Run workflow. Release-сборка на windows-latest со
+# смоук-тестом; результат — ZIP-артефакт (exe, DLL плагинов и нативных ассетов,
+# data/, VC++ runtime), без установщика и без публикации — установщик, WinSparkle
+# и общий релиз приходят этапами 6, 17 и 18 плана.
+#
+# Шаги shell — bash (Git Bash на раннере), как в macOS-workflow; смоук и
+# работа с процессами — pwsh.
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_name:
+        description: "Версия (X.Y.Z) — в ресурсы PE"
+        required: true
+        default: "0.0.0"
+      build_number:
+        description: "Номер сборки: строковая версия PE X.Y.Z+N целиком, числовая — N % 100 в четвёртой части"
+        required: true
+        default: "1"
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: "3.50.0"
+
+jobs:
+  windows:
+    name: Build (x64) and smoke test
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Enable Developer Mode
+        # Плагины подключаются симлинками (flutter_plugins.dart): без права на
+        # симлинки сборка падает с «Building with plugins requires symlink
+        # support». Раннер и так работает с повышенными правами — шаг на всякий
+        # случай, идемпотентный.
+        shell: pwsh
+        run: |
+          $key = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock"
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name AllowDevelopmentWithoutDevLicense -PropertyType DWord -Value 1 -Force | Out-Null
+
+      - name: Restore config files
+        env:
+          FIREBASE_OPTIONS_DART_BASE64: ${{ secrets.FIREBASE_OPTIONS_DART_BASE64 }}
+        run: |
+          set -euo pipefail
+          # На Windows Firebase нет, но firebase_options.dart импортируется
+          # общим кодом. .env-файлы объявлены ассетами — без них сборка падает.
+          echo "$FIREBASE_OPTIONS_DART_BASE64" | base64 --decode > lib/firebase_options.dart
+          # Сгенерированный файл не отформатирован — линтер падает на нём.
+          dart format lib/firebase_options.dart >/dev/null
+          touch .env .env.development
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build Windows app
+        env:
+          BUILD_NAME: ${{ inputs.build_name }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          set -euo pipefail
+          # Секунды — в лог: время холодной сборки (без кэшей плагинов) —
+          # в итоги спайка плана 39.
+          start=$(date +%s)
+          flutter build windows --release --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
+          echo "build: $(( $(date +%s) - start )) s"
+
+      - name: Copy VC++ runtime next to the exe
+        # Flutter не кладёт msvcp140/vcruntime140/vcruntime140_1 рядом с exe, а
+        # на чистой машине их нет — приложению нужен app-local runtime. Берём из
+        # установленной Visual Studio (vswhere).
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Redist.14.Latest -property installationPath
+          if (-not $vs) { throw "Visual Studio C++ redistributable not found" }
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC" -Directory | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+          $source = "$($crt.FullName)\x64\Microsoft.VC143.CRT"
+          $dest = "build\windows\x64\runner\Release"
+          foreach ($dll in "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
+            Copy-Item (Join-Path $source $dll) $dest
+          }
+          "VC++ runtime: $($crt.Name) → $dest"
+
+      - name: Smoke test
+        # Инвентаризация сборки, запуск, первый кадр, 20 с жизни, завершение.
+        # Окно показывается только после первого кадра (SetNextFrameCallback →
+        # Show в раннере), поэтому ненулевой MainWindowHandle = «первый кадр
+        # отрисован». Release-сборка ходит на прод как неавторизованный клиент
+        # (экран QR просит токен) — допустимо.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = (Resolve-Path "build\windows\x64\runner\Release").Path
+          $exe = Join-Path $dir "Iperon.exe"
+          if (-not (Test-Path $exe)) { throw "Iperon.exe not found in $dir" }
+
+          # Плагины и нативные ассеты лежат рядом с exe — каталога plugins/ нет.
+          $files = Get-ChildItem $dir -File
+          "{0} files, {1:N1} MB next to the exe" -f $files.Count, (($files | Measure-Object Length -Sum).Sum / 1MB)
+          Get-ChildItem $dir -Filter *.dll | Sort-Object Name | ForEach-Object { "{0,-42} {1,9:N1} MB" -f $_.Name, ($_.Length / 1MB) }
+          foreach ($required in "flutter_windows.dll", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
+            if (-not (Test-Path (Join-Path $dir $required))) { throw "missing $required" }
+          }
+          # Крупнейшие файлы сборки — объём того, что скачивается при конфигурации
+          # (libwebrtc, Firebase C++ SDK, sqlite3mc, livekit_ffi, libsodium).
+          Get-ChildItem build -Recurse -File | Sort-Object Length -Descending | Select-Object -First 15 |
+            ForEach-Object { "{0,9:N1} MB  {1}" -f ($_.Length / 1MB), $_.FullName.Substring($PWD.Path.Length + 1) }
+
+          $start = Get-Date
+          $process = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru `
+            -RedirectStandardError "smoke-stderr.txt" -RedirectStandardOutput "smoke-stdout.txt"
+          try {
+            $deadline = $start.AddSeconds(60)
+            while ($process.MainWindowHandle -eq 0) {
+              Start-Sleep -Milliseconds 500
+              $process.Refresh()
+              if ($process.HasExited) { throw "Iperon exited early with code $($process.ExitCode)" }
+              if ((Get-Date) -gt $deadline) { throw "no window within 60 s" }
+            }
+            $seconds = [int]((Get-Date) - $start).TotalSeconds
+            # Заголовок окна задаёт раннер (Win32Window::Create(L"Iperon", …)).
+            # Иное окно — системный диалог, например о отсутствующей DLL: первый
+            # кадр не нарисован.
+            if ($process.MainWindowTitle -ne "Iperon") { throw "window '$($process.MainWindowTitle)' after $seconds s, expected 'Iperon'" }
+            "window 'Iperon' after $seconds s"
+            Start-Sleep -Seconds 20
+            $process.Refresh()
+            if ($process.HasExited) { throw "Iperon exited within 20 s after the first frame, code $($process.ExitCode)" }
+            "alive after 20 s"
+          } finally {
+            $process.Refresh()
+            if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+          }
+          Get-Content "smoke-stderr.txt", "smoke-stdout.txt" -ErrorAction SilentlyContinue
+
+      - name: Collect app logs
+        # Файловый лог приложения: path_provider строит каталог данных из
+        # ресурсов PE — %APPDATA%\<CompanyName>\<ProductName>.
+        shell: pwsh
+        if: always()
+        run: |
+          $logs = "$env:APPDATA\net.iperon\Iperon\logs"
+          if (Test-Path $logs) {
+            New-Item -ItemType Directory -Path "smoke-logs" -Force | Out-Null
+            Copy-Item $logs "smoke-logs\" -Recurse
+            Get-ChildItem "smoke-logs" -Recurse -File | ForEach-Object { $_.FullName }
+          } else {
+            "no app logs at $logs"
+          }
+
+      - name: Package
+        shell: pwsh
+        run: Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "Iperon-windows-x64.zip"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Iperon-windows-x64
+          path: |
+            Iperon-windows-x64.zip
+            smoke-logs/
+            smoke-stdout.txt
+            smoke-stderr.txt
+          retention-days: 14
