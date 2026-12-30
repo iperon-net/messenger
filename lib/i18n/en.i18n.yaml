@@ -1813,6 +1813,7 @@ dateTime:
   "sendFailed": "Message not sent: the chat isn't ready yet."
   "errorPremiumRequired": "Secret chats are available with Premium."
   "errorPeerUnsupported": "Your contact has no device that supports secret chats. Ask them to update the app."
+  "errorPeerDeclined": "Your contact doesn’t accept new secret chats."
   "errorDisabled": "Secret chats are unavailable right now."
   "errorFrozen": "Secret chats are temporarily paused."
   "errorPrivacyRestricted": "This person restricted who can message them."

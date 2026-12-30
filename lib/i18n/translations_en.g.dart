@@ -5339,6 +5339,9 @@ class Translations$secretChat$en {
 	/// en: 'Your contact has no device that supports secret chats. Ask them to update the app.'
 	String get errorPeerUnsupported => 'Your contact has no device that supports secret chats. Ask them to update the app.';
 
+	/// en: 'Your contact doesn’t accept new secret chats.'
+	String get errorPeerDeclined => 'Your contact doesn’t accept new secret chats.';
+
 	/// en: 'Secret chats are unavailable right now.'
 	String get errorDisabled => 'Secret chats are unavailable right now.';
 
@@ -7898,6 +7901,7 @@ extension on Translations {
 			'secretChat.sendFailed' => 'Message not sent: the chat isn\'t ready yet.',
 			'secretChat.errorPremiumRequired' => 'Secret chats are available with Premium.',
 			'secretChat.errorPeerUnsupported' => 'Your contact has no device that supports secret chats. Ask them to update the app.',
+			'secretChat.errorPeerDeclined' => 'Your contact doesn’t accept new secret chats.',
 			'secretChat.errorDisabled' => 'Secret chats are unavailable right now.',
 			'secretChat.errorFrozen' => 'Secret chats are temporarily paused.',
 			'secretChat.errorPrivacyRestricted' => 'This person restricted who can message them.',

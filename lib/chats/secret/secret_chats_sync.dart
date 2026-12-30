@@ -141,6 +141,10 @@ class SecretChatRequestException implements Exception {
   bool get isDisabled => error == 'secretChat.disabled';
   bool get isPremiumRequired => error == 'secretChat.premiumRequired';
   bool get isPeerUnsupported => error == 'secretChat.peerUnsupported';
+
+  /// У собеседника умеющие устройства есть, но «Новые секретные чаты» выключены
+  /// на всех (план 41-device-session-accept).
+  bool get isPeerDeclined => error == 'secretChat.peerDeclined';
   bool get isFrozen => error == 'secretChat.frozen';
 
   /// Файл сообщения сервер не прикрепил (пропал, не наш) — это сообщение не

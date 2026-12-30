@@ -67,6 +67,8 @@ Future<void> startSecretChat(BuildContext context, List<int> peerUserID) async {
         ? ts.errorPremiumRequired
         : e.isPeerUnsupported
         ? ts.errorPeerUnsupported
+        : e.isPeerDeclined
+        ? ts.errorPeerDeclined
         : e.isDisabled
         ? ts.errorDisabled
         : e.isFrozen

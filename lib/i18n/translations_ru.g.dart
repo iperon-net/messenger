@@ -2220,6 +2220,7 @@ class _Translations$secretChat$ru extends Translations$secretChat$en {
 	@override String get sendFailed => 'Сообщение не отправлено: чат ещё не готов.';
 	@override String get errorPremiumRequired => 'Секретные чаты доступны в Premium.';
 	@override String get errorPeerUnsupported => 'У собеседника нет устройства с поддержкой секретных чатов. Попросите его обновить приложение.';
+	@override String get errorPeerDeclined => 'Собеседник не принимает новые секретные чаты.';
 	@override String get errorDisabled => 'Секретные чаты сейчас недоступны.';
 	@override String get errorFrozen => 'Секретные чаты временно приостановлены.';
 	@override String get errorPrivacyRestricted => 'Собеседник ограничил, кто может ему писать.';
@@ -4338,6 +4339,7 @@ extension on TranslationsRu {
 			'secretChat.sendFailed' => 'Сообщение не отправлено: чат ещё не готов.',
 			'secretChat.errorPremiumRequired' => 'Секретные чаты доступны в Premium.',
 			'secretChat.errorPeerUnsupported' => 'У собеседника нет устройства с поддержкой секретных чатов. Попросите его обновить приложение.',
+			'secretChat.errorPeerDeclined' => 'Собеседник не принимает новые секретные чаты.',
 			'secretChat.errorDisabled' => 'Секретные чаты сейчас недоступны.',
 			'secretChat.errorFrozen' => 'Секретные чаты временно приостановлены.',
 			'secretChat.errorPrivacyRestricted' => 'Собеседник ограничил, кто может ему писать.',
