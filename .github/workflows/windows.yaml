@@ -1,10 +1,18 @@
 name: Windows build
 
-# Ручная сборка Windows-клиента x64 (docs/plans/39-windows-client.md, шаг 4):
-# Actions → Windows build → Run workflow. Release-сборка на windows-latest,
-# установщик Inno Setup (шаг 6) и два смоука — распакованной сборки и тихо
-# установленной копии; результат — ZIP со сборкой и установщик, без публикации:
-# WinSparkle и общий релиз приходят этапами 17 и 18 плана.
+# Windows-клиент x64 (docs/plans/39-windows-client.md, шаг 4). Два job'а:
+#
+#   dev        — сборка на время разработки: release-сборка, смоук, ZIP без
+#                установщика. Дерево CMake (build/windows/x64 — объекты
+#                плагинов, Firebase C++ SDK) и pub cache лежат в кэше, поэтому
+#                тёплая сборка не качает и не компилирует плагины заново.
+#                Запускается на каждый push в main, меняющий сборку, и вручную
+#                (Actions → Windows build → job = dev); артефакт ставится на
+#                тестовый ноутбук по SSH.
+#   installer  — полная проверка: холодная сборка, установщик Inno Setup
+#                (шаг 6), тихая установка, второй смоук, удаление. Только
+#                вручную (job = installer). WinSparkle и общий релиз —
+#                этапы 17 и 18 плана.
 #
 # Шаги shell — bash (Git Bash на раннере), как в macOS-workflow; смоук и
 # работа с процессами — pwsh.
@@ -12,6 +20,14 @@ name: Windows build
 on:
   workflow_dispatch:
     inputs:
+      job:
+        description: "Что запускать при ручном запуске"
+        type: choice
+        required: true
+        default: dev
+        options:
+          - dev
+          - installer
       build_name:
         description: "Версия (X.Y.Z) — в ресурсы PE"
         required: true
@@ -20,9 +36,20 @@ on:
         description: "Номер сборки: строковая версия PE X.Y.Z+N целиком, числовая — N % 100 в четвёртой части"
         required: true
         default: "1"
+  push:
+    branches: [main]
+    paths:
+      - "windows/**"
+      - "lib/**"
+      - "assets/**"
+      - "third_party/**"
+      - "pubspec.yaml"
+      - "pubspec.lock"
+      - "scripts/windows_*"
+      - ".github/workflows/windows.yaml"
 
 concurrency:
-  group: windows-build-${{ github.ref }}
+  group: windows-${{ github.event_name }}-${{ inputs.job || 'push' }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -32,10 +59,11 @@ env:
   FLUTTER_VERSION: "3.50.0"
 
 jobs:
-  windows:
-    name: Build (x64), installer and smoke tests
+  dev:
+    name: Dev build (x64)
+    if: github.event_name == 'push' || inputs.job != 'installer'
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -43,12 +71,44 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Runner image version
+        # Нужна в ключе кэша дерева CMake: путь к компилятору зашит в
+        # CMakeCache.txt, дерево другой версии образа не переиспользуем.
+        id: runner
+        run: echo "image=$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      - name: Restore CMake tree
+        # build/windows/x64 — объекты плагинов и Firebase C++ SDK (zip 913 МБ
+        # и распаковка в несколько ГБ: firebase_core качает его в
+        # CMAKE_BINARY_DIR при конфигурации). libwebrtc лежит в pub cache
+        # плагина, его кэширует pub cache. MSBuild сравнивает время файлов:
+        # исходники раннера (checkout) и изменившихся плагинов (новый pub cache)
+        # новее восстановленных объектов и перекомпилируются, остальное
+        # остаётся собранным. Ключ — pubspec.lock (версии плагинов) и
+        # windows/** (раннер); частичное совпадение (тот же Flutter и образ,
+        # другой lock) переиспользует SDK и объекты неизменённых плагинов.
+        uses: actions/cache@v6
+        with:
+          path: build/windows/x64
+          key: windows-cmake-x64-flutter-${{ env.FLUTTER_VERSION }}-image-${{ steps.runner.outputs.image }}-${{ hashFiles('pubspec.lock', 'windows/**') }}
+          restore-keys: windows-cmake-x64-flutter-${{ env.FLUTTER_VERSION }}-image-${{ steps.runner.outputs.image }}-
+
+      - name: Restore pub cache
+        # Пакеты и загрузка libwebrtc: flutter_webrtc кладёт архив и распаковку в
+        # свой каталог в pub cache. Без кэша `pub get` качает 50 с.
+        uses: actions/cache@v6
+        with:
+          path: ~\AppData\Local\Pub\Cache
+          key: windows-pub-flutter-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: windows-pub-flutter-${{ env.FLUTTER_VERSION }}-
+
       - name: Setup Flutter
+        # SDK не кэшируем: скачивается и распаковывается за минуту, а сохранение
+        # кэша в post-шаге стоило 4 минуты в спайке.
         uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: true
 
       - name: Enable Developer Mode
         # Плагины подключаются симлинками (flutter_plugins.dart): без права на
@@ -78,6 +138,100 @@ jobs:
 
       - name: Build Windows app
         env:
+          BUILD_NAME: ${{ inputs.build_name || '0.0.0' }}
+          BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
+        run: |
+          set -euo pipefail
+          start=$(date +%s)
+          flutter build windows --release --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
+          echo "build: $(( $(date +%s) - start )) s"
+
+      - name: Copy VC++ runtime next to the exe
+        shell: pwsh
+        run: ./scripts/windows_copy_crt.ps1
+
+      - name: Smoke test
+        # Запуск, первый кадр, 20 с жизни, завершение (scripts/windows_smoke.ps1).
+        # Release-сборка ходит на прод как неавторизованный клиент (экран QR
+        # просит токен) — допустимо.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = (Resolve-Path "build\windows\x64\runner\Release").Path
+          foreach ($required in "flutter_windows.dll", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
+            if (-not (Test-Path (Join-Path $dir $required))) { throw "missing $required" }
+          }
+          & ./scripts/windows_smoke.ps1 -Exe (Join-Path $dir "Iperon.exe")
+
+      - name: Collect app logs
+        # Файловый лог приложения: path_provider строит каталог данных из
+        # ресурсов PE — %APPDATA%\<CompanyName>\<ProductName>.
+        shell: pwsh
+        if: always()
+        run: |
+          $logs = "$env:APPDATA\net.iperon\Iperon\logs"
+          if (Test-Path $logs) {
+            New-Item -ItemType Directory -Path "smoke-logs" -Force | Out-Null
+            Copy-Item $logs "smoke-logs\" -Recurse
+          } else {
+            "no app logs at $logs"
+          }
+
+      - name: Package
+        shell: pwsh
+        run: Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "Iperon-windows-x64.zip"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Iperon-windows-x64-dev
+          path: |
+            Iperon-windows-x64.zip
+            smoke-logs/
+            smoke-stdout.txt
+            smoke-stderr.txt
+          retention-days: 14
+
+  installer:
+    name: Build (x64), installer and smoke tests
+    if: github.event_name == 'workflow_dispatch' && inputs.job == 'installer'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Enable Developer Mode
+        shell: pwsh
+        run: |
+          $key = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock"
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name AllowDevelopmentWithoutDevLicense -PropertyType DWord -Value 1 -Force | Out-Null
+
+      - name: Restore config files
+        env:
+          FIREBASE_OPTIONS_DART_BASE64: ${{ secrets.FIREBASE_OPTIONS_DART_BASE64 }}
+        run: |
+          set -euo pipefail
+          echo "$FIREBASE_OPTIONS_DART_BASE64" | base64 --decode > lib/firebase_options.dart
+          dart format lib/firebase_options.dart >/dev/null
+          touch .env .env.development
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build Windows app
+        env:
           BUILD_NAME: ${{ inputs.build_name }}
           BUILD_NUMBER: ${{ inputs.build_number }}
         run: |
@@ -89,31 +243,12 @@ jobs:
           echo "build: $(( $(date +%s) - start )) s"
 
       - name: Copy VC++ runtime next to the exe
-        # Flutter не кладёт msvcp140/vcruntime140/vcruntime140_1 рядом с exe, а
-        # на чистой машине их нет — приложению нужен app-local runtime. Берём из
-        # установленной Visual Studio (vswhere).
         shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          # Имя каталога набора зависит от версии Visual Studio (на раннере
-          # сейчас VS 18), поэтому ищем, а не предполагаем.
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Redist.14.Latest -property installationPath
-          if (-not $vs) { throw "Visual Studio C++ redistributable not found" }
-          $crt = Get-ChildItem "$vs\VC\Redist\MSVC" -Recurse -Directory -Filter "Microsoft.VC*.CRT" |
-            Where-Object { $_.Parent.Name -eq "x64" -and $_.Parent.Parent.Name -match "^\d" } |
-            Sort-Object { [version]$_.Parent.Parent.Name } -Descending | Select-Object -First 1
-          if (-not $crt) { throw "x64 CRT directory not found under $vs\VC\Redist\MSVC" }
-          $dest = "build\windows\x64\runner\Release"
-          foreach ($dll in "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
-            Copy-Item (Join-Path $crt.FullName $dll) $dest
-          }
-          "VC++ runtime: $($crt.FullName) → $dest"
+        run: ./scripts/windows_copy_crt.ps1
 
       - name: Smoke test (unpacked build)
         # Инвентаризация сборки, затем запуск, первый кадр, 20 с жизни,
-        # завершение (scripts/windows_smoke.ps1). Release-сборка ходит на прод
-        # как неавторизованный клиент (экран QR просит токен) — допустимо.
+        # завершение (scripts/windows_smoke.ps1).
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -200,8 +335,6 @@ jobs:
           }
 
       - name: Collect app logs
-        # Файловый лог приложения: path_provider строит каталог данных из
-        # ресурсов PE — %APPDATA%\<CompanyName>\<ProductName>.
         shell: pwsh
         if: always()
         run: |
