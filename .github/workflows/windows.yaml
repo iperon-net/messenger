@@ -1,10 +1,10 @@
 name: Windows build
 
 # Ручная сборка Windows-клиента x64 (docs/plans/39-windows-client.md, шаг 4):
-# Actions → Windows build → Run workflow. Release-сборка на windows-latest со
-# смоук-тестом; результат — ZIP-артефакт (exe, DLL плагинов и нативных ассетов,
-# data/, VC++ runtime), без установщика и без публикации — установщик, WinSparkle
-# и общий релиз приходят этапами 6, 17 и 18 плана.
+# Actions → Windows build → Run workflow. Release-сборка на windows-latest,
+# установщик Inno Setup (шаг 6) и два смоука — распакованной сборки и тихо
+# установленной копии; результат — ZIP со сборкой и установщик, без публикации:
+# WinSparkle и общий релиз приходят этапами 17 и 18 плана.
 #
 # Шаги shell — bash (Git Bash на раннере), как в macOS-workflow; смоук и
 # работа с процессами — pwsh.
@@ -33,7 +33,7 @@ env:
 
 jobs:
   windows:
-    name: Build (x64) and smoke test
+    name: Build (x64), installer and smoke tests
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:
@@ -110,18 +110,14 @@ jobs:
           }
           "VC++ runtime: $($crt.FullName) → $dest"
 
-      - name: Smoke test
-        # Инвентаризация сборки, запуск, первый кадр, 20 с жизни, завершение.
-        # Окно показывается только после первого кадра (SetNextFrameCallback →
-        # Show в раннере), поэтому ненулевой MainWindowHandle = «первый кадр
-        # отрисован». Release-сборка ходит на прод как неавторизованный клиент
-        # (экран QR просит токен) — допустимо.
+      - name: Smoke test (unpacked build)
+        # Инвентаризация сборки, затем запуск, первый кадр, 20 с жизни,
+        # завершение (scripts/windows_smoke.ps1). Release-сборка ходит на прод
+        # как неавторизованный клиент (экран QR просит токен) — допустимо.
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $dir = (Resolve-Path "build\windows\x64\runner\Release").Path
-          $exe = Join-Path $dir "Iperon.exe"
-          if (-not (Test-Path $exe)) { throw "Iperon.exe not found in $dir" }
 
           # Плагины и нативные ассеты лежат рядом с exe — каталога plugins/ нет.
           $files = Get-ChildItem $dir -File
@@ -135,32 +131,73 @@ jobs:
           Get-ChildItem build -Recurse -File | Sort-Object Length -Descending | Select-Object -First 15 |
             ForEach-Object { "{0,9:N1} MB  {1}" -f ($_.Length / 1MB), $_.FullName.Substring($PWD.Path.Length + 1) }
 
-          $start = Get-Date
-          $process = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru `
-            -RedirectStandardError "smoke-stderr.txt" -RedirectStandardOutput "smoke-stdout.txt"
+          & ./scripts/windows_smoke.ps1 -Exe (Join-Path $dir "Iperon.exe")
+
+      - name: Install Inno Setup
+        # Официальный установщик всегда отдаёт последний стабильный ISCC.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          curl.exe -fsSL -o innosetup.exe https://jrsoftware.org/download.php/is.exe
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup download failed with code $LASTEXITCODE" }
+          $setup = Start-Process -FilePath "$PWD\innosetup.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Inno Setup install failed with code $($setup.ExitCode)" }
+
+      - name: Build installer
+        # Версии — как в ресурсах PE приложения: строка X.Y.Z+N, числовая —
+        # N % 100 четвёртой частью (windows/runner/CMakeLists.txt).
+        shell: pwsh
+        env:
+          BUILD_NAME: ${{ inputs.build_name }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}", "$env:ProgramFiles" -Directory -Filter "Inno Setup*" |
+            ForEach-Object { Join-Path $_.FullName "ISCC.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { throw "ISCC.exe not found" }
+          $appVersion = "$env:BUILD_NAME+$env:BUILD_NUMBER"
+          $appVersionNumber = "$env:BUILD_NAME.$(([int]$env:BUILD_NUMBER) % 100)"
+          "installer version: $appVersion ($appVersionNumber)"
+          & $iscc "/Qp" "/DMyAppVersion=$appVersion" "/DMyAppVersionNumber=$appVersionNumber" "windows\installer\Iperon.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with code $LASTEXITCODE" }
+          Get-ChildItem "build\windows\installer" -File | ForEach-Object { "{0,-42} {1,9:N1} MB" -f $_.Name, ($_.Length / 1MB) }
+
+      - name: Install silently, smoke test the installed copy, uninstall
+        # Per-user установка без UAC (PrivilegesRequired=lowest): каталог
+        # установки читаем из HKCU, проверяем, что *.lib/*.exp не поставились и
+        # ярлык «Пуска» на месте; установленная копия проходит тот же смоук.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installer = (Resolve-Path "build\windows\installer\IperonSetup.exe").Path
+          $log = "$PWD\install.log"
+          $setup = Start-Process -FilePath $installer -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-","/LOG=$log" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "installer exit code $($setup.ExitCode)" }
+
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{50B57EC7-4489-4D32-8921-8EF8620B2594}_is1"
+          $install = Get-ItemProperty $key
+          "installed to: $($install.InstallLocation), version $($install.DisplayVersion)"
+          $installed = Join-Path $install.InstallLocation "Iperon.exe"
+          if (-not (Test-Path $installed)) { throw "Iperon.exe not found in $($install.InstallLocation)" }
+          $dev = Get-ChildItem $install.InstallLocation -Recurse -File -Include *.lib, *.exp
+          if ($dev) { throw "development files installed: $(($dev.FullName | Select-Object -First 5) -join ', ')" }
+          $shortcut = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Iperon.lnk"
+          if (-not (Test-Path $shortcut)) { throw "Start Menu shortcut missing: $shortcut" }
+
           try {
-            $deadline = $start.AddSeconds(60)
-            while ($process.MainWindowHandle -eq 0) {
-              Start-Sleep -Milliseconds 500
-              $process.Refresh()
-              if ($process.HasExited) { throw "Iperon exited early with code $($process.ExitCode)" }
-              if ((Get-Date) -gt $deadline) { throw "no window within 60 s" }
-            }
-            $seconds = [int]((Get-Date) - $start).TotalSeconds
-            # Заголовок окна задаёт раннер (Win32Window::Create(L"Iperon", …)).
-            # Иное окно — системный диалог, например о отсутствующей DLL: первый
-            # кадр не нарисован.
-            if ($process.MainWindowTitle -ne "Iperon") { throw "window '$($process.MainWindowTitle)' after $seconds s, expected 'Iperon'" }
-            "window 'Iperon' after $seconds s"
-            Start-Sleep -Seconds 20
-            $process.Refresh()
-            if ($process.HasExited) { throw "Iperon exited within 20 s after the first frame, code $($process.ExitCode)" }
-            "alive after 20 s"
+            & ./scripts/windows_smoke.ps1 -Exe $installed -Stdout installed-stdout.txt -Stderr installed-stderr.txt
           } finally {
-            $process.Refresh()
-            if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+            # Установщик копирует uninstaller в %TEMP% и выходит — ждём, пока
+            # приложение действительно исчезнет.
+            $uninstaller = Join-Path $install.InstallLocation "uninstall\unins000.exe"
+            if (Test-Path $uninstaller) {
+              Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+            }
+            $deadline = (Get-Date).AddSeconds(60)
+            while ((Test-Path $installed) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 500 }
+            if (Test-Path $installed) { throw "uninstall left $installed" }
+            "uninstalled"
           }
-          Get-Content "smoke-stderr.txt", "smoke-stdout.txt" -ErrorAction SilentlyContinue
 
       - name: Collect app logs
         # Файловый лог приложения: path_provider строит каталог данных из
@@ -187,7 +224,11 @@ jobs:
           name: Iperon-windows-x64
           path: |
             Iperon-windows-x64.zip
+            build/windows/installer/IperonSetup.exe
+            install.log
             smoke-logs/
             smoke-stdout.txt
             smoke-stderr.txt
+            installed-stdout.txt
+            installed-stderr.txt
           retention-days: 14
