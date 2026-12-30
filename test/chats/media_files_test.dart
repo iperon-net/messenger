@@ -43,6 +43,25 @@ void main() {
     return file.path;
   }
 
+  test('setKeyboardPaste: вне iOS канал files не дёргается', () async {
+    // Тесты идут на macOS: перехват вставки есть только в iOS-раннере, и без
+    // гейта каждый фокус поля ввода писал в лог MissingPluginException.
+    expect(Platform.isIOS, isFalse);
+    const channel = MethodChannel('net.iperon.messenger/files');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await MediaFiles.setKeyboardPaste(true);
+    await MediaFiles.setKeyboardPaste(false);
+
+    expect(calls, isEmpty);
+  });
+
   test('фото + файл: порядок, типы и настоящее имя файла', () async {
     final photo = await file('paste_1.jpg');
     final document = await file('paste_2.bin');

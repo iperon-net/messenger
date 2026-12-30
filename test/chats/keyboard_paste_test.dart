@@ -22,6 +22,8 @@ void main() {
 
   setUp(() async {
     getIt.registerSingleton<Logger>(Logger());
+    // Перехват вставки — только iOS; сценарий фокуса прогоняется на macOS.
+    MediaFiles.keyboardPasteSupportedForTest = true;
     dir = await Directory.systemTemp.createTemp('keyboard_paste_test');
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     // Канал files: записываем вызовы (перехват включается/выключается).
@@ -41,6 +43,7 @@ void main() {
   tearDown(() async {
     calls.clear();
     MediaFiles.keyboardPasteTarget = null;
+    MediaFiles.keyboardPasteSupportedForTest = null;
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(const MethodChannel('net.iperon.messenger/files'), null);
     messenger.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), null);

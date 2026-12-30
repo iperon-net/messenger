@@ -72,10 +72,20 @@ class MediaFiles {
   /// Активное поле чата для вставки с клавиатуры iOS (см. [KeyboardPasteTarget]).
   static KeyboardPasteTarget? keyboardPasteTarget;
 
+  /// Перехват вставки — только iOS: в остальных раннерах обработчика нет
+  /// (Android отвечает пусто, macOS и Windows — без него). В тестах
+  /// подменяется ([keyboardPasteSupportedForTest]) — сценарий фокуса поля
+  /// прогоняется на любой платформе.
+  static bool get keyboardPasteSupported => keyboardPasteSupportedForTest ?? Platform.isIOS;
+
+  @visibleForTesting
+  static bool? keyboardPasteSupportedForTest;
+
   /// Включить/выключить перехват вставки в поле ввода iOS (подсказка
   /// «Вставить из …» iOS 27, ⌘V с фото или файлом): пока включено, вложения
   /// из буфера приходят событием keyboardPaste в [keyboardPasteTarget].
   static Future<void> setKeyboardPaste(bool enabled) async {
+    if (!keyboardPasteSupported) return;
     try {
       await _channel.invokeMethod<void>('setKeyboardPaste', {'dir': enabled ? await _pastePath() : null});
     } catch (error, stackTrace) {
