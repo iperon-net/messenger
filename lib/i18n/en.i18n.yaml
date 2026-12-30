@@ -1469,6 +1469,7 @@
   "title": "Calls"
   "empty": "Your calls will appear here"
   "emptyMissed": "No missed calls"
+  "comingSoon": "Calls will arrive in the next update"
   "permissionTitle": "Microphone access needed"
   "permissionMessage": "Allow microphone access to make and receive calls on Iperon."
   "notificationPermissionTitle": "Enable call notifications"

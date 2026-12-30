@@ -9,6 +9,7 @@ import '../../themes.dart';
 import '../../cubit.dart';
 import '../../desktop.dart';
 import '../../i18n/translations.g.dart';
+import '../../platform.dart';
 import '../../split_layout.dart';
 import '../../utils.dart';
 import '../../di.dart';
@@ -46,16 +47,18 @@ class SettingsGeneralMaterial extends StatelessWidget {
               child: Column(children: [option('Enter', false), option('$modifierKey + Enter', true)]),
             ),
             _hint(context, modifier ? t.newLineEnter : t.newLineShiftEnter),
-            // Микрофон и камера — отдельным экраном.
-            Card(
-              margin: const EdgeInsets.fromLTRB(12, 16, 12, 4),
-              child: ListTile(
-                leading: const Icon(Icons.call_outlined),
-                title: Text(t.calls),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.push('/settings/general/calls'),
+            // Микрофон и камера — отдельным экраном; только там, где есть звонки
+            // (Windows — позже, план 39, шаги 19–20).
+            if (AppPlatform.hasCalls)
+              Card(
+                margin: const EdgeInsets.fromLTRB(12, 16, 12, 4),
+                child: ListTile(
+                  leading: const Icon(Icons.call_outlined),
+                  title: Text(t.calls),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/settings/general/calls'),
+                ),
               ),
-            ),
             const Card(margin: EdgeInsets.fromLTRB(12, 16, 12, 4), child: _LaunchAtLoginTile()),
             const Card(margin: EdgeInsets.fromLTRB(12, 16, 12, 16), child: _UpdatesTile()),
           ],

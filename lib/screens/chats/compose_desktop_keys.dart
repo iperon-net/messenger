@@ -12,8 +12,8 @@ import '../../platform.dart';
 /// Enter); с настройкой «Общие → Отправка сообщения» = ⌘/Ctrl+Enter
 /// (`sendWithModifierEnter`) отправляет ⌘ (Mac) / Ctrl, а Enter переносит
 /// строку. ↑ в пустом поле — изменить последнее своё, Esc — отменить ответ /
-/// правку, ⌘/Ctrl+V — вставить картинку или файлы из буфера (текст — как
-/// обычно). На мобильных — только [child]. Перехватывает раньше поля:
+/// правку, ⌘V (Mac) / Ctrl+V — вставить картинку или файлы из буфера (текст —
+/// как обычно). На мобильных — только [child]. Перехватывает раньше поля:
 /// `Shortcuts` над ним срабатывают до `DefaultTextEditingShortcuts`
 /// приложения.
 class ComposeDesktopKeys extends StatelessWidget {
@@ -57,7 +57,9 @@ class ComposeDesktopKeys extends StatelessWidget {
         },
         const SingleActivator(LogicalKeyboardKey.arrowUp): const _EditLastIntent(),
         const SingleActivator(LogicalKeyboardKey.escape): const _EscapeIntent(),
-        const SingleActivator(LogicalKeyboardKey.keyV, meta: true): const _PasteIntent(),
+        // ⌘V — только Mac: на Windows клавиша Meta — это Win, а Win+V принадлежит
+        // системе (журнал буфера обмена); Ctrl+V работает везде.
+        if (mac) const SingleActivator(LogicalKeyboardKey.keyV, meta: true): const _PasteIntent(),
         const SingleActivator(LogicalKeyboardKey.keyV, control: true): const _PasteIntent(),
       },
       child: Actions(

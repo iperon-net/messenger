@@ -7,8 +7,10 @@ import 'package:permission_handler/permission_handler.dart';
 import '../../api.dart';
 import '../../auth.dart';
 import '../../constants.dart';
+import '../../desktop.dart';
 import '../../di.dart';
 import '../../logger.dart';
+import '../../platform.dart';
 import '../../protobuf.dart' as pb;
 import '../../repositories/repositories.dart';
 import '../../utils.dart';
@@ -174,11 +176,19 @@ class SettingsNotificationsCubit extends Cubit<SettingsNotificationsState> {
   }
 
   /// Статус системного разрешения без диалога (для предупреждения на экране).
+  /// Десктоп — через нативный канал ([Desktop.notificationAccess]): у
+  /// permission_handler там реализации нет.
   Future<void> checkPermission() async {
     try {
-      final status = await Permission.notification.status;
+      final bool granted;
+      if (AppPlatform.isDesktop) {
+        granted = await Desktop.notificationAccess() == MediaAccess.granted;
+      } else {
+        final status = await Permission.notification.status;
+        granted = status.isGranted || status.isProvisional;
+      }
       if (isClosed) return;
-      emit(state.copyWith(permissionMissing: !status.isGranted && !status.isProvisional));
+      emit(state.copyWith(permissionMissing: !granted));
     } catch (error, stackTrace) {
       logger.handle(error, stackTrace);
     }
@@ -188,11 +198,23 @@ class SettingsNotificationsCubit extends Cubit<SettingsNotificationsState> {
   /// системные настройки приложения.
   Future<void> requestPermission() async {
     try {
-      final status = await Permission.notification.status;
-      if (status.isPermanentlyDenied) {
-        await openAppSettings();
+      if (AppPlatform.isDesktop) {
+        switch (await Desktop.notificationAccess()) {
+          case MediaAccess.denied:
+            // Отказ: включить можно только в «Системные настройки → Уведомления».
+            await Desktop.openNotificationSettings();
+          case MediaAccess.notDetermined:
+            await Desktop.requestNotifications();
+          case MediaAccess.granted:
+            break;
+        }
       } else {
-        await Permission.notification.request();
+        final status = await Permission.notification.status;
+        if (status.isPermanentlyDenied) {
+          await openAppSettings();
+        } else {
+          await Permission.notification.request();
+        }
       }
     } catch (error, stackTrace) {
       logger.handle(error, stackTrace);

@@ -4280,6 +4280,9 @@ class Translations$screenCalls$en {
 	/// en: 'No missed calls'
 	String get emptyMissed => 'No missed calls';
 
+	/// en: 'Calls will arrive in the next update'
+	String get comingSoon => 'Calls will arrive in the next update';
+
 	/// en: 'Microphone access needed'
 	String get permissionTitle => 'Microphone access needed';
 
@@ -7522,6 +7525,7 @@ extension on Translations {
 			'screenCalls.title' => 'Calls',
 			'screenCalls.empty' => 'Your calls will appear here',
 			'screenCalls.emptyMissed' => 'No missed calls',
+			'screenCalls.comingSoon' => 'Calls will arrive in the next update',
 			'screenCalls.permissionTitle' => 'Microphone access needed',
 			'screenCalls.permissionMessage' => 'Allow microphone access to make and receive calls on Iperon.',
 			'screenCalls.notificationPermissionTitle' => 'Enable call notifications',
@@ -7701,9 +7705,9 @@ extension on Translations {
 			'chatAction.added' => ({required Object name, required Object names}) => '${name} added ${names}',
 			'chatAction.joinedYou' => 'You joined the group',
 			'chatAction.joined' => ({required Object name}) => '${name} joined the group',
-			'chatAction.leftYou' => 'You left the group',
 			_ => null,
 		} ?? switch (path) {
+			'chatAction.leftYou' => 'You left the group',
 			'chatAction.left' => ({required Object name}) => '${name} left the group',
 			'chatAction.removedYou' => ({required Object names}) => 'You removed ${names}',
 			'chatAction.removed' => ({required Object name, required Object names}) => '${name} removed ${names}',

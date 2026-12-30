@@ -6,18 +6,21 @@ import 'package:material_ui/material_ui.dart';
 import '../../auth.dart';
 import '../../di.dart';
 import '../../i18n/translations.g.dart';
+import '../../platform.dart';
 import '../../repositories/repositories.dart';
 
 /// Долгий тап по вкладке «Звонки» — меню вкладки: «Очистить историю звонков»
 /// (с подтверждением). Слой поверх кнопки вкладки в HomeCupertino /
 /// HomeMaterial, обычный тап проходит к панели (как у выбора аккаунта на
 /// «Настройках»). Журнал скрывается в БД — CallsCubit перечитает его сам
-/// (`db.onChange`).
+/// (`db.onChange`). Там, где звонков нет, меню тоже нет: вкладка показывает
+/// заглушку, а очищать невидимую историю долгим тапом нельзя.
 class CallsTabMenu extends StatelessWidget {
   const CallsTabMenu({super.key});
 
   @override
   Widget build(BuildContext context) {
+    if (!AppPlatform.hasCalls) return const SizedBox.shrink();
     if (!Platform.isIOS) {
       return GestureDetector(behavior: HitTestBehavior.translucent, onLongPress: () => _sheetMaterial(context));
     }

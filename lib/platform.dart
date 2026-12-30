@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// Возможности текущей платформы (docs/plans/desktop-client.md, §3.1): вместо
@@ -21,7 +22,11 @@ abstract final class AppPlatform {
   static bool get hasPush => isMobile;
 
   /// Звонки (LiveKit): мобильные и macOS (§7 плана, шаг 1); Windows — позже.
-  static bool get hasCalls => isMobile || Platform.isMacOS;
+  static bool get hasCalls => hasCallsForTest ?? (isMobile || Platform.isMacOS);
+
+  /// Подмена [hasCalls] в тестах: гейт зависит от ОС хоста.
+  @visibleForTesting
+  static bool? hasCallsForTest;
 
   /// Демонстрация экрана в звонке (план 27): там же, где звонки.
   static bool get hasScreenShare => hasCalls;

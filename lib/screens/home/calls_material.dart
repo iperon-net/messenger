@@ -17,11 +17,12 @@ import '../../utils.dart';
 import '../../i18n/translations.g.dart';
 import '../../platform.dart';
 
-/// Вкладка «Звонки» (Android): журнал недавних с аватаром, направлением (иконка),
+/// Вкладка «Звонки» (Android и десктоп): журнал недавних с аватаром, направлением (иконкой),
 /// длительностью и датой; пропущенные выделены красным. Сверху — поиск и быстрый
 /// фильтр «Все/Пропущенные», свайп по строке удаляет запись, кнопка в аппбаре
 /// очищает всю историю. Доступ к микрофону запрашиваем при первом показе (нужен
-/// для звонков), но саму историю им не блокируем.
+/// для звонков), но саму историю им не блокируем. Где звонков нет (Windows до
+/// шагов 19–20 плана 39) — заглушка [_CallsComingSoon].
 class CallsMaterial extends StatefulWidget {
   const CallsMaterial({super.key});
 
@@ -57,7 +58,7 @@ class _CallsMaterialState extends State<CallsMaterial> with WidgetsBindingObserv
   }
 
   void _refreshPermissions() {
-    if (!mounted) return;
+    if (!mounted || !AppPlatform.hasCalls) return;
     final cubit = context.read<CallsCubit>();
     cubit.checkCallPermissions();
     cubit.checkPipPermission();
@@ -67,6 +68,17 @@ class _CallsMaterialState extends State<CallsMaterial> with WidgetsBindingObserv
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final background = isDark ? ThemesCupertino.groupedCard.darkColor : ThemesCupertino.groupedCard.color;
+
+    // Звонков на этой платформе нет (Windows — план 39, шаги 19–20): вкладка
+    // остаётся (индексы веток фиксированы), вместо журнала — заглушка.
+    if (!AppPlatform.hasCalls) {
+      return Scaffold(
+        resizeToAvoidBottomInset: false,
+        backgroundColor: background,
+        appBar: AppBar(backgroundColor: background, title: Text(context.t.screenCalls.title)),
+        body: const _CallsComingSoon(),
+      );
+    }
 
     return Scaffold(
       // Клавиатура не ужимает список (её закрытие после чата — «пропадающие»
@@ -79,12 +91,11 @@ class _CallsMaterialState extends State<CallsMaterial> with WidgetsBindingObserv
         // Трубка — «Кому позвонить»; «Очистить историю» — долгий тап по
         // вкладке «Звонки» (HomeMaterial).
         actions: [
-          if (AppPlatform.hasCalls)
-            IconButton(
-              icon: const HugeIcon(icon: HugeIcons.strokeRoundedCall02),
-              tooltip: context.t.screenCalls.newCall,
-              onPressed: () => startNewCall(context),
-            ),
+          IconButton(
+            icon: const HugeIcon(icon: HugeIcons.strokeRoundedCall02),
+            tooltip: context.t.screenCalls.newCall,
+            onPressed: () => startNewCall(context),
+          ),
         ],
       ),
       body: searchHideOnScrollBody(
@@ -232,22 +243,20 @@ class _CallsMaterialState extends State<CallsMaterial> with WidgetsBindingObserv
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(log.createdAt.relativeFormat(context.t), style: TextStyle(fontSize: 12, color: secondary)),
-          // Перезвонить — на десктопе звонков пока нет, журнал только для чтения.
-          if (AppPlatform.hasCalls) ...[
-            const SizedBox(width: 4),
-            IconButton(
-              icon: HugeIcon(
-                icon: log.video ? HugeIcons.strokeRoundedVideo01 : HugeIcons.strokeRoundedCall02,
-                color: Theme.of(context).colorScheme.primary,
-                size: 18.0,
-                strokeWidth: 2,
-              ),
-              onPressed: () async {
-                await ensureCallMicPermission();
-                await getIt.get<Calls>().startCall(toUserID: log.userID, video: log.video);
-              },
+          // Перезвонить.
+          const SizedBox(width: 4),
+          IconButton(
+            icon: HugeIcon(
+              icon: log.video ? HugeIcons.strokeRoundedVideo01 : HugeIcons.strokeRoundedCall02,
+              color: Theme.of(context).colorScheme.primary,
+              size: 18.0,
+              strokeWidth: 2,
             ),
-          ],
+            onPressed: () async {
+              await ensureCallMicPermission();
+              await getIt.get<Calls>().startCall(toUserID: log.userID, video: log.video);
+            },
+          ),
         ],
       ),
       selected: SplitSelection.of(context) == hex,
@@ -323,5 +332,33 @@ class _CallsMaterialState extends State<CallsMaterial> with WidgetsBindingObserv
     if (h == 0) return t.durationMin(m: m);
     if (m == 0) return t.durationHour(h: h);
     return t.durationHourMin(h: h, m: m);
+  }
+}
+
+/// Вкладка «Звонки» там, где звонков ещё нет (Windows до шагов 19–20 плана
+/// 39): вместо журнала — заглушка, чтобы пустая вкладка не выглядела ошибкой.
+class _CallsComingSoon extends StatelessWidget {
+  const _CallsComingSoon();
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            HugeIcon(icon: HugeIcons.strokeRoundedCall02, color: color, size: 48),
+            const SizedBox(height: 12),
+            Text(
+              context.t.screenCalls.comingSoon,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: color),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

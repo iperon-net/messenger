@@ -1759,6 +1759,7 @@ class _Translations$screenCalls$ru extends Translations$screenCalls$en {
 	@override String get title => 'Звонки';
 	@override String get empty => 'Здесь появятся ваши звонки';
 	@override String get emptyMissed => 'Нет пропущенных звонков';
+	@override String get comingSoon => 'Звонки появятся в следующем обновлении';
 	@override String get permissionTitle => 'Нужен доступ к микрофону';
 	@override String get permissionMessage => 'Разрешите доступ к микрофону, чтобы совершать и принимать звонки в Iperon.';
 	@override String get notificationPermissionTitle => 'Включите уведомления о звонках';
@@ -4008,6 +4009,7 @@ extension on TranslationsRu {
 			'screenCalls.title' => 'Звонки',
 			'screenCalls.empty' => 'Здесь появятся ваши звонки',
 			'screenCalls.emptyMissed' => 'Нет пропущенных звонков',
+			'screenCalls.comingSoon' => 'Звонки появятся в следующем обновлении',
 			'screenCalls.permissionTitle' => 'Нужен доступ к микрофону',
 			'screenCalls.permissionMessage' => 'Разрешите доступ к микрофону, чтобы совершать и принимать звонки в Iperon.',
 			'screenCalls.notificationPermissionTitle' => 'Включите уведомления о звонках',
@@ -4187,9 +4189,9 @@ extension on TranslationsRu {
 			'chatAction.added' => ({required Object name, required Object names}) => '${name} добавил(а) ${names}',
 			'chatAction.joinedYou' => 'Вы вступили в группу',
 			'chatAction.joined' => ({required Object name}) => '${name} вступил(а) в группу',
-			'chatAction.leftYou' => 'Вы вышли из группы',
 			_ => null,
 		} ?? switch (path) {
+			'chatAction.leftYou' => 'Вы вышли из группы',
 			'chatAction.left' => ({required Object name}) => '${name} вышел(а) из группы',
 			'chatAction.removedYou' => ({required Object names}) => 'Вы исключили ${names}',
 			'chatAction.removed' => ({required Object name, required Object names}) => '${name} исключил(а) ${names}',
