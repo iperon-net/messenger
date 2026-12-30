@@ -15,6 +15,7 @@ import '../../di.dart';
 import '../../logger.dart';
 import '../../repositories.dart';
 import '../../settings.dart';
+import '../../platform.dart';
 import '../../utils.dart';
 import '../../protobuf.dart';
 
@@ -25,6 +26,9 @@ import 'auth_state.dart';
 enum PhoneValidationError { empty, notAllowRegion }
 
 void _reportCrashlyticsError(Object error, StackTrace stackTrace, String reason) {
+  // Crashlytics — только на мобильных. На десктопе плагина нет, и сам отчёт
+  // бросил бы необработанное исключение.
+  if (!AppPlatform.hasFirebase) return;
   unawaited(FirebaseCrashlytics.instance.recordError(error, stackTrace, reason: reason));
 }
 
@@ -282,7 +286,7 @@ class AuthCubit extends Cubit<AuthState> {
 
   /// Вход через VK ID доступен, если в сборку вшит client_id VK (iOS —
   /// Info.plist, Android — манифест). Явной проверки платформы не нужно: на
-  /// macOS плагина нет, и `clientId()` вернёт пустую строку (см. auth_sdk.dart).
+  /// macOS и Windows плагина нет, и `clientId()` вернёт пустую строку (см. auth_sdk.dart).
   Future<bool> vkSignInAvailable() async => (await _vkSdk.clientId()).isNotEmpty;
 
   /// Вход через VK ID: нативный SDK (приложение VK или браузер) → OAuth

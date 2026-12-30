@@ -75,8 +75,10 @@ final class NativeVkSdk implements VkSdk {
     try {
       return await _channel.invokeMethod<String>('clientId') ?? '';
     } on PlatformException {
-      // Платформа без плагина (macOS — MissingPluginException) или сбой канала:
-      // считаем VK не настроенным.
+      // Сбой канала: считаем VK не настроенным.
+      return '';
+    } on MissingPluginException {
+      // Плагина на платформе нет (macOS, Windows) — и обработчика канала тоже.
       return '';
     }
   }

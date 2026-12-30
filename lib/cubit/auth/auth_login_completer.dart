@@ -66,7 +66,17 @@ class AuthLoginCompleter {
     final deviceInfo = await utils.deviceInfo();
     // Стабильный id установки: по (userID, deviceId) сервер заменяет прежнюю
     // сессию этого устройства, а не копит дубли (лишние call-пуши на один токен).
-    final deviceID = await utils.deviceID();
+    // Сбой хранилища или чтения слотов — ошибка на /auth, а не исключение
+    // наружу: контракт класса — не бросает (вызывается из колбэка стрима).
+    final String deviceID;
+    final List<Uint8List> otherAccounts;
+    try {
+      deviceID = await utils.deviceID();
+      otherAccounts = await signedInUserIDs();
+    } catch (error, stackTrace) {
+      logger.handle(error, stackTrace, "login completer: device info failed");
+      return (error: "grpcError.internalServerError", redirectURI: Uri.parse("/auth").toString());
+    }
 
     final messageAuthConfirmationRequest = Message(
       messageType: MessageType.AUTH_CONFIRMATION,
@@ -80,7 +90,7 @@ class AuthLoginCompleter {
         appVersion: packageInfo.appVersion,
         appBuildNumber: packageInfo.appBuildNumber,
         deviceId: deviceID,
-        signedInUserIDs: await signedInUserIDs(),
+        signedInUserIDs: otherAccounts,
       ).writeToBuffer(),
     );
 

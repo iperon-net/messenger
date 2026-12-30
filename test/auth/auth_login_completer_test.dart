@@ -15,16 +15,18 @@ import '../support/fake_api.dart';
 void main() {
   late FakeApi api;
   late FakeSettings settings;
+  late FakeUtils utils;
   late FakeRepositories repositories;
   late AuthLoginCompleter completer;
 
   setUp(() async {
     api = FakeApi();
     settings = FakeSettings();
+    utils = FakeUtils();
     repositories = FakeRepositories();
     await getIt.reset();
     getIt.registerSingleton<Logger>(Logger());
-    getIt.registerSingleton<Utils>(FakeUtils());
+    getIt.registerSingleton<Utils>(utils);
     getIt.registerSingleton<API>(api);
     getIt.registerSingleton<Settings>(settings);
     getIt.registerSingleton<DeviceRepositories>(FakeDeviceRepositories());
@@ -126,6 +128,19 @@ void main() {
     expect(result.redirectURI, isEmpty);
   });
 
+  test('сбой чтения device id — ошибка на /auth, а не исключение', () async {
+    enqueueMetadata();
+    utils.deviceIDError = StateError('secure storage');
+
+    final result = await completer.complete([10, 11]);
+
+    // Контракт класса — не бросает: вызывается из колбэка стрима.
+    expect(result.error, 'grpcError.internalServerError');
+    expect(result.redirectURI, '/auth');
+    // До AUTH_CONFIRMATION не дошло.
+    expect(api.requests.map((request) => request.messageType), [MessageType.META_DATA_INFO]);
+  });
+
   test('неверные подписи ciphertext не сохраняют сессию', () async {
     enqueueMetadata();
     enqueueAuthConfirmation();
@@ -150,6 +165,9 @@ void main() {
 }
 
 final class FakeUtils implements Utils {
+  /// Сбой чтения идентификатора установки (secure storage), если задан.
+  Object? deviceIDError;
+
   @override
   Future<PackageInfoModel> packageInfo() async => const PackageInfoModel(appVersion: '1.2.3', appBuildNumber: '42');
 
@@ -158,7 +176,10 @@ final class FakeUtils implements Utils {
       const DeviceInfoModel(deviceModel: 'Test Phone', os: OS.android, osCode: 2, osVersion: '16', isPhysicalDevice: true);
 
   @override
-  Future<String> deviceID() async => 'test-device-id';
+  Future<String> deviceID() async {
+    if (deviceIDError case final error?) throw error;
+    return 'test-device-id';
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

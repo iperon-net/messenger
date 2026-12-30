@@ -181,9 +181,17 @@ class Utils {
     return Uint8List.fromList(result);
   }
 
+  /// Сведения о сборке. Не бросает: сбой плагина (нет реализации на платформе,
+  /// сбой канала) — пустые значения. Нужны и там, где нельзя ронять вход
+  /// (`AuthLoginCompleter`) — как [phoneNormalization] с пустым номером.
   Future<PackageInfoModel> packageInfo() async {
-    final packageInfo = await PackageInfo.fromPlatform();
-    return PackageInfoModel(appVersion: packageInfo.version, appBuildNumber: packageInfo.buildNumber);
+    try {
+      final packageInfo = await PackageInfo.fromPlatform();
+      return PackageInfoModel(appVersion: packageInfo.version, appBuildNumber: packageInfo.buildNumber);
+    } catch (error, stackTrace) {
+      getIt.get<Logger>().handle(error, stackTrace, 'package info');
+      return const PackageInfoModel(appVersion: '', appBuildNumber: '');
+    }
   }
 
   /// Стабильный идентификатор установки приложения. Генерируется один раз и
@@ -208,56 +216,74 @@ class Utils {
     return id;
   }
 
+  /// Сведения об устройстве. Не бросает: сбой плагина — модель и версия пустые,
+  /// ОС верная (известна и без плагина) — по той же причине, что [packageInfo].
   Future<DeviceInfoModel> deviceInfo() async {
-    final deviceInfo = DeviceInfoPlugin();
-    final deviceNames = DeviceMarketingNames();
+    final sessionOS = _sessionOS;
+    try {
+      final deviceInfo = DeviceInfoPlugin();
+      final deviceNames = DeviceMarketingNames();
 
-    if (Platform.isIOS) {
-      final info = await deviceInfo.iosInfo;
-      final singleDeviceName = await deviceNames.getSingleName();
+      if (Platform.isIOS) {
+        final info = await deviceInfo.iosInfo;
+        final singleDeviceName = await deviceNames.getSingleName();
 
-      return DeviceInfoModel(
-        deviceModel: singleDeviceName,
-        os: OS.iOS,
-        osCode: 1,
-        osVersion: info.systemVersion,
-        isPhysicalDevice: kDebugMode ? true : info.isPhysicalDevice,
-      );
-    } else if (Platform.isMacOS) {
-      final info = await deviceInfo.macOsInfo;
+        return DeviceInfoModel(
+          deviceModel: singleDeviceName,
+          os: sessionOS.os,
+          osCode: sessionOS.osCode,
+          osVersion: info.systemVersion,
+          isPhysicalDevice: kDebugMode ? true : info.isPhysicalDevice,
+        );
+      } else if (Platform.isMacOS) {
+        final info = await deviceInfo.macOsInfo;
 
-      return DeviceInfoModel(
-        // modelName — маркетинговое имя («MacBook Pro»); для новых моделей,
-        // которых плагин ещё не знает, — «Unknown Model», тогда идентификатор.
-        deviceModel: info.modelName.isNotEmpty && !info.modelName.startsWith('Unknown') ? info.modelName : info.model,
-        os: OS.macOS,
-        osCode: 3,
-        osVersion: '${info.majorVersion}.${info.minorVersion}${info.patchVersion > 0 ? '.${info.patchVersion}' : ''}',
-        isPhysicalDevice: true,
-      );
-    } else if (Platform.isWindows) {
-      final info = await deviceInfo.windowsInfo;
+        return DeviceInfoModel(
+          // modelName — маркетинговое имя («MacBook Pro»); для новых моделей,
+          // которых плагин ещё не знает, — «Unknown Model», тогда идентификатор.
+          deviceModel: info.modelName.isNotEmpty && !info.modelName.startsWith('Unknown') ? info.modelName : info.model,
+          os: sessionOS.os,
+          osCode: sessionOS.osCode,
+          osVersion: '${info.majorVersion}.${info.minorVersion}${info.patchVersion > 0 ? '.${info.patchVersion}' : ''}',
+          isPhysicalDevice: true,
+        );
+      } else if (Platform.isWindows) {
+        final info = await deviceInfo.windowsInfo;
 
-      return DeviceInfoModel(
-        deviceModel: info.computerName,
-        os: OS.windows,
-        osCode: 4,
-        osVersion: info.displayVersion.isNotEmpty ? info.displayVersion : '${info.majorVersion}.${info.minorVersion}.${info.buildNumber}',
-        isPhysicalDevice: true,
-      );
-    } else {
-      final info = await deviceInfo.androidInfo;
-      final singleDeviceName = await deviceNames.getSingleName();
+        return DeviceInfoModel(
+          deviceModel: info.computerName,
+          os: sessionOS.os,
+          osCode: sessionOS.osCode,
+          osVersion: info.displayVersion.isNotEmpty ? info.displayVersion : '${info.majorVersion}.${info.minorVersion}.${info.buildNumber}',
+          isPhysicalDevice: true,
+        );
+      } else {
+        final info = await deviceInfo.androidInfo;
+        final singleDeviceName = await deviceNames.getSingleName();
 
-      return DeviceInfoModel(
-        deviceModel: "${info.brand.capitalize()} $singleDeviceName",
-        os: OS.android,
-        osCode: 2,
-        osVersion: info.version.release,
-        isPhysicalDevice: kDebugMode ? true : info.isPhysicalDevice,
-      );
+        return DeviceInfoModel(
+          deviceModel: "${info.brand.capitalize()} $singleDeviceName",
+          os: sessionOS.os,
+          osCode: sessionOS.osCode,
+          osVersion: info.version.release,
+          isPhysicalDevice: kDebugMode ? true : info.isPhysicalDevice,
+        );
+      }
+    } catch (error, stackTrace) {
+      getIt.get<Logger>().handle(error, stackTrace, 'device info');
+      return DeviceInfoModel(deviceModel: '', os: sessionOS.os, osCode: sessionOS.osCode, osVersion: '', isPhysicalDevice: true);
     }
   }
+
+  /// ОС приложения и её код в сессии (см. [DeviceInfoModel]): прочее, кроме
+  /// iOS, macOS и Windows, — как Android, последняя ветка [deviceInfo].
+  static ({OS os, int osCode}) get _sessionOS => switch (Platform.operatingSystem) {
+    'ios' => (os: OS.iOS, osCode: 1),
+    'android' => (os: OS.android, osCode: 2),
+    'macos' => (os: OS.macOS, osCode: 3),
+    'windows' => (os: OS.windows, osCode: 4),
+    _ => (os: OS.android, osCode: 2),
+  };
 
   /// Номер в журнал не пишем (ни сырой, ни в `tel:`-ссылке): файловый лог
   /// уходит в обращение поддержки («Обратная связь»).

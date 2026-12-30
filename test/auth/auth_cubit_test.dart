@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -381,6 +382,20 @@ void main() {
     expect(vkSdk.signIns, isEmpty);
     expect(vkSdk.logouts, isEmpty);
     expect(api.callCount, 0);
+  });
+
+  test('VK: сбой SDK там, где нет Firebase, не роняет отчёт об ошибке', () async {
+    // Тесты идут на десктопе: Crashlytics нет, и репортер по умолчанию молчит.
+    expect(Platform.isIOS || Platform.isAndroid, isFalse);
+    utils.network = true;
+    vkSdk.error = const VkAuthException('sdk down');
+    final bare = AuthCubit(passkeySdk: passkeySdk, yandexSdk: yandexSdk, vkSdk: vkSdk);
+    addTearDown(bare.close);
+
+    final result = await bare.vkSignIn();
+
+    expect(result.error, 'vk.failed');
+    expect(result.redirectURI, isEmpty);
   });
 
   test('VK: отмена окна VK не считается ошибкой', () async {
