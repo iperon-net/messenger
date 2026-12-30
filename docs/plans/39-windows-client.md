@@ -1,6 +1,6 @@
 # 39-windows-client — Windows-клиент (x64)
 
-**Статус:** draft
+**Статус:** in progress (2026-12-30)
 
 ## Цель
 
@@ -58,9 +58,9 @@
 
 ## Шаги
 
-- [ ] 1. Дефекты Dart первого запуска (исправляют и macOS): `lib/repositories/device.dart` — создавать каталоги support/cache до открытия БД (debug-подкаталог сегодня создаётся только внутри `_separateDebugData` на миграции, чистый старт падает — `sqlite_async` каталоги не создаёт); `IS_DELETE_DATABASE` в debug не должен удалять ключи `databasePassword*` release из общего secure storage (`flutter_secure_storage_windows` один на debug и release); `lib/chats/media_files.dart:78` — `setKeyboardPaste` только на iOS (нативного обработчика вне iOS нет); `lib/cubit/auth/auth_sdk.dart:74–81` — ловить `MissingPluginException` у VK (комментарий обещает пустую строку для платформ без плагина, но `MissingPluginException` — не `PlatformException`; тогда существующий гейт `vkSignInAvailable` прячет кнопку и на Windows); `lib/cubit/auth/auth_cubit.dart:27–28` — `_reportCrashlyticsError` под `hasFirebase` (на Windows Firebase нет); `lib/cubit/auth/auth_qr_cubit.dart:62–63` и `lib/cubit/auth/auth_login_completer.dart:65–69` — ошибки `package_info_plus`/`device_info_plus` не роняют QR-вход. Юнит-тесты.
+- [x] 1. Дефекты Dart первого запуска (исправляют и macOS): `lib/repositories/device.dart` — создавать каталоги support/cache до открытия БД (debug-подкаталог сегодня создаётся только внутри `_separateDebugData` на миграции, чистый старт падает — `sqlite_async` каталоги не создаёт); `IS_DELETE_DATABASE` в debug не должен удалять ключи `databasePassword*` release из общего secure storage (`flutter_secure_storage_windows` один на debug и release); `lib/chats/media_files.dart:78` — `setKeyboardPaste` только на iOS (нативного обработчика вне iOS нет); `lib/cubit/auth/auth_sdk.dart:74–81` — ловить `MissingPluginException` у VK (комментарий обещает пустую строку для платформ без плагина, но `MissingPluginException` — не `PlatformException`; тогда существующий гейт `vkSignInAvailable` прячет кнопку и на Windows); `lib/cubit/auth/auth_cubit.dart:27–28` — `_reportCrashlyticsError` под `hasFirebase` (на Windows Firebase нет); `lib/cubit/auth/auth_qr_cubit.dart:62–63` и `lib/cubit/auth/auth_login_completer.dart:65–69` — ошибки `package_info_plus`/`device_info_plus` не роняют QR-вход. Юнит-тесты. (commits 3dc90f6, 49fe490, e2576bb)
 
-- [ ] 2. Ссылка обновления по платформе: `lib/components/app_update/app_update_common.dart:110–119` — на Windows открывать `/windows/Iperon.exe` (сейчас `/macos/Iperon.dmg`), текст кнопки — по платформе. Юнит-тест.
+- [x] 2. Ссылка обновления по платформе: `lib/components/app_update/app_update_common.dart:110–119` — на Windows открывать `/windows/Iperon.exe` (сейчас `/macos/Iperon.dmg`), текст кнопки — по платформе. Юнит-тест. (commit 8de90fb)
 
 - [ ] 3. Таргет `windows/`: `flutter create --platforms=windows --org net.iperon .` (проверить, что изменились только `windows/` и `.metadata`); `BINARY_NAME "Iperon"`, окно 1100×760, минимум 380×500, иконка (многоразмерный `.ico` из `app_icon_1024.png`); `Runner.rc` — `CompanyName`, `ProductName`, `InternalName`, `FileDescription`, `OriginalFilename`, версия `major,minor,patch,<попытка>` и строка `X.Y.Z+<общий номер>`; AUMID в `main.cpp` (`SetCurrentProcessExplicitAppUserModelID`).
 
