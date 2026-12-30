@@ -95,16 +95,20 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          # Имя каталога набора зависит от версии Visual Studio (на раннере
+          # сейчас VS 18), поэтому ищем, а не предполагаем.
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Redist.14.Latest -property installationPath
           if (-not $vs) { throw "Visual Studio C++ redistributable not found" }
-          $crt = Get-ChildItem "$vs\VC\Redist\MSVC" -Directory | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
-          $source = "$($crt.FullName)\x64\Microsoft.VC143.CRT"
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC" -Recurse -Directory -Filter "Microsoft.VC*.CRT" |
+            Where-Object { $_.Parent.Name -eq "x64" -and $_.Parent.Parent.Name -match "^\d" } |
+            Sort-Object { [version]$_.Parent.Parent.Name } -Descending | Select-Object -First 1
+          if (-not $crt) { throw "x64 CRT directory not found under $vs\VC\Redist\MSVC" }
           $dest = "build\windows\x64\runner\Release"
           foreach ($dll in "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
-            Copy-Item (Join-Path $source $dll) $dest
+            Copy-Item (Join-Path $crt.FullName $dll) $dest
           }
-          "VC++ runtime: $($crt.Name) → $dest"
+          "VC++ runtime: $($crt.FullName) → $dest"
 
       - name: Smoke test
         # Инвентаризация сборки, запуск, первый кадр, 20 с жизни, завершение.
