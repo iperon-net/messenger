@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/di.dart';
@@ -8,9 +10,21 @@ import 'package:messenger/utils.dart';
 // Сведения о сборке и устройстве не бросают: сбой плагина — пустые значения,
 // ОС верная (известна и без плагина). Нужно там, где нельзя ронять вход:
 // `AuthLoginCompleter` вызывается из колбэка стрима.
+//
+// Ветка плагина выбирает сам код по ОС хоста (`Platform.isMacOS` и т.д.), а
+// тесты идут и на macOS, и на Linux (CI): ответ плагина и ожидаемая ОС — от
+// платформы хоста.
 void main() {
   // Utils() в конструкторе подписывается на connectivity (платформенный канал).
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  // Код ОС не зависит от плагина — только от платформы хоста. Linux код
+  // относит к Android — для приложения эта ОС нерелевантна.
+  final (OS, int) hostOS = Platform.isMacOS
+      ? (OS.macOS, 3)
+      : Platform.isWindows
+      ? (OS.windows, 4)
+      : (OS.android, 2);
 
   const packageInfoChannel = MethodChannel('dev.fluttercommunity.plus/package_info');
   const deviceInfoChannel = MethodChannel('dev.fluttercommunity.plus/device_info');
@@ -60,13 +74,13 @@ void main() {
     expect(info.deviceModel, '');
     expect(info.osVersion, '');
     expect(info.isPhysicalDevice, isTrue);
-    // Тесты идут на macOS; код ОС берётся из платформы, не из плагина.
-    expect(info.os, OS.macOS);
-    expect(info.osCode, 3);
+    expect((info.os, info.osCode), hostOS);
   });
 
   test('deviceInfo: данные плагина как есть', () async {
-    // Тесты идут на macOS — ответы macOS-ветки плагина.
+    // Ответ macOS-ветки плагина — тест имеет смысл только на macOS-хосте; на
+    // Linux (CI) код идёт по Android-ветке, на Windows плагин работает через
+    // FFI, а не через канал.
     messenger.setMockMethodCallHandler(
       deviceInfoChannel,
       (call) async => {
@@ -91,8 +105,7 @@ void main() {
 
     expect(info.deviceModel, 'MacBook Pro');
     expect(info.osVersion, '26.0.1');
-    expect(info.os, OS.macOS);
-    expect(info.osCode, 3);
+    expect((info.os, info.osCode), hostOS);
     expect(info.isPhysicalDevice, isTrue);
-  });
+  }, skip: !Platform.isMacOS);
 }
