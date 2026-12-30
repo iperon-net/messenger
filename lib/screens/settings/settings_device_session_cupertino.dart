@@ -176,7 +176,10 @@ class SettingsDeviceSessionCupertino extends StatelessWidget {
               ),
               Text(
                 details.lastActivity,
-                style: TextStyle(fontSize: AppFontSizes.body, color: CupertinoColors.secondaryLabel),
+                // Сырой CupertinoDynamicColor в TextStyle не резолвится вовсе
+                // (рисуется светлый вариант): резолвим явно по теме — белый в
+                // тёмной, чёрный в светлой.
+                style: TextStyle(fontSize: AppFontSizes.body, color: CupertinoColors.label.resolveFrom(context)),
                 textAlign: TextAlign.center,
               ),
             ],
