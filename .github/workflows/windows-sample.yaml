@@ -1,0 +1,72 @@
+name: Windows sample build
+
+# Диагностика «пустого окна» (docs/plans/39-windows-client.md, шаг 5): минимальное
+# приложение `flutter create --platforms=windows` на том же Flutter, что и клиент.
+# Если оно на машине рисует, а клиент — нет, дело в клиенте (плагинах); если оба
+# пустые — во Flutter/ANGLE на этой машине. Запуск — вручную; опциональный вход
+# plugins (имена пакетов через пробел) добавляет плагины — для бисекции.
+# Результат — ZIP без установки.
+
+on:
+  workflow_dispatch:
+    inputs:
+      plugins:
+        description: "Плагины для бисекции (имена pub-пакетов через пробел), пусто — голое приложение"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: "3.50.0"
+
+jobs:
+  sample:
+    name: Sample app (x64)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+
+      - name: Enable Developer Mode
+        # Нужен только с плагинами (симлинки flutter_plugins.dart); шаг
+        # идемпотентный, выполняется всегда ради одного пути.
+        shell: pwsh
+        run: |
+          $key = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock"
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name AllowDevelopmentWithoutDevLicense -PropertyType DWord -Value 1 -Force | Out-Null
+
+      - name: Create and build the sample
+        env:
+          PLUGINS: ${{ inputs.plugins }}
+        run: |
+          set -euo pipefail
+          flutter create --platforms=windows --org net.iperon.sample sample
+          cd sample
+          if [ -n "$PLUGINS" ]; then
+            # shellcheck disable=SC2086
+            flutter pub add $PLUGINS
+          fi
+          start=$(date +%s)
+          flutter build windows --release
+          echo "build: $(( $(date +%s) - start )) s; plugins: [${PLUGINS:-none}]"
+
+      - name: Package
+        shell: pwsh
+        run: Compress-Archive -Path "sample\build\windows\x64\runner\Release\*" -DestinationPath "Iperon-sample-windows-x64.zip"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Iperon-sample-windows-x64
+          path: Iperon-sample-windows-x64.zip
+          retention-days: 7
