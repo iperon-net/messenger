@@ -4676,6 +4676,15 @@ class Translations$screenCall$en {
 	/// en: 'This user only accepts calls from their contacts. They need to add you before you can call them.'
 	String get notAllowedMessage => 'This user only accepts calls from their contacts. They need to add you before you can call them.';
 
+	/// en: 'User doesn’t accept calls'
+	String get endedCallsDisabled => 'User doesn’t accept calls';
+
+	/// en: 'User doesn’t accept calls'
+	String get callsDisabledTitle => 'User doesn’t accept calls';
+
+	/// en: 'Incoming calls are turned off on all of this user’s devices.'
+	String get callsDisabledMessage => 'Incoming calls are turned off on all of this user’s devices.';
+
 	/// en: 'You’re already on a call'
 	String get deviceBusyTitle => 'You’re already on a call';
 
@@ -7692,6 +7701,9 @@ extension on Translations {
 			'screenCall.endedNotAllowed' => 'Can’t call this user',
 			'screenCall.notAllowedTitle' => 'Call not available',
 			'screenCall.notAllowedMessage' => 'This user only accepts calls from their contacts. They need to add you before you can call them.',
+			'screenCall.endedCallsDisabled' => 'User doesn’t accept calls',
+			'screenCall.callsDisabledTitle' => 'User doesn’t accept calls',
+			'screenCall.callsDisabledMessage' => 'Incoming calls are turned off on all of this user’s devices.',
 			'screenCall.deviceBusyTitle' => 'You’re already on a call',
 			'screenCall.deviceBusyMessage' => 'Your phone is busy with another call. End the current call before making a new one.',
 			'screenCall.endedNoConnection' => 'No internet connection',
@@ -7759,11 +7771,11 @@ extension on Translations {
 			'passkey.deleteConfirmTitle' => 'Delete passkey?',
 			'passkey.deleteConfirmMessage' => 'You won\'t be able to sign in with this passkey anymore.',
 			'passkey.loadError' => 'Couldn\'t load passkeys',
+			_ => null,
+		} ?? switch (path) {
 			'passkey.retry' => 'Retry',
 			'passkey.verificationFailed' => 'Couldn\'t verify the passkey. Please try again.',
 			'passkey.ceremonyExpired' => 'The request expired. Please try again.',
-			_ => null,
-		} ?? switch (path) {
 			'passkey.unknownCredential' => 'This passkey isn\'t recognized.',
 			'passkey.alreadyRegistered' => 'This passkey is already registered.',
 			'passkey.notFound' => 'Passkey not found.',

@@ -1937,6 +1937,9 @@ class _Translations$screenCall$ru extends Translations$screenCall$en {
 	@override String get endedNotAllowed => 'Нельзя позвонить этому пользователю';
 	@override String get notAllowedTitle => 'Звонок недоступен';
 	@override String get notAllowedMessage => 'Этот пользователь принимает звонки только от своих контактов. Чтобы вы могли позвонить, он должен добавить вас в контакты.';
+	@override String get endedCallsDisabled => 'Пользователь не принимает звонки';
+	@override String get callsDisabledTitle => 'Пользователь не принимает звонки';
+	@override String get callsDisabledMessage => 'Входящие звонки выключены на всех устройствах этого пользователя.';
 	@override String get deviceBusyTitle => 'Вы уже в звонке';
 	@override String get deviceBusyMessage => 'Телефон занят другим звонком. Завершите текущий звонок, чтобы позвонить.';
 	@override String get endedNoConnection => 'Нет соединения с интернетом';
@@ -4138,6 +4141,9 @@ extension on TranslationsRu {
 			'screenCall.endedNotAllowed' => 'Нельзя позвонить этому пользователю',
 			'screenCall.notAllowedTitle' => 'Звонок недоступен',
 			'screenCall.notAllowedMessage' => 'Этот пользователь принимает звонки только от своих контактов. Чтобы вы могли позвонить, он должен добавить вас в контакты.',
+			'screenCall.endedCallsDisabled' => 'Пользователь не принимает звонки',
+			'screenCall.callsDisabledTitle' => 'Пользователь не принимает звонки',
+			'screenCall.callsDisabledMessage' => 'Входящие звонки выключены на всех устройствах этого пользователя.',
 			'screenCall.deviceBusyTitle' => 'Вы уже в звонке',
 			'screenCall.deviceBusyMessage' => 'Телефон занят другим звонком. Завершите текущий звонок, чтобы позвонить.',
 			'screenCall.endedNoConnection' => 'Нет соединения с интернетом',
@@ -4205,11 +4211,11 @@ extension on TranslationsRu {
 			'passkey.deleteConfirmTitle' => 'Удалить ключ доступа?',
 			'passkey.deleteConfirmMessage' => 'Войти с помощью этого ключа больше не получится.',
 			'passkey.loadError' => 'Не удалось загрузить ключи',
+			_ => null,
+		} ?? switch (path) {
 			'passkey.retry' => 'Повторить',
 			'passkey.verificationFailed' => 'Не удалось проверить ключ. Попробуйте ещё раз.',
 			'passkey.ceremonyExpired' => 'Срок запроса истёк. Попробуйте ещё раз.',
-			_ => null,
-		} ?? switch (path) {
 			'passkey.unknownCredential' => 'Этот ключ не распознан.',
 			'passkey.alreadyRegistered' => 'Этот ключ уже зарегистрирован.',
 			'passkey.notFound' => 'Ключ не найден.',

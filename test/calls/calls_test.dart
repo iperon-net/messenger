@@ -981,6 +981,10 @@ void main() {
     expect(Calls.ringOutcome(_transportError), (maybeRung: true, reason: CallEndReason.noConnection));
     // Гейт звонков: абонент не звонил, звонку — не разрешено.
     expect(Calls.ringOutcome(denied), (maybeRung: false, reason: CallEndReason.notAllowed));
+    // «Входящие звонки» выключены на всех устройствах абонента (план 41): звонок
+    // не начат, алерт — про выключенные звонки, а не про контакты.
+    const noAcceptingDevice = APICallStatus(status: APIStatus.error, statusCode: StatusCode.failedPrecondition, error: 'calls.disabled');
+    expect(Calls.ringOutcome(noAcceptingDevice), (maybeRung: false, reason: CallEndReason.callsDisabled));
     // Иной отказ сервера: абонент не звонил, гудки не заводятся.
     expect(Calls.ringOutcome(_serverError), (maybeRung: false, reason: CallEndReason.failed));
   });

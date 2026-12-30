@@ -1374,6 +1374,10 @@ class _Overlay extends StatelessWidget {
             return t.endedBusy;
           case CallEndReason.notAllowed:
             return t.endedNotAllowed;
+          // Исходящий не начат: у абонента выключены входящие звонки на всех
+          // устройствах (объясняем алертом в CallGate — сюда практически не доходит).
+          case CallEndReason.callsDisabled:
+            return t.endedCallsDisabled;
           case CallEndReason.noConnection:
             return t.endedNoConnection;
           case CallEndReason.connectionLost:

@@ -17,6 +17,15 @@ Future<void> showCallNotAllowed(BuildContext context) {
   return _showCallAlert(context, title: t.notAllowedTitle, message: t.notAllowedMessage, androidIcon: Icons.lock_outline);
 }
 
+/// Уведомление, что исходящий не начат: у абонента «Входящие звонки» выключены
+/// на всех устройствах (план 41-device-session-accept; сервер ответил на RING
+/// `FailedPrecondition`). Вызывается из [CallGate] по терминальному снимку с
+/// [CallEndReason.callsDisabled].
+Future<void> showCallCallsDisabled(BuildContext context) {
+  final t = context.t.screenCall;
+  return _showCallAlert(context, title: t.callsDisabledTitle, message: t.callsDisabledMessage, androidIcon: Icons.phone_disabled);
+}
+
 /// Уведомление, что исходящий звонок не начат, потому что телефон уже занят
 /// ДРУГИМ звонком (сотовым/чужим VoIP через CallKit; iOS `CXCallObserver`).
 /// Вызывается из [CallGate] по терминальному снимку с [CallEndReason.deviceBusy].

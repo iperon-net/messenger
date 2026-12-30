@@ -120,6 +120,8 @@ class _CallGateState extends State<CallGate> {
     // экрана «Звонок завершён»:
     //  - notAllowed  — серверный гейт приватности (абонент принимает звонки
     //    только от контактов, а нас у него в книге нет);
+    //  - callsDisabled — у абонента выключены входящие звонки на всех
+    //    устройствах (план 41): звонок не начат, гудков не было.
     //  - noConnection — нет сети (звонок даже не начинали, экран не открывался).
     // Экран `/call` (если открылся на `outgoing`) уже закрывается блоком выше —
     // алерт регистрируем следующим post-frame, поэтому он всплывёт поверх того
@@ -127,6 +129,7 @@ class _CallGateState extends State<CallGate> {
     if (snapshot.status == CallStatus.ended && snapshot.callId != _alertShownCallId) {
       final showAlert = switch (snapshot.endReason) {
         CallEndReason.notAllowed => showCallNotAllowed,
+        CallEndReason.callsDisabled => showCallCallsDisabled,
         CallEndReason.noConnection => showNoConnectionAlert,
         // deviceBusy — телефон занят другим звонком (iOS CXCallObserver): исходящий
         // не начали, объясняем алертом.

@@ -77,6 +77,10 @@ enum CallStatus { idle, outgoing, incoming, connecting, active, ended }
 /// [answeredElsewhere] — входящий, на который ответили НА ДРУГОМ УСТРОЙСТВЕ
 /// владельца (multi-device `CALL_ACCEPT`): разговор состоялся, «пропущенным» его
 /// записывать нельзя (см. [Calls._teardown]).
+/// [callsDisabled] — исходящий не начат: у абонента «Входящие звонки» выключены
+/// на всех устройствах (сервер ответил на `CALL_RING` `FailedPrecondition`, план
+/// 41-device-session-accept). От [notAllowed] (гейт приватности) отличается
+/// текстом алерта.
 enum CallEndReason {
   none,
   hangup,
@@ -84,6 +88,7 @@ enum CallEndReason {
   failed,
   busy,
   notAllowed,
+  callsDisabled,
   noConnection,
   deviceBusy,
   unavailable,
@@ -1406,6 +1411,9 @@ class Calls {
   static ({bool maybeRung, CallEndReason? reason}) ringOutcome(APICallStatus status) {
     if (status.status == APIStatus.success) return (maybeRung: true, reason: null);
     if (API.isTransportFailure(status)) return (maybeRung: true, reason: CallEndReason.noConnection);
+    // FailedPrecondition на RING — только «звонки выключены на всех устройствах
+    // абонента» (план 41-device-session-accept): гейт приватности — PermissionDenied.
+    if (status.statusCode == StatusCode.failedPrecondition) return (maybeRung: false, reason: CallEndReason.callsDisabled);
     return (maybeRung: false, reason: status.statusCode == StatusCode.permissionDenied ? CallEndReason.notAllowed : CallEndReason.failed);
   }
 
@@ -4191,6 +4199,7 @@ class Calls {
       case CallEndReason.busy:
       case CallEndReason.deviceBusy:
       case CallEndReason.notAllowed:
+      case CallEndReason.callsDisabled:
       // Разговор не состоялся — сигнала завершения нет.
       case CallEndReason.peerNotJoined:
       case CallEndReason.answeredElsewhere:
