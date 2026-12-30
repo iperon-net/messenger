@@ -41,7 +41,11 @@ class SettingsDeviceSessionMaterial extends StatelessWidget {
     await cubit.terminate([session.sessionID]);
     // Ошибку покажет слушатель; после успеха сессии нет — закрываем экран
     // (в правой панели планшета он корневой — остаётся «Сеанс уже завершён»).
-    if (cubit.state.error.isEmpty && context.mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
+    // isCurrent: если за время запроса поверх открылся другой маршрут, pop
+    // снял бы его, а не этот экран.
+    if (cubit.state.error.isEmpty && context.mounted && ModalRoute.of(context)?.isCurrent == true && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
   }
 
   Widget _sectionHeader(BuildContext context, String text) => Padding(
@@ -52,16 +56,21 @@ class SettingsDeviceSessionMaterial extends StatelessWidget {
     ),
   );
 
-  Widget _row(BuildContext context, String label, String value) => ListTile(
-    title: Text(label),
-    // Значение справа серым, в одну строку; длинное (место, дата) обрезается,
-    // а не выталкивает строку.
-    trailing: ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.45),
-      child: Text(
-        value,
-        textAlign: TextAlign.right,
-        style: TextStyle(fontSize: AppFontSizes.body, color: Theme.of(context).colorScheme.onSurfaceVariant),
+  Widget _row(BuildContext context, String label, String value) => LayoutBuilder(
+    // Ширина от своей панели, а не от окна: на планшете панель уже.
+    builder: (context, constraints) => ListTile(
+      title: Text(label),
+      // Значение справа серым, в одну строку; длинное (место, дата) обрезается,
+      // а не выталкивает строку или подпись.
+      trailing: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.45),
+        child: Text(
+          value,
+          textAlign: TextAlign.right,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: AppFontSizes.body, color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ),
       ),
     ),
   );

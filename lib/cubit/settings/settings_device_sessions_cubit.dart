@@ -33,8 +33,20 @@ class SettingsDeviceSessionsCubit extends Cubit<SettingsDeviceSessionsState> {
   StreamSubscription<ApiConnectionStatus>? _connection;
 
   /// Ждущий подтверждения смены флага «Принимать на этом устройстве»: его
-  /// завершает первый пришедший снимок `DEVICE_SESSIONS`.
+  /// завершает снимок `DEVICE_SESSIONS`.
   Completer<void>? _snapshotWaiter;
+
+  /// Какую смену ждём (сессия и запрошенные значения, null — флаг не меняли):
+  /// подтверждает только снимок, в котором у целевой сессии флаги равны
+  /// запрошенным, — устаревший ответ (загрузка, чужая смена) не разблокирует
+  /// переключатели, их разблокирует таймаут с ошибкой.
+  ({Uint8List sessionID, bool? secretChatsDisabled, bool? callsDisabled})? _pendingChange;
+
+  /// Запросить свежий снимок; ошибка отправки — только в журнал: снимок придёт
+  /// и push-ем, а при переподключении стрима запрос повторится сам.
+  void _requestSnapshotLogged() {
+    unawaited(_requestSnapshot().then((_) {}, onError: (Object error, StackTrace stackTrace) => logger.handle(error, stackTrace)));
+  }
 
   Future<void> initialization() async {
     emit(state.copyWith(status: Status.loading));
@@ -77,9 +89,21 @@ class SettingsDeviceSessionsCubit extends Cubit<SettingsDeviceSessionsState> {
     ];
     emit(state.copyWith(status: Status.success, deviceSessions: deviceSessions, synced: true));
 
-    // Смена флага подтверждена — переключатели можно разблокировать.
-    _snapshotWaiter?.complete();
-    _snapshotWaiter = null;
+    // Смена подтверждена, если у целевой сессии флаги равны запрошенным.
+    final pending = _pendingChange;
+    if (pending != null) {
+      final applied = deviceSessions.any(
+        (session) =>
+            listEquals(session.sessionID, pending.sessionID) &&
+            (pending.callsDisabled == null || session.callsDisabled == pending.callsDisabled) &&
+            (pending.secretChatsDisabled == null || session.secretChatsDisabled == pending.secretChatsDisabled),
+      );
+      if (applied) {
+        _pendingChange = null;
+        _snapshotWaiter?.complete();
+        _snapshotWaiter = null;
+      }
+    }
   }
 
   Future<void> terminate(List<Uint8List> sessionID) async {
@@ -105,6 +129,8 @@ class SettingsDeviceSessionsCubit extends Cubit<SettingsDeviceSessionsState> {
       return;
     }
     emit(state.copyWith(requestStatus: Status.success));
+    // Завершённая сессия уходит из списка со свежим снимком: push мог потеряться.
+    _requestSnapshotLogged();
   }
 
   /// «Принимать на этом устройстве» (план 41): сменить у своей [sessionID]
@@ -125,10 +151,14 @@ class SettingsDeviceSessionsCubit extends Cubit<SettingsDeviceSessionsState> {
 
     // Переключатели разблокируем не по ответу unary, а по снимку с новым
     // значением: иначе при утерянном push и оборванном стриме старое значение
-    // осталось бы на экране как будто ничего не случилось. Снимок может
-    // прийти и до ответа — ждущий заводим до запроса.
+    // осталось бы на экране как будто ничего не случилось. Снимок может прийти
+    // и до ответа — ждущий заводим до запроса. Сам запрос снимка не ждём:
+    // зависшая отправка (барьер пересоздания ключа) не должна держать
+    // переключатели, снимок придёт и push-ем.
     final waiter = Completer<void>();
     _snapshotWaiter = waiter;
+    _pendingChange = (sessionID: sessionID, secretChatsDisabled: secretChatsDisabled, callsDisabled: callsDisabled);
+    _requestSnapshotLogged();
     final status = await api.unaryEncoded(
       MessageType.DEVICE_SESSIONS_UPDATE,
       DeviceSessionsUpdate_Request(
@@ -140,6 +170,11 @@ class SettingsDeviceSessionsCubit extends Cubit<SettingsDeviceSessionsState> {
     if (isClosed) return;
     if (status.status == APIStatus.error) {
       _snapshotWaiter = null;
+      _pendingChange = null;
+      // Сервер ответил ошибкой, но запись могла примениться до сбоя рассылки —
+      // переспрашиваем срез, чтобы экран увидел правду (не найдена — она и
+      // правда исчезнет из списка).
+      _requestSnapshotLogged();
       // Сессии уже нет (завершена с другого устройства, а снимок ещё не дошёл).
       final notFound = status.error == 'deviceSessions.notFound';
       emit(
@@ -155,9 +190,6 @@ class SettingsDeviceSessionsCubit extends Cubit<SettingsDeviceSessionsState> {
       return;
     }
 
-    // Снимок придёт push-ем; доставка push — best-effort, так что на случай
-    // утери переспрашиваем (лишний снимок безвреден).
-    await _requestSnapshot();
     var error = '';
     try {
       await waiter.future.timeout(syncTimeout);
@@ -165,7 +197,10 @@ class SettingsDeviceSessionsCubit extends Cubit<SettingsDeviceSessionsState> {
       error = 'screenSettingsDevices.changeNotConfirmed';
     }
     if (isClosed) return;
-    if (identical(_snapshotWaiter, waiter)) _snapshotWaiter = null;
+    if (identical(_snapshotWaiter, waiter)) {
+      _snapshotWaiter = null;
+      _pendingChange = null;
+    }
     emit(state.copyWith(requestStatus: Status.success, error: error));
   }
 

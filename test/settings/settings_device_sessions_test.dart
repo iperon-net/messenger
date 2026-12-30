@@ -101,6 +101,8 @@ void main() {
     expect(request.sessionID, [
       [7, 8, 255],
     ]);
+    // Завершённая сессия уходит из списка со свежим снимком: push мог потеряться.
+    expect(api.sentMessages.last.type, MessageType.DEVICE_SESSIONS);
   });
 
   test('ошибка завершения не выдаётся за успех и сохраняет список', () async {
@@ -185,6 +187,19 @@ void main() {
     expect(request.sessionID, [2]);
     expect(request.callsDisabled, isTrue);
     expect(request.hasSecretChatsDisabled(), isFalse, reason: 'незаданное поле сервер не меняет');
+
+    // Устаревший снимок (ответ на загрузку или чужая смена) — не подтверждение:
+    // флаг не равен запрошенному.
+    api.emitMessage(
+      MessageType.DEVICE_SESSIONS,
+      DeviceSessions_Response(
+        results: [
+          DeviceSessions_DeviceSession(sessionID: [2], deviceModel: 'Other Mac', os: 3),
+        ],
+      ).writeToBuffer(),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(cubit.state.requestStatus, Status.loading, reason: 'снимок без запрошенного значения не подтверждает');
 
     api.emitMessage(
       MessageType.DEVICE_SESSIONS,
@@ -288,6 +303,9 @@ void main() {
     await cubit.update(Uint8List.fromList([2]), callsDisabled: true);
     expect(cubit.state.error, 'screenSettingsDevices.sessionNotFound');
     expect(cubit.state.requestStatus, Status.success);
+    // Даже после ошибки переспрашиваем срез: запись могла примениться до сбоя
+    // рассылки, а не найденная сессия и правда исчезнет из списка.
+    expect(api.sentMessages.last.type, MessageType.DEVICE_SESSIONS);
 
     api.enqueueUnaryResult(
       MessageType.DEVICE_SESSIONS_UPDATE,
