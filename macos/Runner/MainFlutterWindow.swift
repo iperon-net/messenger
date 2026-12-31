@@ -289,6 +289,11 @@ final class DesktopChannel: NSObject, UNUserNotificationCenterDelegate {
       }
     case "showNotification":
       showNotification(args, result: result)
+    case "setWindowTheme":
+      // Рамка окна за темой приложения — Windows зовёт явно (DWMWA_USE_IMMERSIVE_DARK_MODE,
+      // windows/runner/desktop_channel.cpp). Здесь AppKit следует за appearance, который
+      // ставит движок: нечего делать.
+      result(nil)
     case "listWidth":
       result(UserDefaults.standard.object(forKey: "splitListWidth") as? Double)
     case "setListWidth":

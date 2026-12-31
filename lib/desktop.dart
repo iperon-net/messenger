@@ -134,6 +134,19 @@ abstract final class Desktop {
 
   static Future<void> setListWidth(double? width) => _invoke<void>('setListWidth', {'width': width});
 
+  /// Рамка окна — за темой приложения ([DesktopTheme.system] — за системой).
+  /// На Windows движок за темой не следит, раннер ставит тёмную рамку сам;
+  /// на macOS AppKit и так следует за appearance, который ставит движок, —
+  /// натив ничего не делает. Шлётся только при смене темы (вызывается из
+  /// build — main.dart до первого кадра, app_material.dart при смене в настройках).
+  static Future<void> setWindowTheme(DesktopTheme theme) {
+    if (theme == _windowTheme) return Future.value();
+    _windowTheme = theme;
+    return _invoke<void>('setWindowTheme', {'mode': theme.name});
+  }
+
+  static DesktopTheme? _windowTheme;
+
   /// Проверить обновления (Sparkle; в debug и без ключа — ничего).
   static Future<void> checkForUpdates() => _invoke<void>('checkForUpdates');
 
@@ -319,6 +332,9 @@ class DesktopMenuItem {
 }
 
 enum MediaKind { camera, microphone }
+
+/// Тема рамки окна: за системой, светлая, тёмная.
+enum DesktopTheme { system, light, dark }
 
 enum MediaAccess { granted, denied, notDetermined }
 

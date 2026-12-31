@@ -5,6 +5,7 @@
 #include <flutter/flutter_view_controller.h>
 
 #include <memory>
+#include <string>
 
 #include "win32_window.h"
 
@@ -15,19 +16,51 @@ class FlutterWindow : public Win32Window {
   explicit FlutterWindow(const flutter::DartProject& project);
   virtual ~FlutterWindow();
 
+  // Создаёт окно [title] там, где оно было в прошлый раз (значения X, Y, Width,
+  // Height, Maximized в HKCU\Software\Iperon\Window: положение в физических
+  // пикселях, размер — логический, в DPI монитора), иначе — 1100×760 по центру
+  // основного монитора, как на macOS.
+  bool CreateRestored(const std::wstring& title);
+
+  // Показать и вынести вперёд (вторая копия, уведомление, звонок). [attention]
+  // — входящий звонок: окно поверх остальных, пока звонят, а кнопка на панели
+  // задач мигает, пока его не откроют; [CancelAttention] возвращает обычный
+  // уровень (на macOS — level = .floating и criticalRequest).
+  void ShowAndActivate(bool attention);
+
+  // Кнопка на панели задач мигнула несколько раз (как один прыжок значка в
+  // Dock).
+  void RequestAttention();
+
+  // Обычный уровень окна; мигание останавливается.
+  void CancelAttention();
+
  protected:
   // Win32Window:
   bool OnCreate() override;
   void OnDestroy() override;
+  bool Show() override;
   LRESULT MessageHandler(HWND window, UINT const message, WPARAM const wparam,
                          LPARAM const lparam) noexcept override;
 
  private:
+  // Запомнить положение и размер (свёрнутое и развёрнутое — только флаг).
+  void SavePlacement();
+
   // The project to run.
   flutter::DartProject project_;
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+
+  // Канал net.iperon.messenger/desktop (lib/desktop.dart).
+  std::unique_ptr<class DesktopChannel> desktop_channel_;
+
+  // Зарегистрированное сообщение «показать окно» от второй копии.
+  UINT show_window_message_ = 0;
+
+  // Окно было развёрнуто на весь экран — показать так же.
+  bool maximized_ = false;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

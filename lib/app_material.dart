@@ -246,6 +246,15 @@ class _IperonMessengerMaterial extends State<IperonMessengerMaterial> with Widge
         } else if (state.settingsDevice.darkMode == DarkModeModel.disabled) {
           themeMode = ThemeMode.light;
         }
+        // Рамка окна (Windows) — за темой приложения; шлётся только при смене
+        // (старт — main.dart), так что из build это безопасно.
+        unawaited(
+          Desktop.setWindowTheme(switch (themeMode) {
+            ThemeMode.dark => DesktopTheme.dark,
+            ThemeMode.light => DesktopTheme.light,
+            ThemeMode.system => DesktopTheme.system,
+          }),
+        );
 
         // Плотность текста: на macOS — до нативных ~13pt из базы 16, как в
         // Mac-приложениях (Telegram); на остальных платформах — компактные

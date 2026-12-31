@@ -5,7 +5,16 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+
+// Класс главного окна. По нему вторая копия приложения находит первую
+// (FindWindow; класс шаблона FLUTTER_RUNNER_WIN32_WINDOW есть у любого
+// Flutter-приложения).
+constexpr wchar_t kWindowClassName[] = L"IperonWindow";
+
+// Зарегистрированное сообщение «показать окно»: вторая копия шлёт его первой.
+constexpr wchar_t kShowWindowMessageName[] = L"Iperon.ShowWindow";
 
 // A class abstraction for a high DPI-aware Win32 Window. Intended to be
 // inherited from by classes that wish to specialize with custom
@@ -13,9 +22,9 @@
 class Win32Window {
  public:
   struct Point {
-    unsigned int x;
-    unsigned int y;
-    Point(unsigned int x, unsigned int y) : x(x), y(y) {}
+    long x;
+    long y;
+    Point(long x, long y) : x(x), y(y) {}
   };
 
   struct Size {
@@ -37,7 +46,7 @@ class Win32Window {
   bool Create(const std::wstring& title, const Point& origin, const Size& size);
 
   // Show the current window. Returns true if the window was successfully shown.
-  bool Show();
+  virtual bool Show();
 
   // Release OS resources associated with window.
   void Destroy();
@@ -54,6 +63,10 @@ class Win32Window {
 
   // Return a RECT representing the bounds of the current client area.
   RECT GetClientArea();
+
+  // Рамка окна за темой приложения (setWindowTheme из Dart: тёмная / светлая;
+  // nullopt — за системой). На macOS то же делает AppKit.
+  void SetFrameTheme(std::optional<bool> dark);
 
  protected:
   // Processes and route salient window messages for mouse handling,
@@ -76,7 +89,7 @@ class Win32Window {
 
   // OS callback called by message pump. Handles the WM_NCCREATE message which
   // is passed when the non-client area is being created and enables automatic
-  // non-client DPI scaling so that the non-client area automatically
+  // non-client area DPI scaling so that the non-client area automatically
   // responds to changes in DPI. All other messages are handled by
   // MessageHandler.
   static LRESULT CALLBACK WndProc(HWND const window,
@@ -87,8 +100,11 @@ class Win32Window {
   // Retrieves a class instance pointer for |window|
   static Win32Window* GetThisFromHandle(HWND const window) noexcept;
 
-  // Update the window frame's theme to match the system theme.
-  static void UpdateTheme(HWND const window);
+  // Update the window frame's theme to match the app or system theme.
+  void UpdateTheme(HWND const window);
+
+  // Системная тема: тёмная (приложение свою не задало).
+  static bool SystemUsesDarkMode();
 
   bool quit_on_close_ = false;
 
@@ -97,6 +113,9 @@ class Win32Window {
 
   // window handle for hosted content.
   HWND child_content_ = nullptr;
+
+  // Тема рамки, заданная приложением; nullopt — за системой.
+  std::optional<bool> frame_dark_;
 };
 
 #endif  // RUNNER_WIN32_WINDOW_H_

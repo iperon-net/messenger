@@ -1,5 +1,7 @@
 #include "win32_window.h"
 
+#include <cwchar>
+
 #include <dwmapi.h>
 #include <flutter_windows.h>
 
@@ -15,8 +17,6 @@ namespace {
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
-
-constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 
 /// Registry key for app theme preference.
 ///
@@ -141,7 +141,8 @@ bool Win32Window::Create(const std::wstring& title,
 
   HWND window = CreateWindow(
       window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
-      Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
+      Scale(static_cast<int>(origin.x), scale_factor),
+      Scale(static_cast<int>(origin.y), scale_factor),
       Scale(size.width, scale_factor), Scale(size.height, scale_factor),
       nullptr, nullptr, GetModuleHandle(nullptr), this);
 
@@ -152,6 +153,13 @@ bool Win32Window::Create(const std::wstring& title,
   UpdateTheme(window);
 
   return OnCreate();
+}
+
+void Win32Window::SetFrameTheme(std::optional<bool> dark) {
+  frame_dark_ = dark;
+  if (window_handle_ != nullptr) {
+    UpdateTheme(window_handle_);
+  }
 }
 
 bool Win32Window::Show() {
@@ -243,6 +251,16 @@ Win32Window::MessageHandler(HWND hwnd,
     case WM_DWMCOLORIZATIONCOLORCHANGED:
       UpdateTheme(hwnd);
       return 0;
+
+    case WM_SETTINGCHANGE:
+      // Светлую/тёмную тему системы Explorer рассылает этой строкой: пока
+      // приложение не задало свою рамку — за системой.
+      if (!frame_dark_.has_value() && lparam != 0 &&
+          std::wcscmp(reinterpret_cast<const wchar_t*>(lparam),
+                      L"ImmersiveColorSet") == 0) {
+        UpdateTheme(hwnd);
+      }
+      break;
   }
 
   return DefWindowProc(window_handle_, message, wparam, lparam);
@@ -300,16 +318,19 @@ void Win32Window::OnDestroy() {
 }
 
 void Win32Window::UpdateTheme(HWND const window) {
-  DWORD light_mode;
-  DWORD light_mode_size = sizeof(light_mode);
-  LSTATUS result = RegGetValue(HKEY_CURRENT_USER, kGetPreferredBrightnessRegKey,
-                               kGetPreferredBrightnessRegValue,
-                               RRF_RT_REG_DWORD, nullptr, &light_mode,
-                               &light_mode_size);
+  // Рамку задаёт приложение (setWindowTheme); пока не задало — за системой.
+  const BOOL enable_dark_mode =
+      frame_dark_.value_or(SystemUsesDarkMode()) ? TRUE : FALSE;
+  DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
+                        &enable_dark_mode, sizeof(enable_dark_mode));
+}
 
-  if (result == ERROR_SUCCESS) {
-    BOOL enable_dark_mode = light_mode == 0;
-    DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
-                          &enable_dark_mode, sizeof(enable_dark_mode));
-  }
+bool Win32Window::SystemUsesDarkMode() {
+  DWORD light_mode = 1;
+  DWORD light_mode_size = sizeof(light_mode);
+  const LSTATUS result = RegGetValue(
+      HKEY_CURRENT_USER, kGetPreferredBrightnessRegKey,
+      kGetPreferredBrightnessRegValue, RRF_RT_REG_DWORD, nullptr, &light_mode,
+      &light_mode_size);
+  return result == ERROR_SUCCESS && light_mode == 0;
 }

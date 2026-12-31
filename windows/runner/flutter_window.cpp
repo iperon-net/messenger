@@ -1,13 +1,157 @@
 #include "flutter_window.h"
 
+#include <flutter/flutter_view_controller.h>
+#include <flutter_windows.h>
+
+#include <algorithm>
 #include <optional>
 
+#include "desktop_channel.h"
 #include "flutter/generated_plugin_registrant.h"
+#include "settings.h"
+
+namespace {
+
+// Как окно macOS (MainMenu.xib): 1100×760; минимум — в Win32Window.
+constexpr unsigned int kDefaultWidth = 1100;
+constexpr unsigned int kDefaultHeight = 760;
+
+// Положение и размер окна — HKCU\Software\Iperon\Window.
+constexpr wchar_t kWindowKey[] = L"Window";
+
+// Запомненное окно должно попадать в рабочий прямоугольник монитора хотя бы
+// на столько пикселей с каждой стороны; иначе монитор отключили (или изменили
+// масштаб) — окно возвращается на основной.
+constexpr long kMinVisible = 80;
+
+struct Placement {
+  // Физические пиксели.
+  POINT origin;
+  // Логические (в DPI монитора) — как принимает Win32Window::Create.
+  Win32Window::Size size;
+  bool maximized;
+};
+
+// Масштаб монитора (доля от 96 dpi).
+double ScaleOf(HMONITOR monitor) {
+  return FlutterDesktopGetDpiForMonitor(monitor) / 96.0;
+}
+
+// Запомненное окно (см. [SavePlacement]) или nullopt — не запомнено либо
+// невидимо ни на одном мониторе. Больше рабочего прямоугольника не
+// восстанавливается: масштаб монитора могли поменять.
+std::optional<Placement> LoadPlacement() {
+  const auto x = settings::GetDword(kWindowKey, L"X");
+  const auto y = settings::GetDword(kWindowKey, L"Y");
+  const auto width = settings::GetDword(kWindowKey, L"Width");
+  const auto height = settings::GetDword(kWindowKey, L"Height");
+  if (!x.has_value() || !y.has_value() || !width.has_value() ||
+      !height.has_value() || *width == 0 || *height == 0) {
+    return std::nullopt;
+  }
+  Placement placement{
+      POINT{static_cast<LONG>(*x), static_cast<LONG>(*y)},
+      Win32Window::Size(static_cast<unsigned int>(*width),
+                        static_cast<unsigned int>(*height)),
+      settings::GetDword(kWindowKey, L"Maximized").value_or(0) != 0};
+
+  const HMONITOR monitor =
+      MonitorFromPoint(placement.origin, MONITOR_DEFAULTTONEAREST);
+  MONITORINFO info{};
+  info.cbSize = sizeof(info);
+  if (!GetMonitorInfoW(monitor, &info)) {
+    return std::nullopt;
+  }
+  const double scale = ScaleOf(monitor);
+  RECT window{};
+  window.left = placement.origin.x;
+  window.top = placement.origin.y;
+  window.right = placement.origin.x +
+                 static_cast<LONG>(placement.size.width * scale);
+  window.bottom = placement.origin.y +
+                  static_cast<LONG>(placement.size.height * scale);
+  RECT visible{};
+  if (!IntersectRect(&visible, &window, &info.rcWork) ||
+      visible.right - visible.left < kMinVisible ||
+      visible.bottom - visible.top < kMinVisible) {
+    return std::nullopt;
+  }
+  const RECT& work = info.rcWork;
+  placement.size = Win32Window::Size(
+      std::min(placement.size.width,
+               static_cast<unsigned int>((work.right - work.left) / scale)),
+      std::min(placement.size.height,
+               static_cast<unsigned int>((work.bottom - work.top) / scale)));
+  return placement;
+}
+
+// Умолчание: по центру рабочего прямоугольника основного монитора (как
+// center() на macOS).
+Placement DefaultPlacement() {
+  const HMONITOR monitor =
+      MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+  MONITORINFO info{};
+  info.cbSize = sizeof(info);
+  Placement placement{POINT{10, 10},
+                       Win32Window::Size(kDefaultWidth, kDefaultHeight), false};
+  if (GetMonitorInfoW(monitor, &info)) {
+    const double scale = ScaleOf(monitor);
+    const LONG width = static_cast<LONG>(kDefaultWidth * scale);
+    const LONG height = static_cast<LONG>(kDefaultHeight * scale);
+    const RECT& work = info.rcWork;
+    placement.origin.x =
+        work.left + std::max<LONG>(0, (work.right - work.left - width) / 2);
+    placement.origin.y =
+        work.top + std::max<LONG>(0, (work.bottom - work.top - height) / 2);
+  }
+  return placement;
+}
+
+// Вынести окно на передний план. SetForegroundWindow работает не из любого
+// процесса: на время подключаем свой поток к потоку активного окна — тогда
+// система даёт забрать фокус (вторая копия передаёт это право через
+// AllowSetForegroundWindow). Не вышло — мигает кнопка на панели задач.
+void BringToForeground(HWND window) {
+  const HWND foreground = GetForegroundWindow();
+  const DWORD foreground_thread =
+      foreground != nullptr ? GetWindowThreadProcessId(foreground, nullptr)
+                            : 0;
+  const DWORD thread = GetCurrentThreadId();
+  const bool attached =
+      foreground_thread != 0 && foreground_thread != thread &&
+      AttachThreadInput(thread, foreground_thread, TRUE) != 0;
+  BringWindowToTop(window);
+  SetForegroundWindow(window);
+  if (attached) {
+    AttachThreadInput(thread, foreground_thread, FALSE);
+  }
+}
+
+void Flash(HWND window, DWORD flags, UINT count) {
+  FLASHWINFO flash{};
+  flash.cbSize = sizeof(flash);
+  flash.hwnd = window;
+  flash.dwFlags = flags;
+  flash.uCount = count;
+  FlashWindowEx(&flash);
+}
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
-    : project_(project) {}
+    : project_(project) {
+  show_window_message_ = RegisterWindowMessageW(kShowWindowMessageName);
+}
 
 FlutterWindow::~FlutterWindow() {}
+
+bool FlutterWindow::CreateRestored(const std::wstring& title) {
+  const Placement placement = LoadPlacement().value_or(DefaultPlacement());
+  maximized_ = placement.maximized;
+  return Win32Window::Create(
+      title, Win32Window::Point(placement.origin.x, placement.origin.y),
+      placement.size);
+}
 
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
@@ -26,6 +170,8 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  desktop_channel_ = std::make_unique<DesktopChannel>(
+      flutter_controller_->engine()->messenger(), this);
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
@@ -40,11 +186,86 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  desktop_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
 
   Win32Window::OnDestroy();
+}
+
+bool FlutterWindow::Show() {
+  // Было развёрнуто на весь экран — показываем развёрнутым.
+  return ShowWindow(GetHandle(),
+                     maximized_ ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL) != 0;
+}
+
+void FlutterWindow::ShowAndActivate(bool attention) {
+  const HWND window = GetHandle();
+  if (window == nullptr) {
+    return;
+  }
+  // Входящий звонок: окно поверх остальных, пока звонят.
+  if (attention) {
+    SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+  }
+  ShowWindow(window, IsIconic(window) ? SW_RESTORE : SW_SHOW);
+  BringToForeground(window);
+  // Фокус у другого приложения система может не отдать — тогда кнопка мигает,
+  // пока окно не откроют.
+  if (attention) {
+    Flash(window, FLASHW_ALL | FLASHW_TIMERNOFG, 0);
+  }
+}
+
+void FlutterWindow::RequestAttention() {
+  const HWND window = GetHandle();
+  if (window != nullptr) {
+    Flash(window, FLASHW_TRAY, 3);
+  }
+}
+
+void FlutterWindow::CancelAttention() {
+  const HWND window = GetHandle();
+  if (window == nullptr) {
+    return;
+  }
+  Flash(window, FLASHW_STOP, 0);
+  SetWindowPos(window, HWND_NOTOPMOST, 0, 0, 0, 0,
+               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+void FlutterWindow::SavePlacement() {
+  const HWND window = GetHandle();
+  // Свёрнутое окно лежит за экраном — его прямоугольник не трогаем.
+  if (window == nullptr || IsIconic(window)) {
+    return;
+  }
+  const bool maximized = IsZoomed(window) != 0;
+  settings::SetDword(kWindowKey, L"Maximized", maximized ? 1 : 0);
+  // Развёрнутое: нормальный прямоугольник не меняется, запомнен раньше.
+  if (maximized) {
+    return;
+  }
+  RECT rect;
+  if (!GetWindowRect(window, &rect)) {
+    return;
+  }
+  // Размер — логический, в DPI монитора окна: при другом масштабе окно
+  // останется того же видимого размера (как при переносе между мониторами).
+  const double scale =
+      ScaleOf(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST));
+  settings::SetDword(kWindowKey, L"X", static_cast<DWORD>(rect.left));
+  settings::SetDword(kWindowKey, L"Y", static_cast<DWORD>(rect.top));
+  settings::SetDword(
+      kWindowKey, L"Width",
+      static_cast<DWORD>(std::max<LONG>(
+          1, static_cast<LONG>((rect.right - rect.left) / scale))));
+  settings::SetDword(
+      kWindowKey, L"Height",
+      static_cast<DWORD>(std::max<LONG>(
+          1, static_cast<LONG>((rect.bottom - rect.top) / scale))));
 }
 
 LRESULT
@@ -61,9 +282,46 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     }
   }
 
+  if (message == show_window_message_ && show_window_message_ != 0) {
+    // Вторая копия приложения: окно могло быть спрятано в трей.
+    ShowAndActivate(false);
+    return 0;
+  }
+
   switch (message) {
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
+      break;
+
+    case WM_CLOSE:
+      // Крестик — в трей (значок — шаг 12): окно только прячется, стрим живёт.
+      // Выход — «Завершить» в меню трея и WM_ENDSESSION.
+      SavePlacement();
+      ShowWindow(hwnd, SW_HIDE);
+      return 0;
+
+    case WM_QUERYENDSESSION:
+      // Завершение работы, выход из системы, обновление (Restart Manager шлёт
+      // ENDSESSION_CLOSEAPP): закрываемся по-настоящему.
+      return TRUE;
+
+    case WM_ENDSESSION:
+      if (wparam != 0) {
+        SavePlacement();
+        DestroyWindow(hwnd);
+      }
+      return 0;
+
+    case WM_SIZE:
+      // Нормальным или развёрнутым — запоминаем; свёрнутое (координаты за
+      // экраном) — нет.
+      if (wparam == SIZE_RESTORED || wparam == SIZE_MAXIMIZED) {
+        SavePlacement();
+      }
+      break;
+
+    case WM_EXITSIZEMOVE:
+      SavePlacement();
       break;
   }
 

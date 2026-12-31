@@ -98,6 +98,16 @@ Future<void> main() async {
   // Get all settings
   SettingsDeviceModel settingsDevice = await getIt.get<DeviceRepositories>().settingsDevice.getAll();
 
+  // Рамка окна (Windows) — за темой приложения, до первого кадра; при смене
+  // в настройках её ведёт app_material.dart.
+  unawaited(
+    Desktop.setWindowTheme(switch (settingsDevice.darkMode) {
+      DarkModeModel.alwaysOn => DesktopTheme.dark,
+      DarkModeModel.disabled => DesktopTheme.light,
+      DarkModeModel.system => DesktopTheme.system,
+    }),
+  );
+
   final utils = getIt.get<Utils>();
 
   // locale

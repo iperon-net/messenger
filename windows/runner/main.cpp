@@ -5,6 +5,7 @@
 
 #include "flutter_window.h"
 #include "utils.h"
+#include "win32_window.h"
 
 namespace {
 
@@ -12,6 +13,32 @@ namespace {
 // что bundle id macOS). Без него панель задач и уведомления не связывают окно с
 // приложением; ярлык «Пуска» установщика несёт тот же AUMID.
 constexpr wchar_t kAppUserModelId[] = L"net.iperon.messenger";
+
+// Одна копия приложения в сеансе — второй запуск поднимает окно первой.
+// Имя то же, что AppMutex в windows/installer/Iperon.iss: так установщик
+// видит работающее приложение (в том числе спрятанное в трей). Без префикса
+// объект лежит в своём сеансе — у каждого пользователя своя копия.
+constexpr wchar_t kSingleInstanceMutex[] = L"IperonSingleInstance";
+
+// Вторая копия: просит первую показать окно. Право забрать фокус отдаём ей —
+// у второй копии оно есть (её запустил пользователь), у первой может не быть.
+// Первая ещё поднимается (окна нет) — ждём, но недолго.
+void ShowFirstInstance() {
+  const UINT show_message = RegisterWindowMessageW(kShowWindowMessageName);
+  for (int attempt = 0; attempt < 10; attempt++) {
+    HWND window = FindWindowW(kWindowClassName, nullptr);
+    if (window != nullptr) {
+      DWORD process = 0;
+      GetWindowThreadProcessId(window, &process);
+      if (process != 0) {
+        AllowSetForegroundWindow(process);
+      }
+      PostMessageW(window, show_message, 0, 0);
+      return;
+    }
+    Sleep(300);
+  }
+}
 
 }  // namespace
 
@@ -28,6 +55,13 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
   ::SetCurrentProcessExplicitAppUserModelID(kAppUserModelId);
 
+  HANDLE single_instance = ::CreateMutexW(nullptr, TRUE, kSingleInstanceMutex);
+  if (single_instance != nullptr && ::GetLastError() == ERROR_ALREADY_EXISTS) {
+    ShowFirstInstance();
+    ::CoUninitialize();
+    return EXIT_SUCCESS;
+  }
+
   flutter::DartProject project(L"data");
 
   std::vector<std::string> command_line_arguments =
@@ -36,12 +70,14 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
   FlutterWindow window(project);
-  Win32Window::Point origin(10, 10);
-  // Как окно macOS (MainMenu.xib): 1100×760, минимум — в Win32Window.
-  Win32Window::Size size(1100, 760);
-  if (!window.Create(L"Iperon", origin, size)) {
+  // Размер 1100×760 и положение — запомненные или по центру, как окно macOS
+  // (MainMenu.xib); минимум — в Win32Window.
+  if (!window.CreateRestored(L"Iperon")) {
     return EXIT_FAILURE;
   }
+  // Окно закрывается в трей (не завершает приложение); выход — WM_ENDSESSION
+  // и «Завершить» в меню трея (шаг 12) — тогда окно разрушается и цикл
+  // сообщений получает WM_QUIT.
   window.SetQuitOnClose(true);
 
   ::MSG msg;
