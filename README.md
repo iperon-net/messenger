@@ -74,6 +74,18 @@ of the app log (`%APPDATA%\net.iperon\Iperon\logs\iperon.log`);
 `-KeepRunning` leaves the app open. `inspect.ps1` (through
 `run-in-session.ps1 -Script`) dumps the window tree.
 
+### Installer script
+
+`windows/installer/Iperon.iss` can be compiled and tried on the laptop without
+a CI round-trip (Inno Setup 6.7.4, the same pinned file as the workflow):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File C:\iperon\tools\install-inno-setup.ps1
+copy windows\installer\Iperon.iss C:\iperon\tools\
+powershell -ExecutionPolicy Bypass -File C:\iperon\tools\iss-compile.ps1 -Source C:\iperon\builds\dev-<run-id>
+powershell -ExecutionPolicy Bypass -File C:\iperon\tools\iss-test.ps1 -Mode Install   # or Uninstall
+```
+
 ### Screenshots
 
 The screenshots (`C:\iperon\out\<Prefix>-<seconds>.png`) are **Desktop
