@@ -10,18 +10,20 @@
 #include <string>
 
 class FlutterWindow;
+class TrayIcon;
 
 // Канал `net.iperon.messenger/desktop` (lib/desktop.dart) — окно и система:
 // ширина списка чатов, бездействие пользователя, окно вперёд, тема рамки,
 // системные настройки. Зеркало — macos/Runner/MainFlutterWindow.swift.
 //
-// Отвечает на каждый метод контракта. То, чего в раннере ещё нет (трей,
-// уведомления, обновления, звук — шаги 12–19 плана 39), отвечает честной
+// Отвечает на каждый метод контракта. То, чего в раннере ещё нет
+// (уведомления, обновления, звук — шаги 13–19 плана 39), отвечает честной
 // заглушкой — значением, которое для Dart значит «функции нет»: `Desktop
 // ._invoke` молчит при ошибке, а неответ повис бы навсегда.
 class DesktopChannel {
  public:
-  DesktopChannel(flutter::BinaryMessenger* messenger, FlutterWindow* window);
+  DesktopChannel(flutter::BinaryMessenger* messenger, FlutterWindow* window,
+                  TrayIcon* tray);
 
  private:
   void Handle(
@@ -30,6 +32,7 @@ class DesktopChannel {
 
   flutter::MethodChannel<flutter::EncodableValue> channel_;
   FlutterWindow* window_;
+  TrayIcon* tray_;
 };
 
 #endif  // RUNNER_DESKTOP_CHANNEL_H_

@@ -12,7 +12,9 @@
 #include <utility>
 
 #include "flutter_window.h"
+#include "launch_at_login.h"
 #include "settings.h"
+#include "tray_icon.h"
 #include "utils.h"
 
 namespace {
@@ -42,6 +44,47 @@ const T* Arg(const EncodableMap* args, const char* key) {
 bool Flag(const EncodableMap* args, const char* key) {
   const bool* value = Arg<bool>(args, key);
   return value != nullptr && *value;
+}
+
+// Строка [key] (UTF-8 из Dart) в UTF-16 для Win32; нет такой — пустая.
+std::wstring TextArg(const EncodableMap* args, const char* key) {
+  const std::string* text = Arg<std::string>(args, key);
+  return text != nullptr ? Utf16FromUtf8(*text) : std::wstring();
+}
+
+// Целый аргумент [key]; нет такого — 0.
+int64_t IntArg(const EncodableMap* args, const char* key) {
+  const int64_t* value = Arg<int64_t>(args, key);
+  if (value != nullptr) {
+    return *value;
+  }
+  const int32_t* small = Arg<int32_t>(args, key);
+  return small != nullptr ? *small : 0;
+}
+
+// Текст ошибки системы на языке системы — его Dart показывает в snackbar.
+std::string ErrorMessage(LSTATUS status) {
+  wchar_t* text = nullptr;
+  DWORD length = FormatMessageW(
+      FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
+          FORMAT_MESSAGE_IGNORE_INSERTS,
+      nullptr, static_cast<DWORD>(status),
+      MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
+      reinterpret_cast<LPWSTR>(&text), 0, nullptr);
+  std::string message;
+  if (length != 0 && text != nullptr) {
+    // Система добавляет перевод строки в конце.
+    while (length > 0 &&
+           (text[length - 1] == L'\r' || text[length - 1] == L'\n' ||
+            text[length - 1] == L' ')) {
+      text[--length] = 0;
+    }
+    message = Utf8FromUtf16(text);
+  }
+  if (text != nullptr) {
+    LocalFree(text);
+  }
+  return message.empty() ? "error " + std::to_string(status) : message;
 }
 
 // `kind` — камера или микрофон (остальное macOS тоже считает запрещённым).
@@ -95,11 +138,12 @@ bool RevealFile(const std::wstring& path) {
 }  // namespace
 
 DesktopChannel::DesktopChannel(flutter::BinaryMessenger* messenger,
-                               FlutterWindow* window)
+                               FlutterWindow* window, TrayIcon* tray)
     : channel_(messenger,
                kChannelName,
                &flutter::StandardMethodCodec::GetInstance()),
-      window_(window) {
+      window_(window),
+      tray_(tray) {
   channel_.SetMethodCallHandler(
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
@@ -137,6 +181,14 @@ void DesktopChannel::Handle(
     } else {
       result->Success();
     }
+  } else if (method == "setBadge") {
+    // Число непрочитанных чатов: подсказка значка и бейдж на кнопке панели
+    // задач (на macOS — значок в Dock и число у NSStatusItem).
+    tray_->SetCount(IntArg(args, "count"));
+    result->Success();
+  } else if (method == "setTrayMenu") {
+    tray_->SetTitles(TextArg(args, "open"), TextArg(args, "quit"));
+    result->Success();
   } else if (method == "showWindow") {
     window_->ShowAndActivate(Flag(args, "attention"));
     result->Success();
@@ -166,12 +218,23 @@ void DesktopChannel::Handle(
     result->Success(EncodableValue(path != nullptr &&
                                    RevealFile(Utf16FromUtf8(*path))));
 
+  } else if (method == "launchAtLogin") {
+    result->Success(EncodableValue(launch_at_login::IsEnabled()));
+  } else if (method == "setLaunchAtLogin") {
+    const LSTATUS status = launch_at_login::Set(Flag(args, "enabled"));
+    if (status == ERROR_SUCCESS) {
+      result->Success(EncodableValue(launch_at_login::IsEnabled()
+                                         ? "enabled"
+                                         : "disabled"));
+    } else {
+      result->Error("launch_at_login", ErrorMessage(status));
+    }
+
     // ---- Заглушки до своих шагов плана 39: не молчим, отвечаем тем, что для
     // Dart значит «функции в этой сборке нет». ----
-  } else if (method == "setBadge" || method == "setTrayMenu" ||
-             method == "checkForUpdates" || method == "removeNotification" ||
+  } else if (method == "checkForUpdates" || method == "removeNotification" ||
              method == "playTestSound" || method == "stopSound") {
-    // Трей и бейдж — шаг 12, уведомления — 13, обновления — 17, звук — 19.
+    // Уведомления — шаг 13, обновления — 17, звук — 19.
     result->Success();
   } else if (method == "latestVersion") {
     // nil — автообновление выключено (debug, сборка без ключа; так же отвечает
@@ -190,11 +253,6 @@ void DesktopChannel::Handle(
   } else if (method == "audioOutputs") {
     // Динамики (WASAPI) — шаг 19: список пуст.
     result->Success(EncodableValue(EncodableList()));
-  } else if (method == "launchAtLogin") {
-    // Ключ Run — шаг 12.
-    result->Success(EncodableValue(false));
-  } else if (method == "setLaunchAtLogin") {
-    result->Success(EncodableValue("disabled"));
   } else if (method == "mediaAccess") {
     // Настоящая проверка (AppCapability) — шаг 14; у классических приложений
     // доступ по умолчанию есть, поэтому не «denied».

@@ -1,0 +1,67 @@
+#ifndef RUNNER_TRAY_ICON_H_
+#define RUNNER_TRAY_ICON_H_
+
+#include <windows.h>
+#include <shobjidl.h>
+#include <wrl/client.h>
+
+#include <string>
+
+#include "badge_icon.h"
+
+class FlutterWindow;
+
+// Значок в области уведомлений — как NSStatusItem в строке меню macOS
+// (TrayIcon в MainFlutterWindow.swift): клик — окно, правый клик — меню
+// («Открыть», «Завершить»; «Проверить обновления…» — шаг 17), в подсказке —
+// число непрочитанных чатов. То же число — бейдж на кнопке панели задач
+// (ITaskbarList3::SetOverlayIcon), как бейдж значка в Dock.
+class TrayIcon {
+ public:
+  // [window] получает клики по значку, его открывают и закрывают из меню.
+  TrayIcon(HWND window, FlutterWindow* owner);
+  ~TrayIcon();
+
+  // Поставить значок. Новый Explorer о старом не знает, поэтому после его
+  // перезапуска значок ставится заново ([OnTaskbarCreated]).
+  bool Add();
+
+  // Подписи пунктов меню на языке приложения (setTrayMenu из Dart).
+  void SetTitles(const std::wstring& open, const std::wstring& quit);
+
+  // Число непрочитанных чатов — в подсказке и бейджем на кнопке панели задач;
+  // 0 — снять.
+  void SetCount(int count);
+
+  // Бейдж на кнопке панели задач: у спрятанного окна кнопки нет, показанное
+  // окно получает бейдж снова.
+  void UpdateOverlay();
+
+  // Сообщение окну, относящееся к значку (клик, правый клик); true — оно.
+  bool HandleMessage(UINT message, LPARAM lparam);
+
+  // Explorer перезапустился: значок и бейдж ставятся заново.
+  void OnTaskbarCreated();
+
+  // Зарегистрированное сообщение TaskbarCreated.
+  UINT taskbar_created_message() const { return taskbar_created_message_; }
+
+ private:
+  NOTIFYICONDATAW Data() const;
+  void ShowMenu();
+
+  HWND window_;
+  FlutterWindow* owner_;
+  // Сеанс GDI+ для бейджа — живёт, пока живёт значок.
+  GdiplusSession gdiplus_;
+  Microsoft::WRL::ComPtr<ITaskbarList3> taskbar_list_;
+  std::wstring open_;
+  std::wstring quit_;
+  int count_ = 0;
+  HICON icon_ = nullptr;
+  HICON badge_ = nullptr;
+  UINT callback_message_ = 0;
+  UINT taskbar_created_message_ = 0;
+};
+
+#endif  // RUNNER_TRAY_ICON_H_

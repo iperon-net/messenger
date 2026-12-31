@@ -35,6 +35,14 @@ class FlutterWindow : public Win32Window {
   // Обычный уровень окна; мигание останавливается.
   void CancelAttention();
 
+  // Завершить приложение — закрыть окно по-настоящему (крестик его только
+  // прячет): «Завершить» в меню трея и WM_ENDSESSION.
+  void Quit();
+
+  // Автозапуск (--autostart): окно не показывается после первого кадра —
+  // приложение живёт в трее, окно открывает клик по значку.
+  void SetStartHidden() { start_hidden_ = true; }
+
  protected:
   // Win32Window:
   bool OnCreate() override;
@@ -53,8 +61,14 @@ class FlutterWindow : public Win32Window {
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
 
+  // Значок в области уведомлений (tray_icon.cpp).
+  std::unique_ptr<class TrayIcon> tray_;
+
   // Канал net.iperon.messenger/desktop (lib/desktop.dart).
   std::unique_ptr<class DesktopChannel> desktop_channel_;
+
+  // Первый кадр не показывает окно (автозапуск).
+  bool start_hidden_ = false;
 
   // Зарегистрированное сообщение «показать окно» от второй копии.
   UINT show_window_message_ = 0;

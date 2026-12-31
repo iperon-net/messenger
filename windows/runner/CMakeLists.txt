@@ -7,10 +7,13 @@ project(runner LANGUAGES CXX)
 #
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
+  "badge_icon.cpp"
   "desktop_channel.cpp"
   "flutter_window.cpp"
+  "launch_at_login.cpp"
   "main.cpp"
   "settings.cpp"
+  "tray_icon.cpp"
   "utils.cpp"
   "win32_window.cpp"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
@@ -52,6 +55,10 @@ target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "shell32.lib")
 # Настройки в реестре (settings.cpp).
 target_link_libraries(${BINARY_NAME} PRIVATE "advapi32.lib")
+# Бейдж на кнопке панели задач (badge_icon.cpp — отрисовка, tray_icon.cpp —
+# ITaskbarList3: GUID интерфейсов из uuid.lib).
+target_link_libraries(${BINARY_NAME} PRIVATE "gdiplus.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE "uuid.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

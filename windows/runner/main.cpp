@@ -3,6 +3,9 @@
 #include <windows.h>
 #include <shobjidl_core.h>
 
+#include <algorithm>
+#include <string>
+
 #include "flutter_window.h"
 #include "utils.h"
 #include "win32_window.h"
@@ -19,6 +22,10 @@ constexpr wchar_t kAppUserModelId[] = L"net.iperon.messenger";
 // видит работающее приложение (в том числе спрятанное в трей). Без префикса
 // объект лежит в своём сеансе — у каждого пользователя своя копия.
 constexpr wchar_t kSingleInstanceMutex[] = L"IperonSingleInstance";
+
+// Автозапуск при входе в систему (launch_at_login.cpp): окно спрятано, значок
+// в трее — окно открывает клик по значку.
+constexpr char kAutostartArgument[] = "--autostart";
 
 // Вторая копия: просит первую показать окно. Право забрать фокус отдаём ей —
 // у второй копии оно есть (её запустил пользователь), у первой может не быть.
@@ -67,17 +74,24 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
 
+  const bool autostart =
+      std::find(command_line_arguments.begin(), command_line_arguments.end(),
+                kAutostartArgument) != command_line_arguments.end();
+
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
   FlutterWindow window(project);
+  if (autostart) {
+    window.SetStartHidden();
+  }
   // Размер 1100×760 и положение — запомненные или по центру, как окно macOS
   // (MainMenu.xib); минимум — в Win32Window.
   if (!window.CreateRestored(L"Iperon")) {
     return EXIT_FAILURE;
   }
   // Окно закрывается в трей (не завершает приложение); выход — WM_ENDSESSION
-  // и «Завершить» в меню трея (шаг 12) — тогда окно разрушается и цикл
-  // сообщений получает WM_QUIT.
+  // и «Завершить» в меню трея — тогда окно разрушается и цикл сообщений
+  // получает WM_QUIT.
   window.SetQuitOnClose(true);
 
   ::MSG msg;

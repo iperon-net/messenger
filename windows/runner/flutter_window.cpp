@@ -7,6 +7,7 @@
 #include <optional>
 
 #include "desktop_channel.h"
+#include "tray_icon.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "settings.h"
 
@@ -171,11 +172,17 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  // Значок трея живёт с самого старта, как NSStatusItem: через него же
+  // завершают приложение, окно которого спрятано.
+  tray_ = std::make_unique<TrayIcon>(GetHandle(), this);
+  tray_->Add();
   desktop_channel_ = std::make_unique<DesktopChannel>(
-      flutter_controller_->engine()->messenger(), this);
+      flutter_controller_->engine()->messenger(), this, tray_.get());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+    if (!start_hidden_) {
+      this->Show();
+    }
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -188,6 +195,7 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   desktop_channel_ = nullptr;
+  tray_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -212,6 +220,10 @@ void FlutterWindow::ShowAndActivate(bool attention) {
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
   }
   ShowWindow(window, IsIconic(window) ? SW_RESTORE : SW_SHOW);
+  // Спрятанное окно могло не перерисовываться — кадр строится заново.
+  if (flutter_controller_) {
+    flutter_controller_->ForceRedraw();
+  }
   const bool activated = BringToForeground(window);
   // Фокус у другого приложения система может не отдать — тогда окно
   // показано, а кнопка на панели задач мигает, пока его не откроют.
@@ -220,6 +232,11 @@ void FlutterWindow::ShowAndActivate(bool attention) {
   } else if (!activated) {
     Flash(window, FLASHW_TRAY, 3);
   }
+}
+
+void FlutterWindow::Quit() {
+  SavePlacement();
+  DestroyWindow(GetHandle());
 }
 
 void FlutterWindow::RequestAttention() {
@@ -291,14 +308,24 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     return 0;
   }
 
+  if (tray_) {
+    if (tray_->HandleMessage(message, lparam)) {
+      return 0;
+    }
+    if (message == tray_->taskbar_created_message()) {
+      tray_->OnTaskbarCreated();
+      return 0;
+    }
+  }
+
   switch (message) {
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;
 
     case WM_CLOSE:
-      // Крестик — в трей (значок — шаг 12): окно только прячется, стрим живёт.
-      // Выход — «Завершить» в меню трея и WM_ENDSESSION.
+      // Крестик — в трей: окно только прячется, стрим живёт. Выход —
+      // «Завершить» в меню трея и WM_ENDSESSION.
       SavePlacement();
       ShowWindow(hwnd, SW_HIDE);
       return 0;
@@ -308,10 +335,17 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       // ENDSESSION_CLOSEAPP): закрываемся по-настоящему.
       return TRUE;
 
+    case WM_SHOWWINDOW:
+      // Окно снова видно — кнопка на панели задач вернулась, бейдж на ней
+      // ставится заново.
+      if (wparam != 0 && tray_ != nullptr) {
+        tray_->UpdateOverlay();
+      }
+      break;
+
     case WM_ENDSESSION:
       if (wparam != 0) {
-        SavePlacement();
-        DestroyWindow(hwnd);
+        Quit();
       }
       return 0;
 
