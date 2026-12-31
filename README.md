@@ -94,6 +94,14 @@ powershell -ExecutionPolicy Bypass -File C:\iperon\tools\run-in-session.ps1 -Scr
 after the first line; read the file again once the task is done (`done in … s`
 is the last line).
 
+`check-tray.ps1` (same invocation, `-StatusFile C:\iperon\out\tray\status.txt`)
+covers the tray icon and the autostart: the icon is registered
+(`Shell_NotifyIconGetRect` by its GUID), a left click on it raises the hidden
+window, the right-click menu opens and is closed with Esc, «Quit» is chosen
+from the menu with the keyboard (only while the menu is the foreground
+window), a start with `--autostart` keeps the window hidden, and the app log
+is free of channel errors.
+
 ### Video probe
 
 The sample workflow (`windows-sample.yaml`) started with the `probe` input
