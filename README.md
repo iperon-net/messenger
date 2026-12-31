@@ -90,6 +90,14 @@ gh run download <run-id> -n Iperon-sample-windows-x64   # then unzip on the lapt
 powershell -ExecutionPolicy Bypass -File C:\iperon\tools\go.ps1 -Build sample-probe-<run-id> -ExeArgs "C:\iperon\in\probe-h264.mp4 C:\iperon\in\probe-hevc.mp4"
 ```
 
+The sample build takes the client's vendored `third_party/media_kit_video`
+(through `dependency_overrides`), so the decoder default is the same. To
+compare decoders on one file without rebuilding, `--direct` plays through
+media_kit itself with an explicit `--hwdec` / `--vo` (the pub.dev package
+defaults to `hwdec=auto`; the vendored copy to `no`); `--pixels=0` skips the
+layer capture. A crash inside the Intel driver shows up in the laptop's
+Application event log as `Application Error` for `sample.exe`.
+
 ### Installer script
 
 `windows/installer/Iperon.iss` can be compiled and tried on the laptop without

@@ -58,7 +58,7 @@ jobs:
         if: ${{ inputs.probe }}
         uses: actions/checkout@v7
         with:
-          sparse-checkout: tool/windows_video_probe
+          sparse-checkout: tool/windows_video_probe, third_party/media_kit_video
 
       - name: Create and build the sample
         env:
@@ -70,11 +70,13 @@ jobs:
           cd sample
           if [ "$PROBE" = "true" ]; then
             # Видеопроба (план 39, шаг 9): main.dart — зонд, плагины — тот же
-            # стек video_player, что у клиента на Windows.
-            PLUGINS="video_player video_player_media_kit media_kit_libs_windows_video"
+            # стек video_player, что у клиента на Windows, с его вендоренной
+            # копией media_kit_video (дефолт hwdec) через dependency_overrides.
+            PLUGINS="video_player video_player_media_kit media_kit_libs_windows_video media_kit media_kit_video"
             mkdir -p tool
             cp -r ../tool/windows_video_probe tool/
             cp tool/windows_video_probe/main.dart lib/main.dart
+            printf '\ndependency_overrides:\n  media_kit_video:\n    path: ../third_party/media_kit_video\n' >> pubspec.yaml
           fi
           if [ -n "$PLUGINS" ]; then
             # shellcheck disable=SC2086
