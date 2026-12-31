@@ -37,7 +37,9 @@ AppUpdatesURL=https://iperon.net
 VersionInfoCompany=net.iperon
 VersionInfoDescription=Iperon Setup
 VersionInfoProductName=Iperon
-VersionInfoProductVersion={#MyAppVersion}
+; Оба поля ресурсов PE — числовые X.X.X.X: ISCC отклоняет строку с «+N»
+; (прерывает компиляцию с «Value of directive is invalid»).
+VersionInfoProductVersion={#MyAppVersionNumber}
 VersionInfoVersion={#MyAppVersionNumber}
 DefaultDirName={autopf}\Iperon
 DefaultGroupName=Iperon

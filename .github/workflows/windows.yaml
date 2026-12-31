@@ -327,9 +327,10 @@ jobs:
           try {
             & ./scripts/windows_smoke.ps1 -Exe $installed -Stdout installed-stdout.txt -Stderr installed-stderr.txt
           } finally {
-            # Установщик копирует uninstaller в %TEMP% и выходит — ждём, пока
-            # приложение действительно исчезнет.
-            $uninstaller = Join-Path $install.InstallLocation "uninstall\unins000.exe"
+            # Inno кладёт деинсталлятор в {app}\unins000.exe (UninstallFilesDir по
+            # умолчанию); при удалении он копирует себя в %TEMP% и выходит — ждём,
+            # пока приложение действительно исчезнет.
+            $uninstaller = Join-Path $install.InstallLocation "unins000.exe"
             if (Test-Path $uninstaller) {
               Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
             }
