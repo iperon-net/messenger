@@ -107,11 +107,11 @@ Placement DefaultPlacement() {
   return placement;
 }
 
-// Вынести окно на передний план. SetForegroundWindow работает не из любого
-// процесса: на время подключаем свой поток к потоку активного окна — тогда
-// система даёт забрать фокус (вторая копия передаёт это право через
-// AllowSetForegroundWindow). Не вышло — мигает кнопка на панели задач.
-void BringToForeground(HWND window) {
+// Вынести окно на передний план; true — получилось. SetForegroundWindow
+// работает не из любого процесса: на время подключаем свой поток к потоку
+// активного окна — тогда система даёт забрать фокус (вторая копия передаёт
+// это право через AllowSetForegroundWindow).
+bool BringToForeground(HWND window) {
   const HWND foreground = GetForegroundWindow();
   const DWORD foreground_thread =
       foreground != nullptr ? GetWindowThreadProcessId(foreground, nullptr)
@@ -121,10 +121,11 @@ void BringToForeground(HWND window) {
       foreground_thread != 0 && foreground_thread != thread &&
       AttachThreadInput(thread, foreground_thread, TRUE) != 0;
   BringWindowToTop(window);
-  SetForegroundWindow(window);
+  const bool activated = SetForegroundWindow(window) != 0;
   if (attached) {
     AttachThreadInput(thread, foreground_thread, FALSE);
   }
+  return activated;
 }
 
 void Flash(HWND window, DWORD flags, UINT count) {
@@ -211,11 +212,13 @@ void FlutterWindow::ShowAndActivate(bool attention) {
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
   }
   ShowWindow(window, IsIconic(window) ? SW_RESTORE : SW_SHOW);
-  BringToForeground(window);
-  // Фокус у другого приложения система может не отдать — тогда кнопка мигает,
-  // пока окно не откроют.
+  const bool activated = BringToForeground(window);
+  // Фокус у другого приложения система может не отдать — тогда окно
+  // показано, а кнопка на панели задач мигает, пока его не откроют.
   if (attention) {
     Flash(window, FLASHW_ALL | FLASHW_TIMERNOFG, 0);
+  } else if (!activated) {
+    Flash(window, FLASHW_TRAY, 3);
   }
 }
 
