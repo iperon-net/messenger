@@ -1,18 +1,26 @@
 # Вендоренная копия media_kit_video 2.0.1 (docs/plans/39-windows-client.md, шаг 9;
 # подключена через dependency_overrides в pubspec.yaml приложения).
 #
-# Единственное отличие от опубликованного пакета: в flutter.plugin.platforms
-# оставлена только windows. У опубликованного пакета нет Package.swift (Swift
-# Package Manager), и Flutter из-за одного такого плагина возвращает CocoaPods
-# в ios/ и macos/ — создаёт Podfile, дописывает Pods в xcconfig, а pod install
-# правит Xcode-проект (откат плана 10). Здесь плагин есть только в Windows-сборке;
-# iOS, macOS и Android его не видят — на них video_player работает системными
-# бэкендами (libmpv туда не попадает и в оригинале: media_kit_video без
-# media_kit_libs_apple_video / media_kit_libs_android_video собирается заглушкой).
+# Отличия от опубликованного пакета — два:
+#
+# 1. В flutter.plugin.platforms оставлена только windows. У опубликованного
+#    пакета нет Package.swift (Swift Package Manager), и Flutter из-за одного
+#    такого плагина возвращает CocoaPods в ios/ и macos/ — создаёт Podfile,
+#    дописывает Pods в xcconfig, а pod install правит Xcode-проект (откат
+#    плана 10). Здесь плагин есть только в Windows-сборке; iOS, macOS и Android
+#    его не видят — на них video_player работает системными бэкендами (libmpv
+#    туда не попадает и в оригинале: media_kit_video без
+#    media_kit_libs_apple_video / media_kit_libs_android_video собирается
+#    заглушкой).
+# 2. lib/src/video_controller/native_video_controller/real.dart: дефолт mpv
+#    hwdec — 'no' вместо 'auto' (программный декодер libmpv; рендер по-прежнему
+#    через GL). С hwdec=auto воспроизведение HEVC роняло процесс в драйвере
+#    Intel (igd10iumd64.dll, HD 4400, драйвер 20.19.15.5171) — найдено
+#    видеопробой tool/windows_video_probe на тестовом ноутбуке.
 #
 # Обновление: взять свежий пакет с pub.dev, перенести lib/, windows/ и остальные
-# файлы, снова оставить здесь только платформу windows и проверить, что
-# `flutter build ios --config-only` не создаёт Podfile.
+# файлы, заново оставить здесь только платформу windows и дефолт hwdec 'no',
+# проверить, что `flutter build ios --config-only` не создаёт Podfile.
 name: media_kit_video
 description: Native implementation for video playback in package:media_kit.
 homepage: https://github.com/media-kit/media-kit

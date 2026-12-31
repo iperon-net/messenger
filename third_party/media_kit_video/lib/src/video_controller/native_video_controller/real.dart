@@ -116,9 +116,12 @@ class NativeVideoController extends PlatformVideoController {
     VideoControllerConfiguration configuration,
   ) async {
     // Update [configuration] to have default values.
+    // Iperon (plan 39, step 9): 'no' instead of the upstream 'auto'. With
+    // hwdec=auto libmpv decodes through D3D11, and HEVC playback crashed the
+    // process inside igd10iumd64.dll (Intel HD 4400, driver 20.19.15.5171).
     configuration = configuration.copyWith(
       vo: configuration.vo ?? 'libmpv',
-      hwdec: configuration.hwdec ?? 'auto',
+      hwdec: configuration.hwdec ?? 'no',
     );
 
     // Retrieve the native handle of the [Player].
