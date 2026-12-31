@@ -95,12 +95,18 @@ after the first line; read the file again once the task is done (`done in … s`
 is the last line).
 
 `check-tray.ps1` (same invocation, `-StatusFile C:\iperon\out\tray\status.txt`)
-covers the tray icon and the autostart: the icon is registered
-(`Shell_NotifyIconGetRect` by its GUID), a left click on it raises the hidden
-window, the right-click menu opens and is closed with Esc, «Quit» is chosen
-from the menu with the keyboard (only while the menu is the foreground
-window), a start with `--autostart` keeps the window hidden, and the app log
-is free of channel errors.
+covers the tray icon and the autostart. Windows hides a new icon under the
+«^» overflow until the user turns on "always show" for it, so the script
+opens the overflow, takes the icon's rectangle from
+`Shell_NotifyIconGetRect` (window + id) and clicks it with a real mouse
+click — the toolbar button counts before and after the launch prove the icon
+is registered: a left click raises the hidden window, the right-click menu
+opens (its window is of class `#32768`; the foreground stays with Iperon)
+and closes with Esc, «Quit» is chosen from the menu with the keyboard, a
+start with `--autostart` keeps the window hidden, and the app log is free of
+channel errors. Check the tray on an Explorer started at logon: after a
+scripted restart (`Stop-Process explorer` + `explorer.exe`) the laptop's
+tray accepted `NIM_ADD` but showed no new icons.
 
 ### Video probe
 
