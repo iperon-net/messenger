@@ -35,3 +35,50 @@ dart pub global run dart_test_tools:setup_hooks --no-flutter-compat
 `--no-flutter-compat` leaves the Flutter compatibility check out of the pre-push
 hook: it only applies to publishable Dart packages, and this app is not one. To
 skip the hooks once, use `git commit --no-verify` or `git push --no-verify`.
+
+## Windows test laptop (plan 39)
+
+Windows builds come from GitHub Actions: the `Windows` workflow, `dev` job,
+artifact `Iperon-windows-x64-dev` (a ZIP, no installer). The laptop only runs
+them — it has no toolchain. Plan: `docs/plans/39-windows-client.md`.
+
+### Prepare the laptop (once, elevated PowerShell)
+
+```powershell
+# OpenSSH server (autostart, firewall rule, PowerShell as the default shell) and the agent key
+scripts\windows_pc_setup.ps1 -AgentKey "ssh-ed25519 AAAA..."
+# Tools for launching and capturing, and a static ffmpeg for the captures
+copy scripts\windows_laptop\* C:\iperon\tools\
+powershell -ExecutionPolicy Bypass -File C:\iperon\tools\install-ffmpeg.ps1
+```
+
+On the workstation add a `Host iperon-win` entry to `~/.ssh/config` (not
+committed).
+
+### Run a build
+
+An SSH session lands in session 0, which has no desktop. Apps are started in
+the user's interactive session through the `IperonLaunch` scheduled task
+(`run-in-session.ps1`); `go.ps1` wires it up:
+
+```powershell
+# from the workstation
+gh run download <run-id> -n Iperon-windows-x64-dev
+# copy the ZIP to the laptop, then over SSH:
+powershell -ExecutionPolicy Bypass -File C:\iperon\tools\install-build.ps1 -Zip C:\iperon\in\Iperon-windows-x64.zip -Dir dev-<run-id>
+powershell -ExecutionPolicy Bypass -File C:\iperon\tools\go.ps1 -Build dev-<run-id> -Waits 6,15 -Prefix shot
+```
+
+`go.ps1` prints the app status at each moment, the tails of stdout/stderr and
+of the app log (`%APPDATA%\net.iperon\Iperon\logs\iperon.log`);
+`-KeepRunning` leaves the app open. `inspect.ps1` (through
+`run-in-session.ps1 -Script`) dumps the window tree.
+
+### Screenshots
+
+The screenshots (`C:\iperon\out\<Prefix>-<seconds>.png`) are **Desktop
+Duplication** captures (ffmpeg `ddagrab`). Do not judge rendering by GDI
+(`CopyFromScreen`, `PrintWindow`): it returns a Flutter window's client area
+blank and can stop showing application windows altogether — that is how the
+client once looked "empty" on this laptop. Desktop Duplication needs an active
+display: with the lid closed it fails with `Desktop duplication access denied`.
