@@ -94,8 +94,11 @@ The sample build takes the client's vendored `third_party/media_kit_video`
 (through `dependency_overrides`), so the decoder default is the same. To
 compare decoders on one file without rebuilding, `--direct` plays through
 media_kit itself with an explicit `--hwdec` / `--vo` (the pub.dev package
-defaults to `hwdec=auto`; the vendored copy to `no`); `--pixels=0` skips the
-layer capture. A crash inside the Intel driver shows up in the laptop's
+defaults to `hwdec=auto`; the vendored copy to `no`) and reports mpv's
+audio-output lines (`ao/wasapi …`, `AO: [wasapi] …`) — the only evidence of
+sound without listening: the endpoint peak meter reads zero on this laptop
+even for a system sound. `--pixels=0` skips the layer capture. A crash inside
+the Intel driver (HEVC with `hwdec=auto`, HD 4400) shows up in the laptop's
 Application event log as `Application Error` for `sample.exe`.
 
 ### Installer script
