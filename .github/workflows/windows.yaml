@@ -232,8 +232,8 @@ jobs:
 
       - name: Build Windows app
         env:
-          BUILD_NAME: ${{ inputs.build_name }}
-          BUILD_NUMBER: ${{ inputs.build_number }}
+          BUILD_NAME: ${{ inputs.build_name || '0.0.0' }}
+          BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
         run: |
           set -euo pipefail
           # Секунды — в лог: время холодной сборки (без кэшей плагинов) —
@@ -269,12 +269,17 @@ jobs:
           & ./scripts/windows_smoke.ps1 -Exe (Join-Path $dir "Iperon.exe")
 
       - name: Install Inno Setup
-        # Официальный установщик всегда отдаёт последний стабильный ISCC.
+        # Inno Setup 6.7.4 — последний 6.x, под него написан Iperon.iss. Официальная
+        # загрузка jrsoftware.org/download.php/is.exe больше не существует (404):
+        # релизы выложены на GitHub (jrsoftware/issrc). SHA256 закреплён, чтобы в CI
+        # не приехала незаметная замена файла.
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          curl.exe -fsSL -o innosetup.exe https://jrsoftware.org/download.php/is.exe
+          curl.exe -fsSL -o innosetup.exe https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup download failed with code $LASTEXITCODE" }
+          $hash = (Get-FileHash innosetup.exe -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c") { throw "Inno Setup SHA256 mismatch: $hash" }
           $setup = Start-Process -FilePath "$PWD\innosetup.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-" -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "Inno Setup install failed with code $($setup.ExitCode)" }
 
@@ -283,8 +288,8 @@ jobs:
         # N % 100 четвёртой частью (windows/runner/CMakeLists.txt).
         shell: pwsh
         env:
-          BUILD_NAME: ${{ inputs.build_name }}
-          BUILD_NUMBER: ${{ inputs.build_number }}
+          BUILD_NAME: ${{ inputs.build_name || '0.0.0' }}
+          BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
         run: |
           $ErrorActionPreference = "Stop"
           $iscc = Get-ChildItem "${env:ProgramFiles(x86)}", "$env:ProgramFiles" -Directory -Filter "Inno Setup*" |
