@@ -58,8 +58,9 @@ int64_t IntArg(const EncodableMap* args, const char* key) {
   if (value != nullptr) {
     return *value;
   }
-  const int32_t* small = Arg<int32_t>(args, key);
-  return small != nullptr ? *small : 0;
+  // Имя не «small»: в rpcndr.h (идёт с windows.h) это макрос.
+  const int32_t* narrow = Arg<int32_t>(args, key);
+  return narrow != nullptr ? *narrow : 0;
 }
 
 // Текст ошибки системы на языке системы — его Dart показывает в snackbar.
@@ -184,7 +185,7 @@ void DesktopChannel::Handle(
   } else if (method == "setBadge") {
     // Число непрочитанных чатов: подсказка значка и бейдж на кнопке панели
     // задач (на macOS — значок в Dock и число у NSStatusItem).
-    tray_->SetCount(IntArg(args, "count"));
+    tray_->SetCount(static_cast<int>(IntArg(args, "count")));
     result->Success();
   } else if (method == "setTrayMenu") {
     tray_->SetTitles(TextArg(args, "open"), TextArg(args, "quit"));

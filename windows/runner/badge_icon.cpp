@@ -1,13 +1,11 @@
 #include "badge_icon.h"
 
 #include <gdiplus.h>
-#ifdef __MINGW32__
-// В заголовках mingw весь GDI+, включая плоский API, лежит в пространстве имён
-// Gdiplus::DllExports; в Windows SDK то же самое глобально. Проверка раннера
-// перед push идёт кросс-компилятором mingw.
+
+// В заголовках GDI+ (Windows SDK и mingw) типы и перечисления лежат в
+// пространстве имён Gdiplus, плоский API — в Gdiplus::DllExports.
 using namespace Gdiplus;
 using namespace Gdiplus::DllExports;
-#endif
 
 #include <string>
 
