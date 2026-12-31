@@ -1,0 +1,51 @@
+# Вендоренная копия media_kit_video 2.0.1 (docs/plans/39-windows-client.md, шаг 9;
+# подключена через dependency_overrides в pubspec.yaml приложения).
+#
+# Единственное отличие от опубликованного пакета: в flutter.plugin.platforms
+# оставлена только windows. У опубликованного пакета нет Package.swift (Swift
+# Package Manager), и Flutter из-за одного такого плагина возвращает CocoaPods
+# в ios/ и macos/ — создаёт Podfile, дописывает Pods в xcconfig, а pod install
+# правит Xcode-проект (откат плана 10). Здесь плагин есть только в Windows-сборке;
+# iOS, macOS и Android его не видят — на них video_player работает системными
+# бэкендами (libmpv туда не попадает и в оригинале: media_kit_video без
+# media_kit_libs_apple_video / media_kit_libs_android_video собирается заглушкой).
+#
+# Обновление: взять свежий пакет с pub.dev, перенести lib/, windows/ и остальные
+# файлы, снова оставить здесь только платформу windows и проверить, что
+# `flutter build ios --config-only` не создаёт Podfile.
+name: media_kit_video
+description: Native implementation for video playback in package:media_kit.
+homepage: https://github.com/media-kit/media-kit
+repository: https://github.com/media-kit/media-kit
+version: 2.0.1
+topics:
+  - video
+  - video-player
+  - audio
+  - audio-player
+  - cross-platform
+
+environment:
+  sdk: ">=2.17.0 <4.0.0"
+  flutter: ">=3.7.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  media_kit: ^1.2.3
+
+  synchronized: ^3.1.0
+  wakelock_plus: ^1.1.6
+  universal_platform: ^1.0.0+1
+  plugin_platform_interface: ^2.0.2
+  web: ^1.1.0
+
+dev_dependencies:
+  flutter_lints: ^5.0.0
+
+flutter:
+  plugin:
+    platforms:
+      windows:
+        pluginClass: MediaKitVideoPluginCApi
