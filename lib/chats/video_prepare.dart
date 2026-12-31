@@ -4,11 +4,11 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
-import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../di.dart';
+import '../image_compress.dart';
 import '../logger.dart';
 import 'media_prepare.dart';
 
@@ -259,7 +259,7 @@ Future<bool> _reframeThumb(String path, ChatVideoEdit edit) async {
     out = await recorder.endRecording().toImage(outWidth, outHeight);
     final png = await out.toByteData(format: ui.ImageByteFormat.png);
     if (png == null) return false;
-    final jpeg = await FlutterImageCompress.compressWithList(
+    final jpeg = await compressJpeg(
       png.buffer.asUint8List(),
       minWidth: outWidth,
       minHeight: outHeight,

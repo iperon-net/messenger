@@ -6,12 +6,12 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart' show ImageProvider, MemoryImage;
-import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:thumbhash/thumbhash.dart' as th;
 
 import '../di.dart';
+import '../image_compress.dart';
 import '../logger.dart';
 
 /// Фото, подготовленное к отправке в чат: сжатый JPEG, миниатюра и thumbhash.
@@ -69,28 +69,30 @@ Future<PreparedPhoto?> prepareChatPhoto(String source, {bool hd = false}) async 
     final id = '${DateTime.now().microsecondsSinceEpoch}_${source.hashCode.abs()}';
     final longSide = hd ? ChatPhotoCompression.hd : ChatPhotoCompression.standard;
 
+    // Время видно и в release: на Windows сжатие — pure Dart в изоляте, по
+    // логу с ноутбука видно, сколько оно там занимает.
+    final watch = Stopwatch()..start();
     final original = await _dimensions(await File(source).readAsBytes());
     final photoPath = p.join(dir.path, '$id.jpg');
-    final photo = await FlutterImageCompress.compressAndGetFile(
+    final photo = await compressJpegFile(
       source,
       photoPath,
-      // Плагин уменьшает, пока одна из сторон не упрётся в свой минимум
+      // Сжатие уменьшает, пока одна из сторон не упрётся в свой минимум
       // (никогда не увеличивает). Минимум одинаковый по обеим сторонам =
       // короткая сторона результата, тогда длинная выходит ровно [longSide] —
       // и не важно, повёрнуто ли фото по EXIF.
       minWidth: _shortSideFor(original, longSide),
       minHeight: _shortSideFor(original, longSide),
       quality: ChatPhotoCompression.quality,
-      keepExif: false,
     );
     if (photo == null) return null;
-    final bytes = await File(photo.path).readAsBytes();
+    final bytes = await File(photo).readAsBytes();
     final size = await _dimensions(bytes);
     if (size == null) return null;
 
     final thumbPath = p.join(dir.path, '${id}_thumb.jpg');
-    final thumb = await FlutterImageCompress.compressAndGetFile(
-      photo.path,
+    final thumb = await compressJpegFile(
+      photo,
       thumbPath,
       minWidth: _shortSideFor(size, ChatPhotoCompression.thumbSide),
       minHeight: _shortSideFor(size, ChatPhotoCompression.thumbSide),
@@ -99,13 +101,17 @@ Future<PreparedPhoto?> prepareChatPhoto(String source, {bool hd = false}) async 
       autoCorrectionAngle: false,
     );
 
+    final thumbhash = await _thumbhash(bytes);
+    getIt.get<Logger>().info(
+      'photo: ${original?.width ?? '?'}×${original?.height ?? '?'} → ${size.width}×${size.height}, ${bytes.length} B, ${watch.elapsedMilliseconds} ms',
+    );
     return PreparedPhoto(
-      path: photo.path,
+      path: photo,
       width: size.width,
       height: size.height,
       size: bytes.length,
-      thumbPath: thumb?.path ?? '',
-      thumbhash: await _thumbhash(bytes),
+      thumbPath: thumb ?? '',
+      thumbhash: thumbhash,
     );
   } catch (e, s) {
     getIt.get<Logger>().handle(e, s, 'prepareChatPhoto: $source');

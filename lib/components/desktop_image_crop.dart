@@ -2,12 +2,13 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crop_your_image/crop_your_image.dart';
-import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../i18n/translations.g.dart';
+import '../image_compress.dart';
 
 /// Кадрирование картинки на десктопе — вместо `image_cropper` (у него нет
 /// macOS / Windows): окно с рамкой [aspectRatio] (круг — [circle]), результат
@@ -30,13 +31,7 @@ Future<XFile?> cropImageDesktop(
     builder: (_) => _CropDialog(image: bytes, title: title, aspectRatio: aspectRatio, circle: circle),
   );
   if (cropped == null) return null;
-  final jpeg = await FlutterImageCompress.compressWithList(
-    cropped,
-    minWidth: maxWidth,
-    minHeight: maxHeight,
-    quality: quality,
-    format: CompressFormat.jpeg,
-  );
+  final jpeg = await compressJpeg(cropped, minWidth: maxWidth, minHeight: maxHeight, quality: quality);
   final file = File(p.join((await getTemporaryDirectory()).path, 'crop_${DateTime.now().microsecondsSinceEpoch}.jpg'));
   await file.writeAsBytes(jpeg, flush: true);
   return XFile(file.path);
