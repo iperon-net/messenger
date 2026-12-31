@@ -24,7 +24,8 @@ void initVideoPlayerBackend() {
 
   try {
     VideoPlayerMediaKit.ensureInitialized(windows: true);
-    getIt.get<Logger>().debug('video player: media_kit backend ready (libmpv)');
+    // info, не debug: строка нужна и в release-логе (есть ли в сборке бэкенд).
+    getIt.get<Logger>().info('video player: media_kit backend ready (libmpv)');
   } catch (error, stackTrace) {
     getIt.get<Logger>().handle(error, stackTrace, 'video player: media_kit backend unavailable');
   }
