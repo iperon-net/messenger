@@ -58,7 +58,9 @@ jobs:
         if: ${{ inputs.probe }}
         uses: actions/checkout@v7
         with:
-          sparse-checkout: tool/windows_video_probe, third_party/media_kit_video
+          sparse-checkout: |
+            tool/windows_video_probe
+            third_party/media_kit_video
 
       - name: Create and build the sample
         env:
