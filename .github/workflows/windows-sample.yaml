@@ -5,7 +5,9 @@ name: Windows sample build
 # Точка сравнения при проблемах рендера или запуска на конкретной машине: если
 # sample на ней рисует, а клиент — нет, дело в клиенте (плагинах, коде); если оба
 # пустые — во Flutter/ANGLE на этой машине. Запуск — вручную; опциональный вход
-# plugins (имена пакетов через пробел) добавляет плагины — для бисекции.
+# plugins (имена пакетов через пробел) добавляет плагины — для бисекции; вход
+# probe собирает видеопробу tool/windows_video_probe (стек video_player клиента
+# на Windows, шаг 9) — файлы ей передают на ноутбуке командной строкой.
 # Результат — ZIP без установки.
 
 on:
@@ -15,6 +17,11 @@ on:
         description: "Плагины для бисекции (имена pub-пакетов через пробел), пусто — голое приложение"
         required: false
         default: ""
+      probe:
+        description: "Видеопроба: lib/main.dart — tool/windows_video_probe, плагины — video_player + media_kit"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -49,10 +56,19 @@ jobs:
       - name: Create and build the sample
         env:
           PLUGINS: ${{ inputs.plugins }}
+          PROBE: ${{ inputs.probe }}
         run: |
           set -euo pipefail
           flutter create --platforms=windows --org net.iperon.sample sample
           cd sample
+          if [ "$PROBE" = "true" ]; then
+            # Видеопроба (план 39, шаг 9): main.dart — зонд, плагины — тот же
+            # стек video_player, что у клиента на Windows.
+            PLUGINS="video_player video_player_media_kit media_kit_libs_windows_video"
+            mkdir -p tool
+            cp -r ../tool/windows_video_probe tool/
+            cp tool/windows_video_probe/main.dart lib/main.dart
+          fi
           if [ -n "$PLUGINS" ]; then
             # shellcheck disable=SC2086
             flutter pub add $PLUGINS

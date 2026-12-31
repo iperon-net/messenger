@@ -74,6 +74,22 @@ of the app log (`%APPDATA%\net.iperon\Iperon\logs\iperon.log`);
 `-KeepRunning` leaves the app open. `inspect.ps1` (through
 `run-in-session.ps1 -Script`) dumps the window tree.
 
+### Video probe
+
+The sample workflow (`windows-sample.yaml`) started with the `probe` input
+builds `tool/windows_video_probe` instead of the counter app: the client's
+Windows video stack (`video_player` → `video_player_media_kit` → libmpv)
+without a logged-in account. It plays the files given on the command line and
+prints one JSON line per file to stdout (init time, size, duration, position
+rate at 1.0 and 2.0, end of file, looping, frames in the layer), then exits.
+Clips are generated on the laptop with the same ffmpeg:
+
+```powershell
+C:\iperon\tools\ffmpeg\bin\ffmpeg.exe -f lavfi -i testsrc2=size=640x360:rate=30 -f lavfi -i sine=frequency=440 -t 8 -c:v libx264 -pix_fmt yuv420p -c:a aac C:\iperon\in\probe-h264.mp4
+gh run download <run-id> -n Iperon-sample-windows-x64   # then unzip on the laptop
+powershell -ExecutionPolicy Bypass -File C:\iperon\tools\go.ps1 -Build sample-probe-<run-id> -ExeArgs "C:\iperon\in\probe-h264.mp4 C:\iperon\in\probe-hevc.mp4"
+```
+
 ### Installer script
 
 `windows/installer/Iperon.iss` can be compiled and tried on the laptop without
