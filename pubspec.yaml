@@ -152,6 +152,14 @@ dependencies:
   record: ^7.1.1
   file_picker: ^13.1.0
   video_player: ^2.14.1
+  # Бэкенд video_player для Windows (docs/plans/39-windows-client.md, шаг 9): у
+  # самого video_player Windows-реализации нет (UnimplementedError). libmpv
+  # приносит свои декодеры — HEVC (видео с iPhone) играется без системных
+  # расширений. Регистрация — VideoPlayerMediaKit.ensureInitialized(windows: true)
+  # в lib/video_backend.dart. Видит только Windows-сборку: media_kit_video
+  # подключён вендоренной копией с одной платформой — dependency_overrides ниже.
+  video_player_media_kit: ^2.0.0
+  media_kit_libs_windows_video: ^1.0.11
   emoji_picker_flutter: ^5.0.1
   animated_emoji: ^3.3.0
   lottie: ^3.6.1
@@ -229,6 +237,11 @@ dependency_overrides:
     path: third_party/screen_protector
   vkid_flutter_sdk:
     path: third_party/vkid_flutter_sdk
+  # Копия media_kit_video 2.0.1 только с платформой windows: у опубликованного
+  # пакета нет Package.swift, и Flutter вернул бы CocoaPods в ios/ и macos/
+  # (Podfile, pod install, правка Xcode-проекта) — откат плана 10.
+  media_kit_video:
+    path: third_party/media_kit_video
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

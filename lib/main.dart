@@ -26,6 +26,7 @@ import 'report_context.dart';
 import 'split_layout.dart';
 import 'utils.dart';
 import 'device_performance.dart';
+import 'video_backend.dart';
 
 // @pragma('vm:entry-point')
 // Future<bool> helloWorldWorker(Map<String, dynamic>? input) async {
@@ -47,6 +48,15 @@ Future<void> main() async {
       ),
     ),
   );
+  // Бинарники бэкенда video_player на Windows (план 39, шаг 9) приходят из
+  // media_kit_libs_windows_video без файлов лицензий — NOTICE пакетов Flutter
+  // собирает сам, а про эти DLL никто не расскажет. libmpv собран так, что
+  // LGPL, а не GPL: FFmpeg с --disable-gpl --disable-nonfree --enable-version3,
+  // mpv с gpl=false (packages/ffmpeg.cmake, packages/mpv.cmake в
+  // media-kit/libmpv-win32-video-build).
+  if (AppPlatform.isWindows) {
+    LicenseRegistry.addLicense(_videoBackendLicenses);
+  }
 
   // Пакет cryptography_flutter подключён как зависимость намеренно: он
   // автоматически (через регистрацию плагина) подменяет pure-Dart реализации
@@ -68,6 +78,8 @@ Future<void> main() async {
   // Dependencies
   await registerCommonDependencies();
   if (!AppPlatform.hasFirebase) await CrashReports.instance.attach(getIt.get<DeviceRepositories>().db);
+  // Windows: video_player через media_kit (libmpv) — до первого экрана с видео.
+  initVideoPlayerBackend();
   // Десктоп: уведомления, счётчик в Dock, «в сети» по присутствию за компьютером.
   unawaited(Desktop.start());
   // iPad и складной iPhone (Duo) — двухпанельные «Чаты» (до роутера: от этого
@@ -156,6 +168,26 @@ Future<void> main() async {
     ),
   );
 }
+
+/// Лицензии DLL из media_kit_libs_windows_video (см. main): libmpv с FFmpeg,
+/// ANGLE и SwiftShader, которыми он рисует в текстуру, и zlib.
+Stream<LicenseEntry> _videoBackendLicenses() => Stream.fromIterable(const [
+  LicenseEntryWithLineBreaks(
+    ['libmpv', 'FFmpeg'],
+    'libmpv (https://github.com/mpv-player/mpv) and FFmpeg (https://ffmpeg.org), built by media-kit '
+    '(https://github.com/media-kit/libmpv-win32-video-build): GNU Lesser General Public License, '
+    'version 3 or later (https://www.gnu.org/licenses/lgpl-3.0.html).',
+  ),
+  LicenseEntryWithLineBreaks([
+    'ANGLE',
+  ], 'ANGLE, libEGL.dll and libGLESv2.dll (https://chromium.googlesource.com/angle/angle): BSD 2-Clause license.'),
+  LicenseEntryWithLineBreaks(
+    ['SwiftShader'],
+    'SwiftShader, vk_swiftshader.dll (https://github.com/google/swiftshader): Apache License 2.0 '
+    '(https://www.apache.org/licenses/LICENSE-2.0).',
+  ),
+  LicenseEntryWithLineBreaks(['zlib'], 'zlib, zlib.dll (https://zlib.net): zlib License (https://zlib.net/zlib_license.html).'),
+]);
 
 Future<void> _initFirebase() async {
   FlutterError.onError = (errorDetails) {

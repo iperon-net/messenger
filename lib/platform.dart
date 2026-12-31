@@ -15,6 +15,10 @@ abstract final class AppPlatform {
   /// AppFontSizes.macosScale (типографика нативных Mac-приложений).
   static bool get isMacOS => Platform.isMacOS;
 
+  /// Windows-десктоп (план 39): video_player на нём работает через media_kit
+  /// (`initVideoPlayerBackend`), у остальных платформ — системные бэкенды.
+  static bool get isWindows => Platform.isWindows;
+
   /// Firebase (Remote Config, Crashlytics, Messaging) — только на мобильных.
   static bool get hasFirebase => isMobile;
 
