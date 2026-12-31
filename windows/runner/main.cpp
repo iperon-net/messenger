@@ -3,8 +3,6 @@
 #include <windows.h>
 #include <shobjidl_core.h>
 
-#include <cwchar>
-
 #include "flutter_window.h"
 #include "utils.h"
 
@@ -14,20 +12,6 @@ namespace {
 // что bundle id macOS). Без него панель задач и уведомления не связывают окно с
 // приложением; ярлык «Пуска» установщика несёт тот же AUMID.
 constexpr wchar_t kAppUserModelId[] = L"net.iperon.messenger";
-
-// IPERON_IMPELLER=0 отключает Impeller (остаётся Skia) — обходной путь для
-// машин, где Impeller через ANGLE не рисует: Intel HD 4400 с драйвером 2018
-// года даёт пустое окно при работающем Dart (план 39, шаг 5). Ключ командной
-// строки --enable-impeller=false движок в release не читает — для release
-// документирован только этот переключатель, и Flutter собирается его убрать
-// (docs.flutter.dev/perf/impeller).
-void ApplyImpellerSwitch(flutter::DartProject& project) {
-  wchar_t value[8] = {0};
-  const DWORD length = ::GetEnvironmentVariableW(L"IPERON_IMPELLER", value, 8);
-  if (length > 0 && length < 8 && wcscmp(value, L"0") == 0) {
-    project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
-  }
-}
 
 }  // namespace
 
@@ -45,7 +29,6 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   ::SetCurrentProcessExplicitAppUserModelID(kAppUserModelId);
 
   flutter::DartProject project(L"data");
-  ApplyImpellerSwitch(project);
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
