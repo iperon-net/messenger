@@ -1,8 +1,9 @@
 name: Windows sample build
 
-# Диагностика «пустого окна» (docs/plans/39-windows-client.md, шаг 5): минимальное
+# Диагностическая сборка (docs/plans/39-windows-client.md, шаг 5): минимальное
 # приложение `flutter create --platforms=windows` на том же Flutter, что и клиент.
-# Если оно на машине рисует, а клиент — нет, дело в клиенте (плагинах); если оба
+# Точка сравнения при проблемах рендера или запуска на конкретной машине: если
+# sample на ней рисует, а клиент — нет, дело в клиенте (плагинах, коде); если оба
 # пустые — во Flutter/ANGLE на этой машине. Запуск — вручную; опциональный вход
 # plugins (имена пакетов через пробел) добавляет плагины — для бисекции.
 # Результат — ZIP без установки.
@@ -55,6 +56,10 @@ jobs:
           if [ -n "$PLUGINS" ]; then
             # shellcheck disable=SC2086
             flutter pub add $PLUGINS
+            # MSVC 14.44+ отклоняет <experimental/coroutine> ошибкой STL1011
+            # (local_auth_windows собирается на pplawait.h) — тот же макрос-заглушка,
+            # что в windows/CMakeLists.txt клиента; нужен только с плагинами.
+            sed -i 's/^add_definitions(-DUNICODE -D_UNICODE)/&\nadd_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)/' windows/CMakeLists.txt
           fi
           start=$(date +%s)
           flutter build windows --release
