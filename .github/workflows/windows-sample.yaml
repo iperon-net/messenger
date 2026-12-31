@@ -53,6 +53,13 @@ jobs:
           New-Item -Path $key -Force | Out-Null
           New-ItemProperty -Path $key -Name AllowDevelopmentWithoutDevLicense -PropertyType DWord -Value 1 -Force | Out-Null
 
+      - name: Checkout the probe source
+        # Голому sample репозиторий не нужен; пробе — только каталог с её исходником.
+        if: ${{ inputs.probe }}
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: tool/windows_video_probe
+
       - name: Create and build the sample
         env:
           PLUGINS: ${{ inputs.plugins }}
