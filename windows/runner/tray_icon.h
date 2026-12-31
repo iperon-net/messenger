@@ -23,7 +23,9 @@ class TrayIcon {
   ~TrayIcon();
 
   // Поставить значок. Новый Explorer о старом не знает, поэтому после его
-  // перезапуска значок ставится заново ([OnTaskbarCreated]).
+  // перезапуска значок ставится заново ([OnTaskbarCreated]). Explorer может
+  // принять значок и не показать его или отказаться, пока не готов, — тогда
+  // добавление повторяется по таймеру ([HandleTimer]).
   bool Add();
 
   // Подписи пунктов меню на языке приложения (setTrayMenu из Dart).
@@ -40,6 +42,9 @@ class TrayIcon {
   // Сообщение окну, относящееся к значку (клик, правый клик); true — оно.
   bool HandleMessage(UINT message, LPARAM lparam);
 
+  // WM_TIMER окна: true — таймер значка (проверка, что значок на месте).
+  bool HandleTimer(WPARAM timer_id);
+
   // Explorer перезапустился: значок и бейдж ставятся заново.
   void OnTaskbarCreated();
 
@@ -49,6 +54,7 @@ class TrayIcon {
  private:
   NOTIFYICONDATAW Data() const;
   void ShowMenu();
+  void ScheduleCheck();
 
   HWND window_;
   FlutterWindow* owner_;
@@ -62,6 +68,8 @@ class TrayIcon {
   HICON badge_ = nullptr;
   UINT callback_message_ = 0;
   UINT taskbar_created_message_ = 0;
+  // Сколько раз добавляли заново после последнего успешного добавления.
+  int attempts_ = 0;
 };
 
 #endif  // RUNNER_TRAY_ICON_H_

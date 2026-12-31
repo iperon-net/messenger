@@ -312,6 +312,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     if (tray_->HandleMessage(message, lparam)) {
       return 0;
     }
+    if (message == WM_TIMER && tray_->HandleTimer(wparam)) {
+      return 0;
+    }
     if (message == tray_->taskbar_created_message()) {
       tray_->OnTaskbarCreated();
       return 0;

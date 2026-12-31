@@ -9,33 +9,20 @@
 
 namespace {
 
-// Идентификатор значка: по нему Windows помнит, показывать ли значок на панели
-// задач, и по нему же значок находят тесты ноутбука (Shell_NotifyIconGetRect).
-constexpr GUID kIconGuid = {0x9f4f2c3e, 0x6b1a, 0x4e2d,
-                            {0x8c, 0x7b, 0x3a, 0x5d, 0x1e, 0x0f, 0x2b, 0x64}};
+// Значок опознаётся парой «окно + идентификатор», как у большинства
+// приложений. GUID (NIF_GUID) не используется: Windows привязывает его к пути
+// exe (NOTIFYICONDATA: при переносе файла значок перерегистрируют с новым
+// GUID), а после убитого процесса NIM_ADD с тем же GUID ещё несколько секунд
+// отказывает.
 constexpr UINT kIconId = 1;
 
-// Windows прячет новый значок в переполнение («^»). Настройка значения живёт
-// здесь; записывается один раз — что пользователь настроил потом, не трогаем.
-constexpr wchar_t kNotifyIconSettingsKey[] =
-    L"Control Panel\\NotifyIconSettings\\"
-    L"{9F4F2C3E-6B1A-4E2D-8C7B-3A5D1E0F2B64}";
+// Таймер окна, по которому проверяется, что Explorer принял значок ([Add]).
+constexpr UINT_PTR kCheckTimer = 0x4950;
+constexpr UINT kCheckIntervalMs = 1000;
+constexpr int kCheckAttempts = 20;
 
 constexpr UINT kCommandOpen = 1;
 constexpr UINT kCommandQuit = 2;
-
-void PromoteOnce() {
-  DWORD promoted = 0;
-  DWORD size = sizeof(promoted);
-  if (RegGetValueW(HKEY_CURRENT_USER, kNotifyIconSettingsKey, L"IsPromoted",
-                   RRF_RT_REG_DWORD, nullptr, &promoted,
-                   &size) == ERROR_SUCCESS) {
-    return;
-  }
-  promoted = 1;
-  RegSetKeyValueW(HKEY_CURRENT_USER, kNotifyIconSettingsKey, L"IsPromoted",
-                 REG_DWORD, &promoted, sizeof(promoted));
-}
 
 // Значок трея — маленький системный (16 px при 100 %), из ресурсов exe.
 HICON LoadAppIcon() {
@@ -57,11 +44,11 @@ TrayIcon::TrayIcon(HWND window, FlutterWindow* owner)
 }
 
 TrayIcon::~TrayIcon() {
+  KillTimer(window_, kCheckTimer);
   NOTIFYICONDATAW data{};
   data.cbSize = sizeof(data);
   data.hWnd = window_;
   data.uID = kIconId;
-  data.guidItem = kIconGuid;
   Shell_NotifyIconW(NIM_DELETE, &data);
   if (badge_ != nullptr) {
     DestroyIcon(badge_);
@@ -76,10 +63,9 @@ NOTIFYICONDATAW TrayIcon::Data() const {
   data.cbSize = sizeof(data);
   data.hWnd = window_;
   data.uID = kIconId;
-  data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_GUID;
+  data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
   data.uCallbackMessage = callback_message_;
   data.hIcon = icon_;
-  data.guidItem = kIconGuid;
   const std::wstring tip =
       count_ > 0 ? L"Iperon \u2014 " + std::to_wstring(count_)
                  : std::wstring(L"Iperon");
@@ -88,13 +74,45 @@ NOTIFYICONDATAW TrayIcon::Data() const {
 }
 
 bool TrayIcon::Add() {
-  PromoteOnce();
+  KillTimer(window_, kCheckTimer);
   NOTIFYICONDATAW data = Data();
-  if (!Shell_NotifyIconW(NIM_ADD, &data) &&
-      !Shell_NotifyIconW(NIM_MODIFY, &data)) {
+  // Прошлый экземпляр могли убить (не вышел) — Explorer ещё держит его значок
+  // с тем же идентификатором: дескрипторы окон переиспользуются. Такой
+  // дубликат Explorer не даёт добавить заново, зато даёт удалить.
+  Shell_NotifyIconW(NIM_DELETE, &data);
+  const bool added = Shell_NotifyIconW(NIM_ADD, &data) != 0;
+  if (added) {
+    UpdateOverlay();
+  }
+  // Explorer может отказаться (области уведомлений ещё нет — автозапуск при
+  // входе, только что перезапущен): по таймеру значок проверяется и, если его
+  // нет, ставится заново.
+  attempts_ = 0;
+  ScheduleCheck();
+  return added;
+}
+
+void TrayIcon::ScheduleCheck() {
+  if (attempts_ < kCheckAttempts) {
+    SetTimer(window_, kCheckTimer, kCheckIntervalMs, nullptr);
+  }
+}
+
+bool TrayIcon::HandleTimer(WPARAM timer_id) {
+  if (timer_id != kCheckTimer) {
     return false;
   }
-  UpdateOverlay();
+  KillTimer(window_, kCheckTimer);
+  NOTIFYICONDATAW data = Data();
+  // NIM_MODIFY отказывает, только если Explorer значка не знает.
+  if (Shell_NotifyIconW(NIM_MODIFY, &data)) {
+    return true;
+  }
+  ++attempts_;
+  if (Shell_NotifyIconW(NIM_ADD, &data)) {
+    UpdateOverlay();
+  }
+  ScheduleCheck();
   return true;
 }
 
@@ -145,12 +163,13 @@ bool TrayIcon::HandleMessage(UINT message, LPARAM lparam) {
   if (message != callback_message_) {
     return false;
   }
-  if (lparam == WM_LBUTTONUP) {
+  // Без NIM_SETVERSION Explorer присылает сами сообщения мыши: правый клик —
+  // WM_RBUTTONUP, клавиша меню — WM_CONTEXTMENU.
+  if (lparam == WM_LBUTTONUP || lparam == WM_LBUTTONDBLCLK) {
     owner_->ShowAndActivate(false);
     return true;
   }
-  // Правый клик и клавиша меню клавиатуры.
-  if (lparam == WM_CONTEXTMENU) {
+  if (lparam == WM_RBUTTONUP || lparam == WM_CONTEXTMENU) {
     ShowMenu();
     return true;
   }
