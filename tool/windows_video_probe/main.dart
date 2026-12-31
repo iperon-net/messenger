@@ -281,7 +281,15 @@ Future<Map<String, Object?>> _direct(
   result['hwdec'] = hwdec;
   result['vo'] = vo;
   final clock = Stopwatch()..start();
-  final player = Player();
+  // Подробный лог mpv: строки аудиовыхода (ao/wasapi, «AO: …») — единственное
+  // свидетельство звука без ушей: пиковый метр Windows на этом ноутбуке слеп.
+  final audioLog = <String>[];
+  final player = Player(configuration: const PlayerConfiguration(logLevel: MPVLogLevel.v));
+  final log = player.stream.log.listen((line) {
+    if (audioLog.length < 14 && (line.prefix.startsWith('ao') || line.text.contains('AO:'))) {
+      audioLog.add('${line.prefix}: ${line.text}'.trim());
+    }
+  });
   try {
     final controller = VideoController(
       player,
@@ -299,6 +307,8 @@ Future<Map<String, Object?>> _direct(
   } catch (error) {
     result['error'] = '$error';
   } finally {
+    await log.cancel();
+    result['mpv'] = audioLog;
     _holder?.show();
     await player.dispose();
   }
