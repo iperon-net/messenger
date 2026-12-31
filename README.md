@@ -74,6 +74,26 @@ of the app log (`%APPDATA%\net.iperon\Iperon\logs\iperon.log`);
 `-KeepRunning` leaves the app open. `inspect.ps1` (through
 `run-in-session.ps1 -Script`) dumps the window tree.
 
+### Window and desktop channel check
+
+`check-window.ps1` runs the window scenario of the desktop channel in the
+interactive session and writes `C:\iperon\out\window\status.txt` plus a
+screenshot per step: first launch (1100×760 centered, frame following the
+system theme — for that the system theme is switched to dark and back),
+move/resize saved to `HKCU\Software\Iperon\Window`, the close button hiding
+the window while the process stays, a second launch raising it, placement and
+the maximized state restored after a restart, `WM_ENDSESSION` quitting, and
+the app log free of channel errors. It starts by killing Iperon and deleting
+the saved placement; the app is closed when it ends.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File C:\iperon\tools\run-in-session.ps1 -Script C:\iperon\tools\check-window.ps1 -LaunchArgs "-Exe C:\iperon\builds\dev-<run-id>\Iperon.exe -StatusFile C:\iperon\out\window\status.txt" -TimeoutSeconds 280
+```
+
+`run-in-session.ps1` prints the status file as soon as it appears, which is
+after the first line; read the file again once the task is done (`done in … s`
+is the last line).
+
 ### Video probe
 
 The sample workflow (`windows-sample.yaml`) started with the `probe` input
