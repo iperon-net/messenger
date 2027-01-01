@@ -1,11 +1,13 @@
 #!/bin/sh
-# Харнесс уведомлений (план 39, шаг 13): сборка на станции mingw-w64 для
-# тестового ноутбука — тот же windows/runner/toast_notifier.cpp, что в
-# раннере (MSVC в CI собирает его с заголовками Windows SDK; здесь проверяется
-# поведение на ноутбуке, а не сборка).
+# Харнессы для тестового ноутбука: сборка на станции mingw-w64 из тех же
+# исходников windows/runner, что и в раннере (MSVC в CI собирает их с
+# заголовками Windows SDK; здесь проверяется поведение на ноутбуке, а не сборка).
+#
+#   toast_harness.cpp  — уведомления (план 39, шаг 13), toast_notifier.cpp
+#   media_harness.cpp  — доступ к микрофону и камере (шаг 14), media_access.cpp
 #
 #   scripts/windows_laptop/harness/build.sh [выходной каталог]
-#   → <выходной каталог>/toast-harness.exe (статический, без DLL рядом)
+#   → <выходной каталог>/toast-harness.exe, media-harness.exe (статические)
 #
 # В mingw-w64 (Homebrew 14) windows.foundation.h не собирается: специализация
 # IReference<boolean> совпадает с IReference<BYTE>, потому что в rpcndr.h
@@ -46,6 +48,14 @@ x86_64-w64-mingw32-g++ -std=c++17 -O1 -Wall -Wextra -Wno-unused-parameter \
   toast_harness.cpp ../../../windows/runner/toast_notifier.cpp \
   -o "$OUT/toast-harness.exe" \
   -lruntimeobject -lwindowsapp -lole32 -ladvapi32 -lshell32 -luuid
+# Харнесс доступа к микрофону и камере (шаг 14): тот же AppCapability, что и в
+# раннере; windows.foundation.h — с той же правкой.
+x86_64-w64-mingw32-g++ -std=c++17 -O1 -Wall -Wextra -Wno-unused-parameter \
+  -static -DUNICODE -D_UNICODE -DNOMINMAX -D_WIN32_WINNT=0x0A00 \
+  -I"$SHIM" -I../../../windows/runner \
+  media_harness.cpp ../../../windows/runner/media_access.cpp \
+  -o "$OUT/media-harness.exe" \
+  -lruntimeobject -lole32
 # Без отладочной информации (13 МБ → 1 МБ) — быстрее перекачать на ноутбук.
-x86_64-w64-mingw32-strip "$OUT/toast-harness.exe"
-ls -l "$OUT/toast-harness.exe"
+x86_64-w64-mingw32-strip "$OUT/toast-harness.exe" "$OUT/media-harness.exe"
+ls -l "$OUT/toast-harness.exe" "$OUT/media-harness.exe"
