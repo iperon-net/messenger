@@ -43,5 +43,9 @@ try {
 } finally {
   $process.Refresh()
   if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+  # Остановка — не мгновенная: пока процесс не вышел, его файлы заняты (следующий
+  # шаг — упаковка каталога или удаление установки).
+  if (-not $process.WaitForExit(10000)) { throw "Iperon (pid $($process.Id)) did not exit in 10 s after Stop-Process" }
+  $process.Dispose()
 }
 Get-Content $Stderr, $Stdout -ErrorAction SilentlyContinue
