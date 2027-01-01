@@ -8,6 +8,7 @@
 
 #include "desktop_channel.h"
 #include "tray_icon.h"
+#include "video_channel.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "settings.h"
 
@@ -199,6 +200,8 @@ bool FlutterWindow::OnCreate() {
   tray_->Add();
   desktop_channel_ = std::make_unique<DesktopChannel>(
       flutter_controller_->engine()->messenger(), this, tray_.get());
+  video_channel_ = std::make_unique<VideoChannel>(
+      flutter_controller_->engine()->messenger(), GetHandle());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     if (!start_hidden_) {
@@ -215,6 +218,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  video_channel_ = nullptr;
   desktop_channel_ = nullptr;
   tray_ = nullptr;
   if (display_state_notification_ != nullptr) {
@@ -367,6 +371,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // Уведомления: тап и «Ответить» приходят из системы через сообщение окна.
   if (desktop_channel_ != nullptr &&
       desktop_channel_->HandleMessage(message, lparam)) {
+    return 0;
+  }
+  // Ответы канала видео: файл читает рабочий поток, в Dart ответ уходит здесь.
+  if (video_channel_ != nullptr && video_channel_->HandleMessage(message, lparam)) {
     return 0;
   }
 

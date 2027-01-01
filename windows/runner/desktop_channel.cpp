@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "app_user_model_id.h"
+#include "channel_args.h"
 #include "flutter_window.h"
 #include "launch_at_login.h"
 #include "media_access.h"
@@ -33,40 +34,10 @@ constexpr char kChannelName[] = "net.iperon.messenger/desktop";
 // Ширина списка чатов — как splitListWidth в UserDefaults на macOS.
 constexpr wchar_t kListWidthName[] = L"SplitListWidth";
 
-// Аргумент [key] вызова, если он есть и имеет тип T.
-template <typename T>
-const T* Arg(const EncodableMap* args, const char* key) {
-  if (args == nullptr) {
-    return nullptr;
-  }
-  const auto it = args->find(EncodableValue(key));
-  if (it == args->end()) {
-    return nullptr;
-  }
-  return std::get_if<T>(&it->second);
-}
-
-bool Flag(const EncodableMap* args, const char* key) {
-  const bool* value = Arg<bool>(args, key);
-  return value != nullptr && *value;
-}
-
-// Строка [key] (UTF-8 из Dart) в UTF-16 для Win32; нет такой — пустая.
-std::wstring TextArg(const EncodableMap* args, const char* key) {
-  const std::string* text = Arg<std::string>(args, key);
-  return text != nullptr ? Utf16FromUtf8(*text) : std::wstring();
-}
-
-// Целый аргумент [key]; нет такого — 0.
-int64_t IntArg(const EncodableMap* args, const char* key) {
-  const int64_t* value = Arg<int64_t>(args, key);
-  if (value != nullptr) {
-    return *value;
-  }
-  // Имя не «small»: в rpcndr.h (идёт с windows.h) это макрос.
-  const int32_t* narrow = Arg<int32_t>(args, key);
-  return narrow != nullptr ? *narrow : 0;
-}
+using channel_args::Arg;
+using channel_args::Flag;
+using channel_args::IntArg;
+using channel_args::TextArg;
 
 // Текст ошибки системы на языке системы — его Dart показывает в snackbar.
 std::string ErrorMessage(LSTATUS status) {

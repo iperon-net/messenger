@@ -17,6 +17,10 @@ add_executable(${BINARY_NAME} WIN32
   "toast_notifier.cpp"
   "tray_icon.cpp"
   "utils.cpp"
+  "video_channel.cpp"
+  "video_jpeg.cpp"
+  "video_prepare.cpp"
+  "video_reader.cpp"
   "win32_window.cpp"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
   "Runner.rc"
@@ -63,6 +67,15 @@ target_link_libraries(${BINARY_NAME} PRIVATE "gdiplus.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "uuid.lib")
 # Уведомления (toast_notifier.cpp): активация классов WinRT, HSTRING.
 target_link_libraries(${BINARY_NAME} PRIVATE "runtimeobject.lib")
+# Видео перед отправкой (video_reader.cpp, video_prepare.cpp): Media Foundation;
+# GUID медиатипов — mfuuid.
+target_link_libraries(${BINARY_NAME} PRIVATE "mfplat.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE "mfreadwrite.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE "mfuuid.lib")
+# Кадры в JPEG (video_jpeg.cpp) и COM (video_channel.cpp); VariantInit — oleaut32.
+target_link_libraries(${BINARY_NAME} PRIVATE "windowscodecs.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE "ole32.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE "oleaut32.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

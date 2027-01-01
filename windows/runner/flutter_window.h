@@ -71,6 +71,10 @@ class FlutterWindow : public Win32Window {
   // Канал net.iperon.messenger/desktop (lib/desktop.dart).
   std::unique_ptr<class DesktopChannel> desktop_channel_;
 
+  // Канал net.iperon.messenger/video (lib/chats/video_prepare.dart) —
+  // свойства видео и кадры перед отправкой.
+  std::unique_ptr<class VideoChannel> video_channel_;
+
   // Первый кадр не показывает окно (автозапуск).
   bool start_hidden_ = false;
 
