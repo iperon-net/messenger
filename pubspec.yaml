@@ -196,6 +196,9 @@ dev_dependencies:
   # Тесты диктовки подменяют платформу плагина speech_to_text (его Android-
   # автомат с «ложным концом» запроса), lib/chats/voice_dictation.dart.
   speech_to_text_platform_interface: ^2.5.0
+  # Тест подсказки о декодере HEVC проверяет ссылку на Microsoft Store, не
+  # открывая её (lib/screens/chats/chat_common.dart).
+  url_launcher_platform_interface: ^2.3.2
 
 # Локальные форки в third_party/ — при апдейте любого плагина патчи переносятся
 # вручную, а version в его pubspec.yaml должна совпадать с constraint выше.
