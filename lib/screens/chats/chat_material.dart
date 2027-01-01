@@ -591,7 +591,14 @@ class _ChatMaterialState extends State<ChatMaterial> with UnreadBackCount {
         ],
       ),
     );
-    if (open ?? false) AppPlatform.isDesktop ? await Desktop.openPrivacySettings(MediaKind.microphone) : await openAppSettings();
+    if (open ?? false) {
+      // На десктопе — страница того, в чём отказано: камера или микрофон.
+      if (AppPlatform.isDesktop) {
+        await Desktop.openPrivacySettings(camera ? MediaKind.camera : MediaKind.microphone);
+      } else {
+        await openAppSettings();
+      }
+    }
   }
 
   void _maybeLoadOlder() {

@@ -336,6 +336,15 @@ class VoiceRecorder extends ChangeNotifier {
     return false;
   }
 
+  /// Десктоп: система больше не даёт микрофон — доступ отозвали в настройках
+  /// уже после проверки перед записью ([_microphoneAllowed]), и старт записи
+  /// сорвался. Тестам с готовым разрешением ([debugMicrophoneGranted]) и не на
+  /// десктопе — false.
+  Future<bool> _microphoneRevoked() async {
+    if (debugMicrophoneGranted || !AppPlatform.isDesktop) return false;
+    return await Desktop.mediaAccess(MediaKind.microphone) == MediaAccess.denied;
+  }
+
   /// Готовит диктовку заранее — при открытии чата: разрешения уже даны, и
   /// первое нажатие сразу с текстом, а не классической записью (готовность
   /// всё равно узнаём на нажатии). Без системного запроса: разрешений нет —
@@ -482,6 +491,19 @@ class VoiceRecorder extends ChangeNotifier {
         if (transcribing) await _discardCapture();
       } finally {
         _starting = false;
+      }
+      // Десктоп: доступ могли отозвать уже после проверки — Windows отключает
+      // микрофон и работающему приложению («Параметры → Конфиденциальность»),
+      // плагин записи тогда падает на старте. Это отказ в микрофоне — явный
+      // диалог с настройками, а не «не записалось» без причины.
+      if (!_disposed && await _microphoneRevoked()) {
+        try {
+          await onDenied(true);
+          return;
+        } catch (e, s) {
+          // Диалог не показался (чат закрыли) — всё равно не молчим.
+          getIt.get<Logger>().handle(e, s, 'VoiceRecorder.onDenied');
+        }
       }
       onRecordFailed?.call();
       return;
