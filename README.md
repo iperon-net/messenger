@@ -273,4 +273,9 @@ judge rendering by GDI
 (`CopyFromScreen`, `PrintWindow`): it returns a Flutter window's client area
 blank and can stop showing application windows altogether — that is how the
 client once looked "empty" on this laptop. Desktop Duplication needs an active
-display: with the lid closed it fails with `Desktop duplication access denied`.
+display: with the lid closed it fails with `Desktop duplication access denied`;
+the display also goes dark on its own when nobody touches the laptop. Wake it
+from the script with a real key press (`keybd_event` for F15, a key without an
+action) — `SC_MONITORPOWER -1` does not wake it. A window launched while the
+display is dark is a separate case (the runner repaints it on display-on, plan
+39); capture only after the wake.
