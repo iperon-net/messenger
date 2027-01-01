@@ -118,8 +118,11 @@ bool BringToForeground(HWND window) {
       foreground != nullptr ? GetWindowThreadProcessId(foreground, nullptr)
                             : 0;
   const DWORD thread = GetCurrentThreadId();
+  // К потоку зависшего приложения не подключаемся: общий с ним ввод замирает
+  // вместе с ним, и наше окно повисло бы на месте фокуса.
   const bool attached =
       foreground_thread != 0 && foreground_thread != thread &&
+      !IsHungAppWindow(foreground) &&
       AttachThreadInput(thread, foreground_thread, TRUE) != 0;
   BringWindowToTop(window);
   const bool activated = SetForegroundWindow(window) != 0;
@@ -205,6 +208,7 @@ void FlutterWindow::OnDestroy() {
 
 bool FlutterWindow::Show() {
   // Было развёрнуто на весь экран — показываем развёрнутым.
+  shown_ = true;
   return ShowWindow(GetHandle(),
                      maximized_ ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL) != 0;
 }
@@ -219,7 +223,14 @@ void FlutterWindow::ShowAndActivate(bool attention) {
     SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0,
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
   }
-  ShowWindow(window, IsIconic(window) ? SW_RESTORE : SW_SHOW);
+  if (shown_) {
+    ShowWindow(window, IsIconic(window) ? SW_RESTORE : SW_SHOW);
+  } else {
+    // Автозапуск без окна: окно ещё не показывалось ни разу — первый показ
+    // как после первого кадра (развёрнутым, если так запомнено), иначе окно
+    // стояло бы обычного размера.
+    Show();
+  }
   // Спрятанное окно могло не перерисовываться — кадр строится заново.
   if (flutter_controller_) {
     flutter_controller_->ForceRedraw();
@@ -319,6 +330,11 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       tray_->OnTaskbarCreated();
       return 0;
     }
+    if (message == tray_->taskbar_button_created_message()) {
+      // Панель задач завела кнопку окна заново — бейдж на ней ставится снова.
+      tray_->UpdateOverlay();
+      return 0;
+    }
   }
   // Уведомления: тап и «Ответить» приходят из системы через сообщение окна.
   if (desktop_channel_ != nullptr &&
@@ -333,9 +349,14 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 
     case WM_CLOSE:
       // Крестик — в трей: окно только прячется, стрим живёт. Выход —
-      // «Завершить» в меню трея и WM_ENDSESSION.
+      // «Завершить» в меню трея и WM_ENDSESSION. Без значка (Explorer его не
+      // принял) прятать окно некуда — закрываемся по-настоящему.
       SavePlacement();
-      ShowWindow(hwnd, SW_HIDE);
+      if (tray_ != nullptr && tray_->present()) {
+        ShowWindow(hwnd, SW_HIDE);
+      } else {
+        Quit();
+      }
       return 0;
 
     case WM_QUERYENDSESSION:
@@ -357,15 +378,23 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       }
       return 0;
 
+    case WM_ENTERSIZEMOVE:
+      // Пока тянут рамку, размеры меняются на каждом шаге — в реестр пишем
+      // один раз, в конце.
+      in_size_move_ = true;
+      break;
+
     case WM_SIZE:
       // Нормальным или развёрнутым — запоминаем; свёрнутое (координаты за
       // экраном) — нет.
-      if (wparam == SIZE_RESTORED || wparam == SIZE_MAXIMIZED) {
+      if (!in_size_move_ &&
+          (wparam == SIZE_RESTORED || wparam == SIZE_MAXIMIZED)) {
         SavePlacement();
       }
       break;
 
     case WM_EXITSIZEMOVE:
+      in_size_move_ = false;
       SavePlacement();
       break;
   }

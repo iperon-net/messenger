@@ -40,6 +40,10 @@ TrayIcon::TrayIcon(HWND window, FlutterWindow* owner)
   // Подписи до setTrayMenu из Dart — там те же строки на языке приложения.
   callback_message_ = RegisterWindowMessageW(L"Iperon.TrayIcon");
   taskbar_created_message_ = RegisterWindowMessageW(L"TaskbarCreated");
+  // Панель задач завела кнопку окна (окно показано впервые после её
+  // перезапуска): бейдж на кнопке ставится заново.
+  taskbar_button_created_message_ =
+      RegisterWindowMessageW(L"TaskbarButtonCreated");
   icon_ = LoadAppIcon();
 }
 
@@ -80,8 +84,8 @@ bool TrayIcon::Add() {
   // с тем же идентификатором: дескрипторы окон переиспользуются. Такой
   // дубликат Explorer не даёт добавить заново, зато даёт удалить.
   Shell_NotifyIconW(NIM_DELETE, &data);
-  const bool added = Shell_NotifyIconW(NIM_ADD, &data) != 0;
-  if (added) {
+  present_ = Shell_NotifyIconW(NIM_ADD, &data) != 0;
+  if (present_) {
     UpdateOverlay();
   }
   // Explorer может отказаться (области уведомлений ещё нет — автозапуск при
@@ -89,7 +93,7 @@ bool TrayIcon::Add() {
   // нет, ставится заново.
   attempts_ = 0;
   ScheduleCheck();
-  return added;
+  return present_;
 }
 
 void TrayIcon::ScheduleCheck() {
@@ -106,10 +110,13 @@ bool TrayIcon::HandleTimer(WPARAM timer_id) {
   NOTIFYICONDATAW data = Data();
   // NIM_MODIFY отказывает, только если Explorer значка не знает.
   if (Shell_NotifyIconW(NIM_MODIFY, &data)) {
+    present_ = true;
     return true;
   }
+  present_ = false;
   ++attempts_;
   if (Shell_NotifyIconW(NIM_ADD, &data)) {
+    present_ = true;
     UpdateOverlay();
   }
   ScheduleCheck();
@@ -201,5 +208,6 @@ void TrayIcon::ShowMenu() {
 
 void TrayIcon::OnTaskbarCreated() {
   taskbar_list_ = nullptr;
+  present_ = false;
   Add();
 }

@@ -139,10 +139,11 @@ bool Win32Window::Create(const std::wstring& title,
   UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
   double scale_factor = dpi / 96.0;
 
+  // Положение — физические пиксели (запомненное окно возвращается как было),
+  // масштабируется только размер.
   HWND window = CreateWindow(
       window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
-      Scale(static_cast<int>(origin.x), scale_factor),
-      Scale(static_cast<int>(origin.y), scale_factor),
+      static_cast<int>(origin.x), static_cast<int>(origin.y),
       Scale(size.width, scale_factor), Scale(size.height, scale_factor),
       nullptr, nullptr, GetModuleHandle(nullptr), this);
 

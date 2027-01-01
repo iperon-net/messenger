@@ -75,6 +75,12 @@ class FlutterWindow : public Win32Window {
 
   // Окно было развёрнуто на весь экран — показать так же.
   bool maximized_ = false;
+
+  // Окно уже показывалось (после первого кадра или из трея).
+  bool shown_ = false;
+
+  // Пользователь тянет рамку или заголовок (WM_ENTERSIZEMOVE … WM_EXITSIZEMOVE).
+  bool in_size_move_ = false;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

@@ -48,8 +48,16 @@ class TrayIcon {
   // Explorer перезапустился: значок и бейдж ставятся заново.
   void OnTaskbarCreated();
 
+  // Explorer держит значок (последние NIM_ADD или NIM_MODIFY удались).
+  bool present() const { return present_; }
+
   // Зарегистрированное сообщение TaskbarCreated.
   UINT taskbar_created_message() const { return taskbar_created_message_; }
+
+  // Зарегистрированное сообщение TaskbarButtonCreated.
+  UINT taskbar_button_created_message() const {
+    return taskbar_button_created_message_;
+  }
 
  private:
   NOTIFYICONDATAW Data() const;
@@ -68,6 +76,8 @@ class TrayIcon {
   HICON badge_ = nullptr;
   UINT callback_message_ = 0;
   UINT taskbar_created_message_ = 0;
+  UINT taskbar_button_created_message_ = 0;
+  bool present_ = false;
   // Сколько раз добавляли заново после последнего успешного добавления.
   int attempts_ = 0;
 };
