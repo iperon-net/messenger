@@ -6,6 +6,11 @@
 //
 // toast-harness.exe serve <каталог> [AUMID]
 //
+// AUMID по умолчанию — пробный net.iperon.toastprobe.harness, а не приложения:
+// «register» и «clear» действуют на свой AUMID и не трогают уведомления
+// установленного Iperon. Без команды в cmd.txt дольше 10 минут — выходит
+// (сценарий погиб): иначе харнесс остался бы в процессах с живыми баннерами.
+//
 // Команды читает из <каталог>\cmd.txt (UTF-8, по строке: «<номер> <команда>»),
 // ответы и события уведомлений пишет в <каталог>\status.txt:
 //   register                                    — записать AUMID в реестр (имя «Iperon»,
@@ -32,10 +37,15 @@
 #include <string>
 #include <vector>
 
-#include "app_user_model_id.h"
 #include "toast_notifier.h"
 
 namespace {
+
+// Пробный AUMID по умолчанию (см. вверху).
+constexpr wchar_t kProbeAppId[] = L"net.iperon.toastprobe.harness";
+
+// Сколько харнесс живёт без команд, прежде чем выйти сам.
+constexpr DWORD kIdleTimeoutMs = 10 * 60 * 1000;
 
 std::mutex status_mutex;
 
@@ -74,6 +84,20 @@ void Status(const std::wstring& directory, const std::string& line) {
     fclose(file);
     return;
   }
+  // Потерянная строка не молчит: хотя бы в stderr запустившего процесса.
+  fwprintf(stderr, L"toast-harness: status line lost (file busy): %hs\n",
+           line.c_str());
+}
+
+// Протокол status.txt построчный: перевод строки в тексте события разбил бы
+// его на несколько записей.
+std::string OneLine(std::string text) {
+  for (char& c : text) {
+    if (c == '\r' || c == '\n') {
+      c = ' ';
+    }
+  }
+  return text;
 }
 
 // Строки файла команд (UTF-8 с BOM или без). Полный совместный доступ:
@@ -176,92 +200,125 @@ int wmain(int argc, wchar_t** argv) {
     return 2;
   }
   const std::wstring directory = argv[2];
-  const std::wstring app_id = argc == 4 ? argv[3] : kAppUserModelId;
-  CreateDirectoryW(directory.c_str(), nullptr);
-  DeleteFileW((directory + L"\\status.txt").c_str());
+  const std::wstring app_id = argc == 4 ? argv[3] : kProbeAppId;
+  // Подготовка проверяется: «ready» — только когда всё удалось, иначе сценарий
+  // читал бы готовность у харнесса без COM или со старым cmd.txt (команды
+  // прошлой попытки выполнились бы заново).
+  const auto fail = [&](const char* what, DWORD error) -> int {
+    Status(directory, std::string("error ") + what + " " + std::to_string(error));
+    return 1;
+  };
+  if (!CreateDirectoryW(directory.c_str(), nullptr) &&
+      GetLastError() != ERROR_ALREADY_EXISTS) {
+    return fail("CreateDirectory", GetLastError());
+  }
   const std::wstring commands = directory + L"\\cmd.txt";
-  DeleteFileW(commands.c_str());
-
-  ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-  ::SetCurrentProcessExplicitAppUserModelID(app_id.c_str());
-
-  toast::ToastNotifier notifier(
-      [&](const toast::Event& event) {
-    Status(directory,
-           std::string("event ") + KindName(event.kind) + " " + Utf8(event.id) +
-               " route=" + Utf8(event.route) + " text=" + Utf8(event.text) +
-               " error=" + Hex(event.error) +
-               " thread=" + std::to_string(GetCurrentThreadId()));
-  },
-      app_id.c_str());
-  Status(directory, "ready");
-
-  size_t processed = 0;
-  bool quit = false;
-  while (!quit) {
-    const std::vector<std::wstring> lines = CommandLines(commands);
-    for (; processed < lines.size() && !quit; processed++) {
-      const std::vector<std::wstring> words = Split(lines[processed]);
-      if (words.size() < 2) {
-        continue;
-      }
-      const std::string number = Utf8(words[0]);
-      const std::wstring& command = words[1];
-      std::string reply;
-      if (command == L"register") {
-        toast::ToastNotifier::EnsureRegistered(app_id, L"Iperon");
-        reply = "registered";
-      } else if (command == L"setting") {
-        toast::Access access = toast::Access::Unknown;
-        const HRESULT result = notifier.Setting(&access);
-        reply = std::string(access == toast::Access::Granted ? "granted"
-                            : access == toast::Access::Denied ? "denied"
-                                                              : "unknown") +
-                " hr=" + Hex(result);
-      } else if (command == L"show" && words.size() >= 5) {
-        toast::Params params;
-        params.id = words[2];
-        params.title = Spaced(words[3]);
-        params.body = Spaced(words[4]);
-        for (size_t i = 5; i < words.size(); i++) {
-          const size_t equal = words[i].find(L'=');
-          const std::wstring name = words[i].substr(0, equal);
-          const std::wstring value =
-              equal == std::wstring::npos ? L"" : words[i].substr(equal + 1);
-          if (name == L"reply") {
-            params.reply = true;
-            params.reply_title = Spaced(value);
-          } else if (name == L"silent") {
-            params.sound = false;
-          } else if (name == L"route") {
-            params.route = value;
-          } else if (name == L"thread") {
-            params.thread = value;
-          }
-        }
-        const HRESULT result = notifier.Show(params);
-        reply = SUCCEEDED(result) ? "shown" : "failed hr=" + Hex(result);
-      } else if (command == L"remove" && words.size() >= 3) {
-        notifier.Remove(words[2]);
-        reply = "removed";
-      } else if (command == L"history") {
-        reply = "count=" + std::to_string(notifier.HistoryCount());
-      } else if (command == L"clear") {
-        notifier.RemoveAll();
-        reply = "cleared";
-      } else if (command == L"quit") {
-        quit = true;
-        reply = "bye";
-      } else {
-        reply = "unknown";
-      }
-      Status(directory, number + " " + reply);
-    }
-    if (!quit) {
-      Sleep(50);
-    }
+  if (!DeleteFileW(commands.c_str()) && GetLastError() != ERROR_FILE_NOT_FOUND) {
+    return fail("DeleteFile cmd.txt", GetLastError());
+  }
+  if (!DeleteFileW((directory + L"\\status.txt").c_str()) &&
+      GetLastError() != ERROR_FILE_NOT_FOUND) {
+    return fail("DeleteFile status.txt", GetLastError());
+  }
+  const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  if (FAILED(com)) {
+    return fail("CoInitializeEx", static_cast<DWORD>(com));
+  }
+  const HRESULT set = ::SetCurrentProcessExplicitAppUserModelID(app_id.c_str());
+  if (FAILED(set)) {
+    ::CoUninitialize();
+    return fail("SetCurrentProcessExplicitAppUserModelID", static_cast<DWORD>(set));
   }
 
+  {
+    toast::ToastNotifier notifier(
+        [&](const toast::Event& event) {
+          Status(directory,
+                 std::string("event ") + KindName(event.kind) + " " +
+                     Utf8(event.id) + " route=" + OneLine(Utf8(event.route)) +
+                     " text=" + OneLine(Utf8(event.text)) +
+                     " error=" + Hex(event.error) +
+                     " thread=" + std::to_string(GetCurrentThreadId()));
+        },
+        app_id.c_str());
+    Status(directory, "ready");
+
+    size_t processed = 0;
+    bool quit = false;
+    // Последняя команда (или старт) — по ней решается, жив ли сценарий.
+    DWORD last_activity = GetTickCount();
+    while (!quit) {
+      const std::vector<std::wstring> lines = CommandLines(commands);
+      if (lines.size() > processed) {
+        last_activity = GetTickCount();
+      }
+      for (; processed < lines.size() && !quit; processed++) {
+        const std::vector<std::wstring> words = Split(lines[processed]);
+        if (words.size() < 2) {
+          continue;
+        }
+        const std::string number = Utf8(words[0]);
+        const std::wstring& command = words[1];
+        std::string reply;
+        if (command == L"register") {
+          toast::ToastNotifier::EnsureRegistered(app_id, L"Iperon");
+          reply = "registered";
+        } else if (command == L"setting") {
+          toast::Access access = toast::Access::Unknown;
+          const HRESULT result = notifier.Setting(&access);
+          reply = std::string(access == toast::Access::Granted ? "granted"
+                              : access == toast::Access::Denied ? "denied"
+                                                                : "unknown") +
+                  " hr=" + Hex(result);
+        } else if (command == L"show" && words.size() >= 5) {
+          toast::Params params;
+          params.id = words[2];
+          params.title = Spaced(words[3]);
+          params.body = Spaced(words[4]);
+          for (size_t i = 5; i < words.size(); i++) {
+            const size_t equal = words[i].find(L'=');
+            const std::wstring name = words[i].substr(0, equal);
+            const std::wstring value =
+                equal == std::wstring::npos ? L"" : words[i].substr(equal + 1);
+            if (name == L"reply") {
+              params.reply = true;
+              params.reply_title = Spaced(value);
+            } else if (name == L"silent") {
+              params.sound = false;
+            } else if (name == L"route") {
+              params.route = value;
+            } else if (name == L"thread") {
+              params.thread = value;
+            }
+          }
+          const HRESULT result = notifier.Show(params);
+          reply = SUCCEEDED(result) ? "shown" : "failed hr=" + Hex(result);
+        } else if (command == L"remove" && words.size() >= 3) {
+          notifier.Remove(words[2]);
+          reply = "removed";
+        } else if (command == L"history") {
+          reply = "count=" + std::to_string(notifier.HistoryCount());
+        } else if (command == L"clear") {
+          notifier.RemoveAll();
+          reply = "cleared";
+        } else if (command == L"quit") {
+          quit = true;
+          reply = "bye";
+        } else {
+          reply = "unknown";
+        }
+        Status(directory, number + " " + reply);
+      }
+      if (!quit) {
+        if (GetTickCount() - last_activity > kIdleTimeoutMs) {
+          Status(directory, "event idle-timeout");
+          break;
+        }
+        Sleep(50);
+      }
+    }
+  }
+  // Деструктор notifier (COM-объекты WinRT) — до CoUninitialize.
   ::CoUninitialize();
   return 0;
 }
