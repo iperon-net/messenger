@@ -27,9 +27,9 @@ namespace toast {
 
 // Системное уведомление Windows — тост (Windows.UI.Notifications) от AUMID
 // приложения, как UNUserNotificationCenter на macOS: тап — окно вперёд и
-// маршрут в Dart, «Ответить» — текст ответа в Dart. Пока приложение работает
-// события приходят в процесс; тап по уведомлению после выхода просто поднимает
-// приложение (ярлык AUMID) — без маршрута.
+// маршрут в Dart, «Ответить» — текст ответа в Dart. Пока приложение работает,
+// события приходят в процесс; тап по лежащему в Центре уведомлений тосту без
+// COM-активатора не доходит (открытый вопрос плана 39).
 
 // Что показать.
 struct Params {
@@ -100,9 +100,11 @@ class ToastNotifier {
   // Сколько уведомлений приложения лежит в Центре уведомлений.
   unsigned int HistoryCount();
 
-  // Разрешение в [access] (Unknown — система уведомлений недоступна; ответ
-  // системы об AUMID, которого она ещё не знает, считается разрешением —
-  // подробности в реализации); код — ошибка системы.
+  // Разрешение в [access]. Granted — система включила уведомления либо ещё не
+  // знает AUMID (до первого тоста: Windows нового приложения не спрашивает, у
+  // него уведомления включены); Denied — выключены приложению в Параметрах;
+  // Unknown — система ответила другой ошибкой. Код — ответ системы: для
+  // неизвестного AUMID это ERROR_NOT_FOUND, вызывающий код смотрит на [access].
   HRESULT Setting(Access* access);
 
   // Ярлык «Пуска» с AUMID есть только у установленной копии; сборка без
@@ -113,17 +115,18 @@ class ToastNotifier {
 
  private:
   struct Entry;
+  // То, к чему обращаются обработчики событий на потоке WinRT: живёт, пока
+  // работает последний обработчик, — дольше самого ToastNotifier.
+  struct Shared;
 
   void Initialize();
-  // Событие от делегата: уведомление прожито — убрать из [entries_].
-  void OnEvent(const std::shared_ptr<Entry>& entry, const Event& event);
+  // Событие от делегата: уведомление прожито — убрать из записей.
+  static void OnEvent(const std::weak_ptr<Shared>& shared,
+                      const std::shared_ptr<Entry>& entry,
+                      const Event& event);
 
-  std::function<void(const Event&)> on_event_;
+  std::shared_ptr<Shared> shared_;
   const std::wstring app_id_;
-  std::mutex mutex_;
-  // Живые уведомления по id: объект тоста должен жить, пока уведомление в
-  // Центре — иначе его события не приходят.
-  std::map<std::wstring, std::shared_ptr<Entry>> entries_;
   Microsoft::WRL::ComPtr<
       ABI::Windows::UI::Notifications::IToastNotificationFactory>
       factory_;

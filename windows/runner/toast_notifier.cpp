@@ -9,6 +9,7 @@
 #include <roapi.h>
 #include <winstring.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <type_traits>
 #include <utility>
@@ -102,11 +103,10 @@ class HString {
 template <typename T>
 ComPtr<T> Factory(const wchar_t* class_name) {
   const HString name(class_name);
-  T* raw = nullptr;
-  const HRESULT result =
-      RoGetActivationFactory(name.get(), __uuidof(T),
-                             reinterpret_cast<void**>(&raw));
-  return SUCCEEDED(result) ? ComPtr<T>(raw) : ComPtr<T>();
+  ComPtr<T> factory;
+  const HRESULT result = RoGetActivationFactory(
+      name.get(), __uuidof(T), reinterpret_cast<void**>(factory.GetAddressOf()));
+  return SUCCEEDED(result) ? factory : ComPtr<T>();
 }
 
 // [from] через интерфейс [T]; false — объекта нет или интерфейса у него нет.
@@ -151,9 +151,12 @@ class ToastDelegate final
       return E_POINTER;
     }
     *object = nullptr;
-    if (iid == __uuidof(IUnknown) || iid == __uuidof(IInspectable) ||
-        iid == __uuidof(THandler)) {
+    if (iid == __uuidof(IUnknown) || iid == __uuidof(THandler)) {
       *object = static_cast<THandler*>(this);
+    } else if (iid == __uuidof(IInspectable)) {
+      // Своя база — в mingw IInspectable не предок обработчика, и указатель
+      // обработчика здесь дал бы чужую таблицу методов.
+      *object = static_cast<IInspectable*>(this);
     } else if (iid == __uuidof(IAgileObject)) {
       *object = static_cast<IAgileObject*>(this);
     } else if (iid == __uuidof(IMarshal) && marshal_ != nullptr) {
@@ -165,10 +168,14 @@ class ToastDelegate final
     return S_OK;
   }
 
-  ULONG STDMETHODCALLTYPE AddRef() override { return ++references_; }
+  // Делегат свободнопоточный: ссылки меняются на любом потоке.
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(InterlockedIncrement(&references_));
+  }
 
   ULONG STDMETHODCALLTYPE Release() override {
-    const ULONG references = --references_;
+    const ULONG references =
+        static_cast<ULONG>(InterlockedDecrement(&references_));
     if (references == 0) {
       delete this;
     }
@@ -201,11 +208,15 @@ class ToastDelegate final
   }
 
   // Источник события может отпустить последнюю ссылку на делегат внутри этого
-  // вызова — работаем с копией.
+  // вызова — работаем с копией. Исключение C++ через границу WinRT не ходит.
   HRESULT STDMETHODCALLTYPE Invoke(IToastNotification* sender,
                                   TArgs* args) override {
     const Callback callback = callback_;
-    callback(sender, args);
+    try {
+      callback(sender, args);
+    } catch (...) {
+      return E_FAIL;
+    }
     return S_OK;
   }
 
@@ -213,7 +224,7 @@ class ToastDelegate final
   ~ToastDelegate() = default;
 
   Callback callback_;
-  ULONG references_ = 0;
+  volatile LONG references_ = 0;
   ComPtr<IUnknown> marshal_;
 };
 
@@ -337,27 +348,50 @@ Event EventFor(Event::Kind kind, const Params& params) {
 
 }  // namespace
 
+// Живая запись об уведомлении: объект тоста живёт, пока уведомление в Центре
+// (источник событий — сам тост).
 struct ToastNotifier::Entry {
   Params params;
-  // Живёт, пока уведомление в Центре: источник событий — сам тост.
   ComPtr<IToastNotification> toast;
   EventRegistrationToken activated{};
   EventRegistrationToken dismissed{};
   EventRegistrationToken failed{};
+  // Порядок показа: за пределами [kMaxEntries] забываются самые старые.
+  uint64_t serial = 0;
 };
+
+// Состояние обработчиков событий (поток WinRT): записи и вывод событий.
+struct ToastNotifier::Shared {
+  explicit Shared(std::function<void(const Event&)> callback)
+      : on_event(std::move(callback)) {}
+
+  std::mutex mutex;
+  // Живые уведомления по id: повтор с тем же id заменяет прежнюю запись.
+  std::map<std::wstring, std::shared_ptr<Entry>> entries;
+  const std::function<void(const Event&)> on_event;
+  uint64_t serial = 0;
+};
+
+// Плашка, ушедшая сама, оставляет уведомление в Центре — и запись здесь, пока
+// событие его не закроет. Когда Центр вытесняет старые уведомнения сам, событие
+// может не прийти; Центр держит не более 20 уведомлений приложения, поэтому
+// записи не копятся сверх этого с запасом — забытые тапы уже не доходят.
+constexpr size_t kMaxEntries = 40;
 
 ToastNotifier::ToastNotifier(std::function<void(const Event&)> on_event,
                              const wchar_t* app_id)
-    : on_event_(std::move(on_event)), app_id_(app_id) {}
+    : shared_(new Shared(std::move(on_event))), app_id_(app_id) {}
 
 ToastNotifier::~ToastNotifier() {
-  // Обработчики снимаются с живых тостов: событие, пришедшее на потоке WinRT
-  // во время разрушения, иначе попало бы в уже уничтоженный объект.
+  // Обработчики снимаются с живых тостов. Событие, которое уже идёт на потоке
+  // WinRT, держит свою ссылку на Shared и доводится до конца; новые видят
+  // освобождённое состояние и останавливаются.
   std::map<std::wstring, std::shared_ptr<Entry>> entries;
   {
-    std::lock_guard<std::mutex> lock(mutex_);
-    entries.swap(entries_);
+    std::lock_guard<std::mutex> lock(shared_->mutex);
+    entries.swap(shared_->entries);
   }
+  shared_.reset();
   for (const auto& item : entries) {
     const ComPtr<IToastNotification>& toast = item.second->toast;
     toast->remove_Activated(item.second->activated);
@@ -380,15 +414,16 @@ void ToastNotifier::Initialize() {
     return;
   }
   const HString app(app_id_);
-  IToastNotifier* notifier = nullptr;
-  if (SUCCEEDED(manager->CreateToastNotifierWithId(app.get(), &notifier))) {
-    notifier_ = ComPtr<IToastNotifier>(notifier);
+  ComPtr<IToastNotifier> notifier;
+  if (SUCCEEDED(manager->CreateToastNotifierWithId(app.get(),
+                                                   notifier.GetAddressOf()))) {
+    notifier_ = notifier;
   }
   ComPtr<IToastNotificationManagerStatics2> extended;
-  IToastNotificationHistory* history = nullptr;
+  ComPtr<IToastNotificationHistory> history;
   if (Query(manager.Get(), extended.GetAddressOf()) &&
-      SUCCEEDED(extended->get_History(&history))) {
-    history_ = ComPtr<IToastNotificationHistory>(history);
+      SUCCEEDED(extended->get_History(history.GetAddressOf())) && history) {
+    history_ = history;
   }
 }
 
@@ -428,7 +463,7 @@ HRESULT ToastNotifier::Show(const Params& params) {
   ComPtr<IXmlDocumentIO> loader;
   ComPtr<IToastNotification> toast;
   const HString xml_class(L"Windows.Data.Xml.Dom.XmlDocument");
-  const HString markup(BuildXml(params));
+  const HString xml(BuildXml(params));
   HRESULT result = RoActivateInstance(xml_class.get(), instance.GetAddressOf());
   if (SUCCEEDED(result) && !Query(instance.Get(), document.GetAddressOf())) {
     result = E_NOINTERFACE;
@@ -437,11 +472,11 @@ HRESULT ToastNotifier::Show(const Params& params) {
     result = E_NOINTERFACE;
   }
   if (SUCCEEDED(result)) {
-    result = loader->LoadXml(markup.get());
+    result = loader->LoadXml(xml.get());
   }
   if (SUCCEEDED(result)) {
     result = factory_->CreateToastNotification(document.Get(),
-                                                toast.GetAddressOf());
+                                               toast.GetAddressOf());
   }
   if (FAILED(result) || !toast) {
     return FAILED(result) ? result : E_POINTER;
@@ -462,10 +497,14 @@ HRESULT ToastNotifier::Show(const Params& params) {
   std::shared_ptr<Entry> entry(new Entry);
   entry->params = params;
   entry->toast = toast;
+  // Слабые ссылки: делегат держит тост, тост — делегата, сильная ссылка
+  // делегата на запись была бы циклом. Слабая ссылка на состояние
+  // останавливает событие, пришедшее после разрушения нотификатора.
+  const std::weak_ptr<Shared> shared = shared_;
   const std::weak_ptr<Entry> weak = entry;
 
   const auto activated = Handler<ActivatedHandler, ::IInspectable>(
-      [weak, this](IToastNotification*, ::IInspectable* args) {
+      [shared, weak](IToastNotification*, ::IInspectable* args) {
         const std::shared_ptr<Entry> entry = weak.lock();
         if (!entry) {
           return;
@@ -480,11 +519,11 @@ HRESULT ToastNotifier::Show(const Params& params) {
           event.kind = Event::Kind::Reply;
           event.text = ReplyText(args);
         }
-        OnEvent(entry, event);
+        OnEvent(shared, entry, event);
       });
   const auto dismissed =
       Handler<DismissedHandler, IToastDismissedEventArgs>(
-          [weak, this](IToastNotification*, IToastDismissedEventArgs* args) {
+          [shared, weak](IToastNotification*, IToastDismissedEventArgs* args) {
             const std::shared_ptr<Entry> entry = weak.lock();
             if (!entry) {
               return;
@@ -500,10 +539,11 @@ HRESULT ToastNotifier::Show(const Params& params) {
                               ToastDismissalReason_TimedOut) {
               return;
             }
-            OnEvent(entry, EventFor(Event::Kind::Dismissed, entry->params));
+            OnEvent(shared, entry,
+                    EventFor(Event::Kind::Dismissed, entry->params));
           });
   const auto failed = Handler<FailedHandler, IToastFailedEventArgs>(
-      [weak, this](IToastNotification*, IToastFailedEventArgs* args) {
+      [shared, weak](IToastNotification*, IToastFailedEventArgs* args) {
         const std::shared_ptr<Entry> entry = weak.lock();
         if (!entry) {
           return;
@@ -513,15 +553,41 @@ HRESULT ToastNotifier::Show(const Params& params) {
         if (args != nullptr) {
           args->get_ErrorCode(&event.error);
         }
-        OnEvent(entry, event);
+        OnEvent(shared, entry, event);
       });
-  toast->add_Activated(activated.Get(), &entry->activated);
-  toast->add_Dismissed(dismissed.Get(), &entry->dismissed);
-  toast->add_Failed(failed.Get(), &entry->failed);
-  result = notifier_->Show(toast.Get());
+  // Тост без обработчика показывал бы уведомление, на которое приложение
+  // не ответит, — отказ регистрации показа не отменяет.
+  result = toast->add_Activated(activated.Get(), &entry->activated);
   if (SUCCEEDED(result)) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    entries_[params.id] = entry;
+    result = toast->add_Dismissed(dismissed.Get(), &entry->dismissed);
+  }
+  if (SUCCEEDED(result)) {
+    result = toast->add_Failed(failed.Get(), &entry->failed);
+  }
+  if (FAILED(result)) {
+    return result;
+  }
+  // Запись — до показа: событие Failed приходит и из самого Show, и запись
+  // закрывается как любое другое; после отказа показа она снимается.
+  {
+    std::lock_guard<std::mutex> lock(shared_->mutex);
+    entry->serial = ++shared_->serial;
+    shared_->entries[params.id] = entry;
+    while (shared_->entries.size() > kMaxEntries) {
+      shared_->entries.erase(std::min_element(
+          shared_->entries.begin(), shared_->entries.end(),
+          [](const auto& left, const auto& right) {
+            return left.second->serial < right.second->serial;
+          }));
+    }
+  }
+  result = notifier_->Show(toast.Get());
+  if (FAILED(result)) {
+    std::lock_guard<std::mutex> lock(shared_->mutex);
+    const auto it = shared_->entries.find(params.id);
+    if (it != shared_->entries.end() && it->second == entry) {
+      shared_->entries.erase(it);
+    }
   }
   return result;
 }
@@ -529,15 +595,15 @@ HRESULT ToastNotifier::Show(const Params& params) {
 void ToastNotifier::Remove(const std::wstring& id) {
   std::wstring group;
   {
-    std::lock_guard<std::mutex> lock(mutex_);
-    const auto it = entries_.find(id);
-    if (it == entries_.end()) {
+    std::lock_guard<std::mutex> lock(shared_->mutex);
+    const auto it = shared_->entries.find(id);
+    if (it == shared_->entries.end()) {
       // Уже прожито (открыто, убрано) либо показано не было — в Центре его
       // нет.
       return;
     }
     group = Group(it->second->params);
-    entries_.erase(it);
+    shared_->entries.erase(it);
   }
   if (!history_) {
     return;
@@ -550,8 +616,8 @@ void ToastNotifier::Remove(const std::wstring& id) {
 
 void ToastNotifier::RemoveAll() {
   {
-    std::lock_guard<std::mutex> lock(mutex_);
-    entries_.clear();
+    std::lock_guard<std::mutex> lock(shared_->mutex);
+    shared_->entries.clear();
   }
   Initialize();
   if (history_) {
@@ -588,27 +654,38 @@ HRESULT ToastNotifier::Setting(Access* access) {
   }
   auto setting = ABI::Windows::UI::Notifications::NotificationSetting_Enabled;
   const HRESULT result = notifier_->get_Setting(&setting);
-  const bool enabled =
-      setting == ABI::Windows::UI::Notifications::NotificationSetting_Enabled;
-  *access = FAILED(result) || enabled ? Access::Granted : Access::Denied;
-  // Отказ (ERROR_NOT_FOUND): система ещё не знает этот AUMID — до первого
-  // показа (сборка без установщика) либо пока ярлык «Пуска» не обработан. Для
-  // нового приложения уведомления включены по умолчанию, система не
-  // спрашивает, — считаем разрешёнными; первый показ регистрирует AUMID.
+  if (SUCCEEDED(result)) {
+    const bool enabled =
+        setting == ABI::Windows::UI::Notifications::NotificationSetting_Enabled;
+    *access = enabled ? Access::Granted : Access::Denied;
+  } else if (result == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) {
+    // Система ещё не знает этот AUMID — до первого показа (сборка без
+    // установщика) либо пока ярлык «Пуска» не обработан. Для нового приложения
+    // уведомления включены по умолчанию, система не спрашивает.
+    *access = Access::Granted;
+  }
   return result;
 }
 
-void ToastNotifier::OnEvent(const std::shared_ptr<Entry>& entry,
+void ToastNotifier::OnEvent(const std::weak_ptr<Shared>& weak_shared,
+                            const std::shared_ptr<Entry>& entry,
                             const Event& event) {
+  // Нотификатор разрушен, пока событие шло, — выводить некуда.
+  const std::shared_ptr<Shared> shared = weak_shared.lock();
+  if (!shared) {
+    return;
+  }
   {
-    std::lock_guard<std::mutex> lock(mutex_);
-    const auto it = entries_.find(event.id);
-    if (it != entries_.end() && it->second == entry) {
-      entries_.erase(it);
+    std::lock_guard<std::mutex> lock(shared->mutex);
+    const auto it = shared->entries.find(event.id);
+    if (it != shared->entries.end() && it->second == entry) {
+      shared->entries.erase(it);
     }
   }
-  if (on_event_) {
-    on_event_(event);
+  // Событие дошло от тоста, который уже заменён или убран (ответ, введённый
+  // на сменённой плашке, ещё актуален) — его получает Dart в любом случае.
+  if (shared->on_event) {
+    shared->on_event(event);
   }
 }
 

@@ -107,7 +107,7 @@ abstract final class Desktop {
     // Кнопка «Ответить» — на языке приложения: на macOS даёт NSLocalizedString,
     // на Windows подпись передаёт здесь (у раннера нет своих локалей).
     final replyTitle = reply ? LocaleSettings.instance.currentTranslations.screenChat.reply : null;
-    await _invoke<bool>('showNotification', {
+    final shown = await _invoke<bool>('showNotification', {
       'id': id,
       'title': title,
       'body': body,
@@ -117,6 +117,10 @@ abstract final class Desktop {
       'reply': reply,
       'replyTitle': ?replyTitle,
     });
+    // Отказ платформы — в лог (Windows: уведомления выключены приложению в
+    // Параметрах либо система не приняла тост; macOS: add с ошибкой): иначе
+    // сообщение просто теряется без следа.
+    if (shown == false) _logger.warning('desktop: notification $id not shown');
     // Значок в Dock подпрыгнет один раз (как у Telegram).
     await _invoke<void>('requestAttention');
   }

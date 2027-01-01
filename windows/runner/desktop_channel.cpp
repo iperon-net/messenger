@@ -7,7 +7,9 @@
 #include <shellapi.h>
 #include <shlobj.h>
 
+#include <deque>
 #include <functional>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -140,6 +142,11 @@ bool RevealFile(const std::wstring& path) {
 
 }  // namespace
 
+struct DesktopChannel::ToastQueue {
+  std::mutex mutex;
+  std::deque<toast::Event> events;
+};
+
 DesktopChannel::DesktopChannel(flutter::BinaryMessenger* messenger,
                                FlutterWindow* window, TrayIcon* tray)
     : channel_(messenger,
@@ -155,12 +162,23 @@ DesktopChannel::DesktopChannel(flutter::BinaryMessenger* messenger,
   // система молча не показывает уведомления.
   toast::ToastNotifier::EnsureRegistered(kAppUserModelId, L"Iperon");
   toast_message_ = RegisterWindowMessageW(L"Iperon.ToastEvent");
-  // События приходят на потоке WinRT: в окно, а оттуда — на потоке платформы.
+  toast_queue_ = std::make_shared<ToastQueue>();
+  // События приходят на потоке WinRT: в очередь, окну — только сигнал, а из
+  // окна — на поток платформы. Очередь и окно — по значению: событие может
+  // прийти, когда канала уже нет. Зарегистрированное сообщение умеет послать
+  // любой процесс, поэтому указатель через LPARAM не передаётся.
   std::function<void(const toast::Event&)> forward = [](const toast::Event&) {};
   if (toast_message_ != 0) {
-    forward = [this](const toast::Event& event) {
-      PostMessageW(window_->GetHandle(), toast_message_, 0,
-                   reinterpret_cast<LPARAM>(new toast::Event(event)));
+    const std::shared_ptr<ToastQueue> queue = toast_queue_;
+    const HWND window = window_->GetHandle();
+    const UINT signal = toast_message_;
+    forward = [queue, window, signal](const toast::Event& event) {
+      {
+        std::lock_guard<std::mutex> lock(queue->mutex);
+        queue->events.push_back(event);
+      }
+      // Отказ — окна уже нет: событие остаётся в очереди и уходит вместе с ней.
+      PostMessageW(window, signal, 0, 0);
     };
   }
   toasts_ = std::make_unique<toast::ToastNotifier>(std::move(forward),
@@ -168,12 +186,20 @@ DesktopChannel::DesktopChannel(flutter::BinaryMessenger* messenger,
 }
 
 bool DesktopChannel::HandleMessage(UINT message, LPARAM lparam) {
-  if (message != toast_message_) {
+  if (toast_message_ == 0 || message != toast_message_) {
     return false;
   }
-  const std::unique_ptr<const toast::Event> event(
-      reinterpret_cast<const toast::Event*>(lparam));
-  OnToastEvent(*event);
+  toast::Event event;
+  {
+    std::lock_guard<std::mutex> lock(toast_queue_->mutex);
+    // Чужое сообщение с тем же номером.
+    if (toast_queue_->events.empty()) {
+      return true;
+    }
+    event = toast_queue_->events.front();
+    toast_queue_->events.pop_front();
+  }
+  OnToastEvent(event);
   return true;
 }
 
@@ -280,28 +306,30 @@ void DesktopChannel::Handle(
     params.reply = Flag(args, "reply");
     params.reply_title = TextArg(args, "replyTitle");
     // Уведомления выключены приложению в Параметрах — не показывать (на macOS
-    // add отказывает с ошибкой).
+    // add отказывает с ошибкой). Система, которая ещё не знает AUMID (до
+    // первого тоста), — не отказ.
     toast::Access access = toast::Access::Unknown;
-    const bool disabled = SUCCEEDED(toasts_->Setting(&access)) &&
-                          access == toast::Access::Denied;
-    result->Success(EncodableValue(
-        !disabled && SUCCEEDED(toasts_->Show(params))));
+    toasts_->Setting(&access);
+    result->Success(EncodableValue(access != toast::Access::Denied &&
+                                   SUCCEEDED(toasts_->Show(params))));
   } else if (method == "removeNotification") {
     toasts_->Remove(TextArg(args, "id"));
     result->Success();
   } else if (method == "requestNotifications") {
     // Системного вопроса на Windows нет: включены ли уведомления приложению.
+    // AUMID, которого система ещё не знает (до первого тоста), — включены:
+    // Windows нового приложения не спрашивает.
     toast::Access access = toast::Access::Unknown;
-    result->Success(EncodableValue(SUCCEEDED(toasts_->Setting(&access)) &&
-                                   access == toast::Access::Granted));
+    toasts_->Setting(&access);
+    result->Success(EncodableValue(access == toast::Access::Granted));
   } else if (method == "notificationSettings") {
     toast::Access access = toast::Access::Unknown;
-    const HRESULT result_code = toasts_->Setting(&access);
+    toasts_->Setting(&access);
     // Статус без системного диалога: granted | denied. Не удалось спросить —
     // «denied»: Dart предложит настройки.
-    const bool granted =
-        SUCCEEDED(result_code) && access == toast::Access::Granted;
-    result->Success(EncodableValue(granted ? "granted" : "denied"));
+    result->Success(EncodableValue(access == toast::Access::Granted
+                                       ? "granted"
+                                       : "denied"));
   } else if (method == "openPrivacySettings") {
     ShellExecuteW(window_->GetHandle(), L"open", PrivacyPage(args), nullptr,
                   nullptr, SW_SHOWNORMAL);

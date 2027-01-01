@@ -28,8 +28,8 @@ class DesktopChannel {
   DesktopChannel(flutter::BinaryMessenger* messenger, FlutterWindow* window,
                  TrayIcon* tray);
 
-  // Сообщение окна, относящееся к уведомлениям (события тостов приходят на
-  // потоке WinRT и передаются окну); true — сообщение обработано.
+  // Сообщение окна «есть событие уведомления» (события тостов приходят на
+  // потоке WinRT и складываются в очередь); true — сообщение обработано.
   bool HandleMessage(UINT message, LPARAM lparam);
 
   // Зарегистрированное сообщение «событие уведомления».
@@ -43,11 +43,17 @@ class DesktopChannel {
   // Тап, «Ответить», … — на потоке окна ([HandleMessage]).
   void OnToastEvent(const toast::Event& event);
 
+  // Очередь событий тостов от потока WinRT: окну уходит только сигнал
+  // (зарегистрированное сообщение может прислать любой процесс — указатель
+  // через LPARAM не передаётся).
+  struct ToastQueue;
+
   flutter::MethodChannel<flutter::EncodableValue> channel_;
   FlutterWindow* window_;
   TrayIcon* tray_;
   std::unique_ptr<toast::ToastNotifier> toasts_;
   UINT toast_message_ = 0;
+  std::shared_ptr<ToastQueue> toast_queue_;
 };
 
 #endif  // RUNNER_DESKTOP_CHANNEL_H_
