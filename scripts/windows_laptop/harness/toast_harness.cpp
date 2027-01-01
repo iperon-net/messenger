@@ -8,7 +8,8 @@
 //
 // Команды читает из <каталог>\cmd.txt (UTF-8, по строке: «<номер> <команда>»),
 // ответы и события уведомлений пишет в <каталог>\status.txt:
-//   register                                    — записать AUMID в реестр
+//   register                                    — записать AUMID в реестр (имя «Iperon»,
+//                                                 как установщик)
 //   setting                                     — granted | denied | unknown
 //   show <id> <заголовок> <текст> [reply=<кнопка>] [silent] [route=<маршрут>] [thread=<чат>]
 //   remove <id>                                 — убрать из Центра уведомлений
@@ -17,12 +18,15 @@
 //   quit
 // Подчёркивание в заголовке и тексте — пробел. Событие — строка
 // «event <вид> <id> text=… error=… thread=…».
+//
+// Запуск без команды serve (так система поднимает программу по тосту, когда
+// у AUMID есть ярлык «Пуска») не падает молча: аргументы пишутся в
+// <TEMP>\toast-harness-args.txt — сценарий различает запуск и событие.
 
 #include <windows.h>
 #include <shobjidl_core.h>
 
 #include <cstdio>
-#include <fstream>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -54,23 +58,41 @@ std::string Hex(HRESULT value) {
   return std::string(text);
 }
 
+// Строка в status.txt. Файл в это время читает сценарий, и открытие может не
+// удаться: попытки повторяются — потерянных строк (событий) не бывает.
 void Status(const std::wstring& directory, const std::string& line) {
   std::lock_guard<std::mutex> lock(status_mutex);
-  FILE* file = _wfopen((directory + L"\\status.txt").c_str(), L"ab");
-  if (file == nullptr) {
+  const std::wstring path = directory + L"\\status.txt";
+  for (int attempt = 0; attempt < 50; attempt++) {
+    FILE* file = _wfopen(path.c_str(), L"ab");
+    if (file == nullptr) {
+      Sleep(20);
+      continue;
+    }
+    fwrite(line.data(), 1, line.size(), file);
+    fputc('\n', file);
+    fclose(file);
     return;
   }
-  fwrite(line.data(), 1, line.size(), file);
-  fputc('\n', file);
-  fclose(file);
 }
 
-// Строки файла команд (UTF-8 с BOM или без).
+// Строки файла команд (UTF-8 с BOM или без). Полный совместный доступ:
+// сценарий дописывает команды, пока файл читается здесь.
 std::vector<std::wstring> CommandLines(const std::wstring& path) {
   std::vector<std::wstring> lines;
-  std::ifstream input(path.c_str(), std::ios::binary);
-  std::string data((std::istreambuf_iterator<char>(input)),
-                   std::istreambuf_iterator<char>());
+  std::string data;
+  const HANDLE file =
+      CreateFileW(path.c_str(), GENERIC_READ,
+                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                  nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file != INVALID_HANDLE_VALUE) {
+    char buffer[4096];
+    DWORD read = 0;
+    while (ReadFile(file, buffer, sizeof(buffer), &read, nullptr) && read > 0) {
+      data.append(buffer, read);
+    }
+    CloseHandle(file);
+  }
   if (data.compare(0, 3, "\xEF\xBB\xBF") == 0) {
     data.erase(0, 3);
   }
@@ -135,7 +157,22 @@ const char* KindName(toast::Event::Kind kind) {
 
 int wmain(int argc, wchar_t** argv) {
   if (argc < 3 || argc > 4) {
+    wchar_t temp[MAX_PATH];
+    if (GetTempPathW(MAX_PATH, temp) != 0) {
+      FILE* file = _wfopen((std::wstring(temp) + L"toast-harness-args.txt").c_str(), L"ab");
+      if (file != nullptr) {
+        SYSTEMTIME now;
+        GetLocalTime(&now);
+        fprintf(file, "%02u:%02u:%02u", now.wHour, now.wMinute, now.wSecond);
+        for (int i = 0; i < argc; i++) {
+          fprintf(file, " [%s]", Utf8(argv[i]).c_str());
+        }
+        fputc('\n', file);
+        fclose(file);
+      }
+    }
     fwprintf(stderr, L"usage: toast-harness.exe serve <directory> [aumid]\n");
+    Sleep(500);
     return 2;
   }
   const std::wstring directory = argv[2];
@@ -172,7 +209,7 @@ int wmain(int argc, wchar_t** argv) {
       const std::wstring& command = words[1];
       std::string reply;
       if (command == L"register") {
-        toast::ToastNotifier::EnsureRegistered(app_id, L"Iperon Test");
+        toast::ToastNotifier::EnsureRegistered(app_id, L"Iperon");
         reply = "registered";
       } else if (command == L"setting") {
         toast::Access access = toast::Access::Unknown;

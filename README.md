@@ -110,6 +110,64 @@ channel errors. The screenshots show the icon in the overflow with its
 scripted restart (`Stop-Process explorer` + `explorer.exe`) the laptop's
 tray accepted `NIM_ADD` but showed no new icons.
 
+### Notification check
+
+The client on the laptop is not logged in, so toasts are shown by
+`scripts/windows_laptop/harness/toast-harness.exe`: the runner's
+`toast_notifier.cpp` built as a console program with mingw-w64 on the
+workstation (`build.sh` strips it, 1 MB) and copied to
+`C:\iperon\tools\harness\` over HTTP from the workstation (a plain
+`python3 -m http.server` in the build folder). It serves commands from a
+file (`show`, `remove`, `history`, `setting`, `register`) and writes
+replies and notification events to another one;
+`check-notifications.ps1` drives it in the interactive session, clicks
+the real toasts and takes a screenshot per case:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File C:\iperon\tools\run-in-session.ps1 -Script C:\iperon\tools\check-notifications.ps1 -LaunchArgs "-StatusFile C:\iperon\out\toast\status-scenario.txt" -TimeoutSeconds 300
+```
+
+Cases: the banner's texts and `history`; a tap (`activated` with the
+route, the toast leaves the Action Center); "Reply" (the field gets the
+text, the button enables, `reply` carries it); markup escaping and a
+silent toast; `remove` and `clear`; the toast in the Action Center
+opened by the tray button. The last line is `failed N, done in … s`.
+
+- Each case runs on a fresh toast host and a new harness: a banner whose
+  process has exited stays on screen forever ("zombie"), blocks new
+  banners — a second process's toast gets no banner at all — and is only
+  removed by restarting `ShellExperienceHost` (it comes back on demand).
+  The scenario does that itself; a reboot clears the rest.
+- Banners never disappear by themselves on this laptop and stay after a
+  tap, so nothing in the scenario waits for that; the mouse is parked
+  away from the banner (a hovered banner stays too).
+- The first tap on a banner shown right after the host restart was
+  swallowed in 3 of 5 runs and the second one always worked; the
+  scenario taps twice at most and prints the attempt count. The cause is
+  unknown; the early probes without host restarts never missed.
+- «Не беспокоить» (Focus assist) hides banners: toasts go straight to
+  the Action Center and the banner cases fail. Check the tile in the
+  Action Center before blaming the code.
+- «Не беспокоить» aside, the laptop must be idle: the script exits with
+  code 2 when the last input was less than 60 s ago (its own clicks
+  count as input, so back-to-back runs need a pause). Typing goes to the
+  reply field only when it has the keyboard focus and the banner is in
+  the foreground; otherwise the text is set through UI Automation
+  (`ValuePattern`) — `SendKeys` to a non-foreground toast lands in
+  whatever window is in front.
+- Each run registers a fresh AUMID (`net.iperon.toastprobe.<time>`) and
+  removes it afterwards; `-AppId` and `-WithShortcut` (a Start-menu
+  shortcut with the AUMID, as the installer makes) are optional.
+- A tap on a toast inside the Action Center raises no event in the
+  showing process and launches nothing without a COM activator
+  (`INotificationActivationCallback`): the scenario only records it
+  (open question of the plan).
+- Commands are appended with `[IO.File]::AppendAllText`, not
+  `Add-Content`: the latter refuses the file while the harness polls it
+  (about 1 % of the commands) and fails with "Stream was not readable".
+  The harness reads the file with full sharing and retries writing an
+  event instead of dropping it.
+
 ### Video probe
 
 The sample workflow (`windows-sample.yaml`) started with the `probe` input

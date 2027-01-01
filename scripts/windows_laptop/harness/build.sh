@@ -46,4 +46,6 @@ x86_64-w64-mingw32-g++ -std=c++17 -O1 -Wall -Wextra -Wno-unused-parameter \
   toast_harness.cpp ../../../windows/runner/toast_notifier.cpp \
   -o "$OUT/toast-harness.exe" \
   -lruntimeobject -lwindowsapp -lole32 -ladvapi32 -lshell32 -luuid
+# Без отладочной информации (13 МБ → 1 МБ) — быстрее перекачать на ноутбук.
+x86_64-w64-mingw32-strip "$OUT/toast-harness.exe"
 ls -l "$OUT/toast-harness.exe"
