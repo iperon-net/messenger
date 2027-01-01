@@ -120,6 +120,7 @@ class _Translations$common$ru extends Translations$common$en {
 	@override String get biometricAuthenticateReason => 'Пройдите аутентификацию для разблокировки';
 	@override String get biometricPleaseEnterPasscode => 'Введите код-пароль';
 	@override String get edit => 'Изменить';
+	@override String get retry => 'Повторить';
 }
 
 // Path: componentsConnectionTitle
@@ -877,6 +878,11 @@ class _Translations$screenChat$ru extends Translations$screenChat$en {
 	@override String get micDeniedMessage => 'Разрешите доступ к микрофону в настройках, чтобы записывать голосовые сообщения.';
 	@override String get cameraDeniedTitle => 'Нет доступа к камере';
 	@override String get cameraDeniedMessage => 'Разрешите доступ к камере в настройках, чтобы записывать видео-сообщения.';
+	@override String get videoEditsLostTitle => 'Видео не отправлено';
+	@override String get videoEditsLostMessage => 'Не удалось обработать видео с правками из редактора. Повторите попытку или отправьте видео без правок.';
+	@override String get videoSendWithoutEdits => 'Отправить без правок';
+	@override String videoUncompressedDecoder({required Object codec}) => 'Видео отправлено без сжатия: на этом устройстве нет декодера \$${codec}.';
+	@override String get videoUncompressedCompress => 'Видео отправлено без сжатия: обработать его не удалось.';
 	@override String get videoHoldHint => 'Удерживайте, чтобы записать видео';
 	@override String get videoRecordFailed => 'Не удалось записать видео-сообщение';
 	@override String get videoSendFailed => 'Видео-сообщение не отправлено';
@@ -2688,6 +2694,7 @@ extension on TranslationsRu {
 			'common.biometricAuthenticateReason' => 'Пройдите аутентификацию для разблокировки',
 			'common.biometricPleaseEnterPasscode' => 'Введите код-пароль',
 			'common.edit' => 'Изменить',
+			'common.retry' => 'Повторить',
 			'componentsConnectionTitle.waitingForNetwork' => 'Ожидание сети',
 			'componentsConnectionTitle.connecting' => 'Подключение',
 			'componentsConnectionTitle.updating' => 'Обновление',
@@ -3183,9 +3190,9 @@ extension on TranslationsRu {
 			'screenChat.editMediaAlbumOnlyMedia' => 'В альбоме можно заменить только на фото или видео',
 			'screenChat.editMediaReplaceItem' => 'Заменить',
 			'screenChat.editMediaUndo' => 'Отменить замену',
-			'screenChat.edited' => 'изм.',
 			_ => null,
 		} ?? switch (path) {
+			'screenChat.edited' => 'изм.',
 			'screenChat.delete' => 'Удалить',
 			'screenChat.deleteTitle' => 'Удалить сообщение?',
 			'screenChat.deleteMessage' => 'Сообщение будет удалено у всех участников чата.',
@@ -3284,6 +3291,11 @@ extension on TranslationsRu {
 			'screenChat.micDeniedMessage' => 'Разрешите доступ к микрофону в настройках, чтобы записывать голосовые сообщения.',
 			'screenChat.cameraDeniedTitle' => 'Нет доступа к камере',
 			'screenChat.cameraDeniedMessage' => 'Разрешите доступ к камере в настройках, чтобы записывать видео-сообщения.',
+			'screenChat.videoEditsLostTitle' => 'Видео не отправлено',
+			'screenChat.videoEditsLostMessage' => 'Не удалось обработать видео с правками из редактора. Повторите попытку или отправьте видео без правок.',
+			'screenChat.videoSendWithoutEdits' => 'Отправить без правок',
+			'screenChat.videoUncompressedDecoder' => ({required Object codec}) => 'Видео отправлено без сжатия: на этом устройстве нет декодера \$${codec}.',
+			'screenChat.videoUncompressedCompress' => 'Видео отправлено без сжатия: обработать его не удалось.',
 			'screenChat.videoHoldHint' => 'Удерживайте, чтобы записать видео',
 			'screenChat.videoRecordFailed' => 'Не удалось записать видео-сообщение',
 			'screenChat.videoSendFailed' => 'Видео-сообщение не отправлено',
@@ -3692,14 +3704,14 @@ extension on TranslationsRu {
 			'screenSettingsDevices.acceptOnDevice' => 'Принимать на этом устройстве',
 			'screenSettingsDevices.newSecretChats' => 'Новые секретные чаты',
 			'screenSettingsDevices.incomingCalls' => 'Входящие звонки',
+			_ => null,
+		} ?? switch (path) {
 			'screenSettingsDevices.sessionNotFound' => 'Сеанс уже завершён',
 			'screenSettingsDevices.changeNotConfirmed' => 'Сервер не подтвердил изменение. Проверьте подключение и попробуйте снова.',
 			'screenTickets.title' => 'Мои обращения',
 			'screenTickets.newTicket' => 'Новое обращение',
 			'screenTickets.empty' => 'Сообщите об ошибке или предложите идею — поддержка ответит здесь.',
 			'screenTickets.loadFailed' => 'Не удалось загрузить обращения',
-			_ => null,
-		} ?? switch (path) {
 			'screenTickets.retry' => 'Повторить',
 			'screenTickets.stale' => 'Не удалось обновить — показаны сохранённые обращения. Нажмите, чтобы повторить.',
 			'screenTickets.statusNew' => 'Новый',
@@ -4206,14 +4218,14 @@ extension on TranslationsRu {
 			'passkey.add' => 'Добавить ключ',
 			'passkey.genericName' => 'Ключ доступа',
 			'passkey.created' => ({required Object date}) => 'Добавлен ${date}',
+			_ => null,
+		} ?? switch (path) {
 			'passkey.lastUsed' => ({required Object date}) => 'Вход ${date}',
 			'passkey.alreadyOnThisDevice' => 'На этом устройстве уже есть ключ доступа для этого аккаунта. Добавьте ключ на другом устройстве или в другом менеджере паролей.',
 			'passkey.delete' => 'Удалить',
 			'passkey.deleteConfirmTitle' => 'Удалить ключ доступа?',
 			'passkey.deleteConfirmMessage' => 'Войти с помощью этого ключа больше не получится.',
 			'passkey.loadError' => 'Не удалось загрузить ключи',
-			_ => null,
-		} ?? switch (path) {
 			'passkey.retry' => 'Повторить',
 			'passkey.verificationFailed' => 'Не удалось проверить ключ. Попробуйте ещё раз.',
 			'passkey.ceremonyExpired' => 'Срок запроса истёк. Попробуйте ещё раз.',

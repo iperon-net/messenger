@@ -154,6 +154,9 @@ class Translations$common$en {
 
 	/// en: 'Edit'
 	String get edit => 'Edit';
+
+	/// en: 'Try again'
+	String get retry => 'Try again';
 }
 
 // Path: componentsConnectionTitle
@@ -2064,6 +2067,21 @@ class Translations$screenChat$en {
 
 	/// en: 'Allow camera access in Settings to record video messages.'
 	String get cameraDeniedMessage => 'Allow camera access in Settings to record video messages.';
+
+	/// en: 'Video not sent'
+	String get videoEditsLostTitle => 'Video not sent';
+
+	/// en: 'The edited video could not be processed. Try again, or send the video without the edits.'
+	String get videoEditsLostMessage => 'The edited video could not be processed. Try again, or send the video without the edits.';
+
+	/// en: 'Send without edits'
+	String get videoSendWithoutEdits => 'Send without edits';
+
+	/// en: 'The video is sent uncompressed: this device has no ${codec} decoder.'
+	String videoUncompressedDecoder({required Object codec}) => 'The video is sent uncompressed: this device has no \$${codec} decoder.';
+
+	/// en: 'The video is sent uncompressed: it could not be processed.'
+	String get videoUncompressedCompress => 'The video is sent uncompressed: it could not be processed.';
 
 	/// en: 'Hold to record a video'
 	String get videoHoldHint => 'Hold to record a video';
@@ -6250,6 +6268,7 @@ extension on Translations {
 			'common.biometricAuthenticateReason' => 'Authenticate to unlock',
 			'common.biometricPleaseEnterPasscode' => 'Please enter passcode',
 			'common.edit' => 'Edit',
+			'common.retry' => 'Try again',
 			'componentsConnectionTitle.waitingForNetwork' => 'Waiting for network',
 			'componentsConnectionTitle.connecting' => 'Connecting',
 			'componentsConnectionTitle.updating' => 'Updating',
@@ -6745,9 +6764,9 @@ extension on Translations {
 			'screenChat.editMediaAlbumOnlyMedia' => 'An album item can only be replaced with a photo or video',
 			'screenChat.editMediaReplaceItem' => 'Replace',
 			'screenChat.editMediaUndo' => 'Undo replacement',
-			'screenChat.edited' => 'edited',
 			_ => null,
 		} ?? switch (path) {
+			'screenChat.edited' => 'edited',
 			'screenChat.delete' => 'Delete',
 			'screenChat.deleteTitle' => 'Delete message?',
 			'screenChat.deleteMessage' => 'The message will be deleted for everyone in the chat.',
@@ -6846,6 +6865,11 @@ extension on Translations {
 			'screenChat.micDeniedMessage' => 'Allow microphone access in Settings to record voice messages.',
 			'screenChat.cameraDeniedTitle' => 'No camera access',
 			'screenChat.cameraDeniedMessage' => 'Allow camera access in Settings to record video messages.',
+			'screenChat.videoEditsLostTitle' => 'Video not sent',
+			'screenChat.videoEditsLostMessage' => 'The edited video could not be processed. Try again, or send the video without the edits.',
+			'screenChat.videoSendWithoutEdits' => 'Send without edits',
+			'screenChat.videoUncompressedDecoder' => ({required Object codec}) => 'The video is sent uncompressed: this device has no \$${codec} decoder.',
+			'screenChat.videoUncompressedCompress' => 'The video is sent uncompressed: it could not be processed.',
 			'screenChat.videoHoldHint' => 'Hold to record a video',
 			'screenChat.videoRecordFailed' => 'Could not record the video message',
 			'screenChat.videoSendFailed' => 'Video message not sent',
@@ -7254,14 +7278,14 @@ extension on Translations {
 			'screenSettingsDevices.acceptOnDevice' => 'Accept on this device',
 			'screenSettingsDevices.newSecretChats' => 'New secret chats',
 			'screenSettingsDevices.incomingCalls' => 'Incoming calls',
+			_ => null,
+		} ?? switch (path) {
 			'screenSettingsDevices.sessionNotFound' => 'This session has already been terminated',
 			'screenSettingsDevices.changeNotConfirmed' => 'The server did not confirm the change. Check your connection and try again.',
 			'screenTickets.title' => 'My tickets',
 			'screenTickets.newTicket' => 'New ticket',
 			'screenTickets.empty' => 'Report a bug or suggest an idea — support will reply here.',
 			'screenTickets.loadFailed' => 'Couldn\'t load tickets',
-			_ => null,
-		} ?? switch (path) {
 			'screenTickets.retry' => 'Retry',
 			'screenTickets.stale' => 'Couldn\'t update — showing saved tickets. Tap to retry.',
 			'screenTickets.statusNew' => 'New',
@@ -7768,14 +7792,14 @@ extension on Translations {
 			'passkey.add' => 'Add a passkey',
 			'passkey.genericName' => 'Passkey',
 			'passkey.created' => ({required Object date}) => 'Added ${date}',
+			_ => null,
+		} ?? switch (path) {
 			'passkey.lastUsed' => ({required Object date}) => 'Signed in ${date}',
 			'passkey.alreadyOnThisDevice' => 'This account already has a passkey on this device. Add one on another device or in a different password manager.',
 			'passkey.delete' => 'Delete',
 			'passkey.deleteConfirmTitle' => 'Delete passkey?',
 			'passkey.deleteConfirmMessage' => 'You won\'t be able to sign in with this passkey anymore.',
 			'passkey.loadError' => 'Couldn\'t load passkeys',
-			_ => null,
-		} ?? switch (path) {
 			'passkey.retry' => 'Retry',
 			'passkey.verificationFailed' => 'Couldn\'t verify the passkey. Please try again.',
 			'passkey.ceremonyExpired' => 'The request expired. Please try again.',

@@ -15,6 +15,7 @@
   "biometricAuthenticateReason": "Пройдите аутентификацию для разблокировки"
   "biometricPleaseEnterPasscode": "Введите код-пароль"
   "edit": "Изменить"
+  "retry": "Повторить"
 
 "componentsConnectionTitle":
   "waitingForNetwork": "Ожидание сети"
@@ -686,6 +687,11 @@
   "micDeniedMessage": "Разрешите доступ к микрофону в настройках, чтобы записывать голосовые сообщения."
   "cameraDeniedTitle": "Нет доступа к камере"
   "cameraDeniedMessage": "Разрешите доступ к камере в настройках, чтобы записывать видео-сообщения."
+  "videoEditsLostTitle": "Видео не отправлено"
+  "videoEditsLostMessage": "Не удалось обработать видео с правками из редактора. Повторите попытку или отправьте видео без правок."
+  "videoSendWithoutEdits": "Отправить без правок"
+  "videoUncompressedDecoder": "Видео отправлено без сжатия: на этом устройстве нет декодера ${codec}."
+  "videoUncompressedCompress": "Видео отправлено без сжатия: обработать его не удалось."
   "videoHoldHint": "Удерживайте, чтобы записать видео"
   "videoRecordFailed": "Не удалось записать видео-сообщение"
   "videoSendFailed": "Видео-сообщение не отправлено"

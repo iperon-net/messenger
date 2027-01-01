@@ -7,7 +7,6 @@ import 'package:path/path.dart' as p;
 
 import '../../chats/edit_media.dart';
 import '../../chats/media_prepare.dart' show thumbhashImage;
-import '../../chats/video_prepare.dart' show ChatVideoCancelled;
 import '../../components.dart';
 import '../../cubit.dart';
 import '../../i18n/translations.g.dart';
@@ -45,13 +44,9 @@ Future<void> pickEditAttachments(BuildContext context, {int index = -1}) async {
   };
   if (items.isEmpty || !context.mounted) return;
   if (mode == EditMediaMode.album && !items.any((i) => i.isMedia)) return showChatToast(context, t.editMediaAlbumOnlyMedia);
-  final List<models.MessageMedia> prepared;
-  try {
-    prepared = await prepareEditAttachments(context, items);
-  } on ChatVideoCancelled {
-    return;
-  }
-  if (!context.mounted) return;
+  // `null` — отменили (сжатие или видео с правками, которое не подготовилось).
+  final prepared = await prepareEditAttachments(context, items);
+  if (prepared == null || !context.mounted) return;
   final picked = cubit.addEditMedia(prepared, index: mode == EditMediaMode.album ? index : 0);
   if (picked == null) return;
   if (picked.rejected) {

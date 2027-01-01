@@ -972,28 +972,23 @@ Future<({String caption, List<models.MessageMedia> media, List<AttachmentDraft> 
   if (sheet == null || !context.mounted) return null;
 
   // Фото — параллельно; видео — по очереди, с окном прогресса и «Отмена».
-  final done = items.any((i) => i.kind == models.MessageKind.video) ? onCompressing?.call() : null;
-  final List<models.MessageMedia> media;
-  try {
-    media = await _prepareMedia(
-      context,
-      [
-        for (final i in items)
-          if (i.isMedia) i,
-      ],
-      spoiler: sheet.spoiler,
-      quality: sheet.hd ? ChatVideoQuality.hd : ChatVideoQuality.standard,
-    );
-  } on ChatVideoCancelled {
-    return null;
-  } finally {
-    done?.call();
-  }
+  final prepared = await _prepareWithRetry(
+    context,
+    [
+      for (final i in items)
+        if (i.isMedia) i,
+    ],
+    spoiler: sheet.spoiler,
+    quality: sheet.hd ? ChatVideoQuality.hd : ChatVideoQuality.standard,
+    onCompressing: onCompressing,
+  );
+  if (prepared == null || !context.mounted) return null;
+  _showUncompressed(context, prepared.uncompressed);
   // Текст из поля ввода ушёл в подпись (после отмены сжатия — остаётся).
   if (initial.isNotEmpty) input?.clear();
   return (
     caption: sheet.caption,
-    media: media,
+    media: prepared.media,
     files: [
       for (final i in items)
         if (!i.isMedia) i,
@@ -1051,8 +1046,10 @@ Future<void> sendAttachmentDrafts(BuildContext context, List<AttachmentDraft> it
 /// — сжатые, как при отправке (окно «Сжатие видео» с «Отменой» —
 /// [ChatVideoCancelled]), файлы — как есть; в исходном порядке. Без листа
 /// подписи: подпись — текст в поле ввода.
-Future<List<models.MessageMedia>> prepareEditAttachments(BuildContext context, List<AttachmentDraft> items) async {
-  final media = await _prepareMedia(
+/// `null` — отменили (или чат закрыли); видео с правками, которое не
+/// подготовилось, не уходит без правок молча — как в [prepareAttachmentDrafts].
+Future<List<models.MessageMedia>?> prepareEditAttachments(BuildContext context, List<AttachmentDraft> items) async {
+  final prepared = await _prepareWithRetry(
     context,
     [
       for (final i in items)
@@ -1061,20 +1058,130 @@ Future<List<models.MessageMedia>> prepareEditAttachments(BuildContext context, L
     spoiler: false,
     quality: ChatVideoQuality.standard,
   );
+  if (prepared == null || !context.mounted) return null;
+  _showUncompressed(context, prepared.uncompressed);
   var next = 0;
   return [
     for (final i in items)
       if (i.isMedia)
-        media[next++]
+        prepared.media[next++]
       else
         models.MessageMedia(kind: models.MessageKind.file, localPath: i.path, size: await File(i.path).length()),
   ];
 }
 
+/// [_prepareMedia] с вопросом о видео, которое не подготовилось с правками
+/// ([ChatVideoUnpreparable]): «Повторить» / «Отправить без правок» / «Отмена».
+/// `null` — отменили (или чат закрыли).
+Future<PreparedMedia?> _prepareWithRetry(
+  BuildContext context,
+  List<AttachmentDraft> items, {
+  required bool spoiler,
+  required ChatVideoQuality quality,
+  VoidCallback Function()? onCompressing,
+}) async {
+  while (true) {
+    if (!context.mounted) return null;
+    final done = items.any((i) => i.kind == models.MessageKind.video) ? onCompressing?.call() : null;
+    try {
+      return await _prepareMedia(context, items, spoiler: spoiler, quality: quality);
+    } on ChatVideoUnpreparable catch (e) {
+      if (!context.mounted) return null;
+      final withoutEdits = await _askUnpreparableVideo(context, e);
+      if (withoutEdits == null) return null;
+      if (withoutEdits) {
+        for (final item in items) {
+          if (e.paths.contains(item.source)) item.edit = null;
+        }
+      }
+    } on ChatVideoCancelled {
+      return null;
+    } finally {
+      done?.call();
+    }
+  }
+}
+
+/// Медиа для отправки по подготовленному видео: исходник без размеров, если
+/// оно не читалось ([video] — `null`), иначе сжатое — или исходник со своими
+/// размерами и превью, когда он ушёл без сжатия ([PreparedVideo.notice]).
+/// `null` — видео с правками, которое не подготовилось: отправить его как есть
+/// значит молча выбросить правки ([ChatVideoUnpreparable]).
+models.MessageMedia? attachmentMedia(AttachmentDraft item, PreparedVideo? video, {required bool spoiler}) {
+  if ((video == null || video.notice != null) && (item.edit?.changesVideo ?? false)) return null;
+  if (video == null) return models.MessageMedia(kind: item.kind, localPath: item.path, spoiler: spoiler);
+  return models.MessageMedia(
+    kind: item.kind,
+    localPath: video.path,
+    width: video.width,
+    height: video.height,
+    size: video.size,
+    thumbPath: video.thumbPath,
+    thumbhash: video.thumbhash,
+    duration: video.duration,
+    spoiler: spoiler,
+  );
+}
+
+/// Видео ушло без сжатия ([PreparedVideo.notice]) — пользователь узнаёт
+/// явно: без декодера HEVC на Windows иначе файл уходил бы молча.
+void _showUncompressed(BuildContext context, List<PreparedVideo> videos) {
+  if (videos.isEmpty) return;
+  final t = context.t.screenChat;
+  // Одно уведомление на причину, сколько бы видео ни было.
+  final decoder = videos.where((v) => v.notice == ChatVideoNotice.decoder).firstOrNull;
+  if (decoder != null) showChatToast(context, t.videoUncompressedDecoder(codec: codecName(decoder.codec)));
+  if (videos.any((v) => v.notice == ChatVideoNotice.compress)) showChatToast(context, t.videoUncompressedCompress);
+}
+
+/// Имя кодека для сообщения («hevc» → «HEVC»); неизвестный — большими буквами.
+String codecName(String codec) => const {'h264': 'H.264', 'hevc': 'HEVC', 'vp9': 'VP9', 'av1': 'AV1'}[codec] ?? codec.toUpperCase();
+
+/// Видео с правками не удалось подготовить: «Повторить» / «Отправить без
+/// правок» / «Отмена». `null` — отмена; `true` — без правок; `false` — повторить.
+Future<bool?> _askUnpreparableVideo(BuildContext context, ChatVideoUnpreparable error) async {
+  final t = context.t;
+  if (Platform.isIOS) {
+    return c.showCupertinoDialog<bool>(
+      context: context,
+      builder: (dialogContext) => c.CupertinoAlertDialog(
+        title: Text(t.screenChat.videoEditsLostTitle),
+        content: Text(t.screenChat.videoEditsLostMessage),
+        actions: [
+          c.CupertinoDialogAction(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            isDefaultAction: true,
+            child: Text(t.common.retry),
+          ),
+          c.CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.screenChat.videoSendWithoutEdits)),
+          c.CupertinoDialogAction(onPressed: () => Navigator.of(dialogContext).pop(null), child: Text(t.common.cancel)),
+        ],
+      ),
+    );
+  }
+  return m.showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => m.AlertDialog(
+      title: Text(t.screenChat.videoEditsLostTitle),
+      content: Text(t.screenChat.videoEditsLostMessage),
+      actions: [
+        m.TextButton(onPressed: () => Navigator.of(dialogContext).pop(null), child: Text(t.common.cancel)),
+        m.TextButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.screenChat.videoSendWithoutEdits)),
+        m.TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(t.common.retry)),
+      ],
+    ),
+  );
+}
+
+/// Итог подготовки: медиа в исходном порядке и видео, ушедшие без сжатия
+/// ([PreparedVideo.notice]).
+typedef PreparedMedia = ({List<models.MessageMedia> media, List<PreparedVideo> uncompressed});
+
 /// Сжатие фото и видео перед отправкой, в исходном порядке. Видео дольше —
 /// если его подготовка заметна (> 0,4 с), показывается окно «Сжатие видео» с
-/// прогрессом по всем видео и «Отменой» ([ChatVideoCancelled]).
-Future<List<models.MessageMedia>> _prepareMedia(
+/// прогрессом по всем видео и «Отменой» ([ChatVideoCancelled]). Видео с
+/// правками, которое не удалось подготовить, не отправляется — [ChatVideoUnpreparable].
+Future<PreparedMedia> _prepareMedia(
   BuildContext context,
   List<AttachmentDraft> items, {
   required bool spoiler,
@@ -1086,6 +1193,9 @@ Future<List<models.MessageMedia>> _prepareMedia(
     for (final (i, item) in items.indexed)
       if (item.kind == models.MessageKind.video) (i, item),
   ];
+  // Ушло без сжатия — пользователь узнает явно; с правками — не отправляется.
+  final uncompressed = <PreparedVideo>[];
+  final unpreparable = <String>[];
   if (videos.isNotEmpty) {
     final progress = ValueNotifier<double>(0);
     ChatVideoJob? current;
@@ -1110,29 +1220,25 @@ Future<List<models.MessageMedia>> _prepareMedia(
           onProgress: (value) => progress.value = (n + value) / videos.length,
         );
         if (cancelled) throw const ChatVideoCancelled();
-        result[i] = video == null
-            ? models.MessageMedia(kind: item.kind, localPath: item.path, spoiler: spoiler)
-            : models.MessageMedia(
-                kind: item.kind,
-                localPath: video.path,
-                width: video.width,
-                height: video.height,
-                size: video.size,
-                thumbPath: video.thumbPath,
-                thumbhash: video.thumbhash,
-                duration: video.duration,
-                spoiler: spoiler,
-              );
+        // `null` — видео с правками не подготовилось (после цикла — вопрос).
+        final media = attachmentMedia(item, video, spoiler: spoiler);
+        if (media == null) {
+          unpreparable.add(item.source);
+          continue;
+        }
+        result[i] = media;
+        if (video?.notice != null) uncompressed.add(video!);
       }
     } finally {
       close();
       progress.dispose();
     }
+    if (unpreparable.isNotEmpty) throw ChatVideoUnpreparable(unpreparable);
   }
   for (final (i, photo) in photos.indexed) {
     if (photo != null) result[i] = await photo;
   }
-  return [for (final m in result) m!];
+  return (media: [for (final m in result) m!], uncompressed: uncompressed);
 }
 
 /// Окно «Сжатие видео» (с задержкой — короткая подготовка без мигания).

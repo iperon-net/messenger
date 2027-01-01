@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import '../di.dart';
 import '../image_compress.dart';
 import '../logger.dart';
+import '../platform.dart';
 import 'media_prepare.dart';
 
 /// Видео, подготовленное к отправке в чат: сжатый MP4 (или исходник, если он
@@ -30,6 +31,14 @@ class PreparedVideo {
   final String thumbPath;
   final String thumbhash;
 
+  /// Видео ушло без сжатия — пользователь узнаёт об этом явно
+  /// (`prepareAttachmentDrafts`); `null` — как обычно. С правками из
+  /// редактора такое видео не уходит совсем ([ChatVideoUnpreparable]).
+  final ChatVideoNotice? notice;
+
+  /// Кодек исходника (`hevc`, `h264`, …) — для сообщения о декодере.
+  final String codec;
+
   const PreparedVideo({
     required this.path,
     required this.width,
@@ -38,7 +47,30 @@ class PreparedVideo {
     required this.size,
     required this.thumbPath,
     required this.thumbhash,
+    this.notice,
+    this.codec = '',
   });
+}
+
+/// Почему видео ушло без сжатия.
+enum ChatVideoNotice {
+  /// На устройстве нет декодера для кодека видео ([PreparedVideo.codec]):
+  /// HEVC на Windows без «Расширений видео HEVC». Превью нет, сжать нельзя —
+  /// файл уходит как есть.
+  decoder,
+
+  /// Сжатие не удалось (кодировщик, нечитаемый файл).
+  compress,
+}
+
+/// Видео с правками из редактора (обрезка, «без звука», кадрирование) не
+/// удалось подготовить: отправить исходник — молча выбросить правки. Бросает
+/// `_prepareMedia` (chat_common.dart) вместо отправки; [paths] — исходники,
+/// которые не обработались.
+class ChatVideoUnpreparable implements Exception {
+  final List<String> paths;
+
+  const ChatVideoUnpreparable(this.paths);
 }
 
 /// Качество отправляемого видео (переключатель «HD» в превью перед
@@ -167,7 +199,9 @@ void _ensureHandler() {
   });
 }
 
-typedef _VideoInfo = ({int width, int height, int durationMs, int bitrate, double fps, String thumb});
+/// [thumbError] — почему кадр-превью не записан: `decoder` (на устройстве нет
+/// декодера для кодека), `read`, `write`; `null` — записан.
+typedef _VideoInfo = ({int width, int height, int durationMs, int bitrate, double fps, String thumb, String codec, String? thumbError});
 
 Future<_VideoInfo?> _info(String path, {String? thumb, int thumbAtMs = 0, int thumbSide = ChatVideoCompression.thumbSide}) async {
   final raw = await _channel.invokeMapMethod<String, Object?>('info', {
@@ -185,6 +219,8 @@ Future<_VideoInfo?> _info(String path, {String? thumb, int thumbAtMs = 0, int th
     // 0 — неизвестно.
     fps: (raw['fps'] as num?)?.toDouble() ?? 0,
     thumb: raw['thumb'] as String? ?? '',
+    codec: raw['codec'] as String? ?? '',
+    thumbError: raw['thumbError'] as String?,
   );
 }
 
@@ -299,7 +335,11 @@ bool _needsCompression(_VideoInfo info, ChatVideoQuality quality) {
 /// Готовит видео [source] к отправке в качестве [quality] с правками [edit]
 /// из редактора; [onProgress] — доля 0..1 сжатия.
 /// `null` — не удалось прочитать видео (тогда отправляем исходник как есть);
-/// [ChatVideoCancelled] — пользователь отменил.
+/// [ChatVideoCancelled] — пользователь отменил. Видео, которое ушло без
+/// сжатия (нет декодера для кодека, сбой сжатия), возвращается исходником со
+/// своими размерами и [PreparedVideo.notice] — не молча: без сжатия
+/// пользователь должен узнать об этом, а с правками такое видео не
+/// отправляется ([ChatVideoUnpreparable]).
 ///
 /// [join] — ещё клипы той же записи после [source] (запись видео-сообщения со
 /// сменой камеры): нативная часть склеивает их перед правками; размер и
@@ -339,6 +379,9 @@ Future<PreparedVideo?> prepareChatVideo(
     if (reframed && thumb.isNotEmpty && !await _reframeThumb(thumb, edit)) thumb = '';
     var path = source;
     var info = original;
+    // Почему видео уходит без сжатия: декодера для кодека нет (превью не
+    // вышло — и сжать нечем) или сжатие сорвалось.
+    ChatVideoNotice? notice = original.thumbError == 'decoder' ? ChatVideoNotice.decoder : null;
     if (edited || _needsCompression(original, quality)) {
       final out = p.join(dir.path, '${job.id}.mp4');
       // Короткая сторона — уже кадрированного кадра.
@@ -362,24 +405,40 @@ Future<PreparedVideo?> prepareChatVideo(
         if (edit != null && edited) ...{'startMs': edit.startMs, 'endMs': edit.endMs, 'mute': edit.mute},
         if (edit != null && edit.changesFrame) ...{'crop': _cropOf(edit), 'rotation': edit.rotation, 'mirror': edit.mirror},
       });
+      var compressed = false;
       try {
-        try {
-          await compress(hevc: true);
-        } on PlatformException catch (e) {
-          if (e.code == 'cancelled' || job.cancelled) rethrow;
-          getIt.get<Logger>().warning('prepareChatVideo: HEVC недоступен (${e.code}: ${e.message}), сжимаем в H.264');
-          onProgress?.call(0);
+        // Где HEVC не кодируют (Windows), сразу H.264 — отката дальше нет.
+        if (!AppPlatform.hasHevcVideoEncoder) {
           await compress(hevc: false);
+        } else {
+          try {
+            await compress(hevc: true);
+          } on PlatformException catch (e) {
+            if (e.code == 'cancelled' || job.cancelled) rethrow;
+            getIt.get<Logger>().warning('prepareChatVideo: HEVC недоступен (${e.code}: ${e.message}), сжимаем в H.264');
+            onProgress?.call(0);
+            await compress(hevc: false);
+          }
         }
+        compressed = true;
       } on PlatformException catch (e) {
         if (e.code == 'cancelled' || job.cancelled) throw const ChatVideoCancelled();
-        rethrow;
+        // Сбой сжатия — не «не читается»: исходник уходит со своими размерами
+        // и превью, а пользователь узнаёт, что без сжатия (нет декодера —
+        // причина точнее, не затираем).
+        getIt.get<Logger>().handle(e, StackTrace.current, 'prepareChatVideo: сжатие не удалось ($source)');
+        notice ??= ChatVideoNotice.compress;
+      } on MissingPluginException catch (e) {
+        // Нативной части сжатия на этой платформе нет.
+        if (job.cancelled) throw const ChatVideoCancelled();
+        getIt.get<Logger>().handle(e, StackTrace.current, 'prepareChatVideo: сжатие недоступно ($source)');
+        notice ??= ChatVideoNotice.compress;
       } finally {
         _progress.remove(job.id);
       }
       if (job.cancelled) throw const ChatVideoCancelled();
       // Сжатое вышло больше исходника — отправляем исходник (если правок нет).
-      if (edited || await File(out).length() < await File(source).length()) {
+      if (compressed && (edited || await File(out).length() < await File(source).length())) {
         path = out;
         info = await _info(out) ?? original;
       } else {
@@ -397,6 +456,8 @@ Future<PreparedVideo?> prepareChatVideo(
       size: await File(path).length(),
       thumbPath: thumbExists ? thumb : '',
       thumbhash: thumbExists ? await chatThumbhash(await File(thumb).readAsBytes()) : '',
+      notice: notice,
+      codec: original.codec,
     );
   } on ChatVideoCancelled {
     rethrow;
@@ -444,7 +505,7 @@ Future<PreparedVideo?> prepareVideoMessage(
     // их ещё раз вместе с обложкой.
     final recording = await _info(clips.first);
     if (recording == null) return null;
-    return await prepareChatVideo(
+    final prepared = await prepareChatVideo(
       clips.first,
       join: clips.skip(1).toList(),
       quality: ChatVideoQuality.videoMessage,
@@ -452,6 +513,9 @@ Future<PreparedVideo?> prepareVideoMessage(
       job: job,
       onProgress: onProgress,
     );
+    // Запись всегда пережимается (квадрат, возможно склейка): то, что ушло без
+    // сжатия ([PreparedVideo.notice]), видео-сообщением не становится.
+    return prepared == null || prepared.notice != null ? null : prepared;
   } on ChatVideoCancelled {
     rethrow;
   } catch (e, s) {

@@ -19,6 +19,15 @@ abstract final class AppPlatform {
   /// (`initVideoPlayerBackend`), у остальных платформ — системные бэкенды.
   static bool get isWindows => Platform.isWindows;
 
+  /// Кодирование HEVC при подготовке видео к отправке (`prepareChatVideo`):
+  /// аппаратные кодировщики iOS, Android и macOS. На Windows Media Foundation
+  /// кодирует только H.264 — его принимают все платформы.
+  static bool get hasHevcVideoEncoder => hasHevcVideoEncoderForTest ?? !Platform.isWindows;
+
+  /// Подмена [hasHevcVideoEncoder] в тестах: гейт зависит от ОС хоста.
+  @visibleForTesting
+  static bool? hasHevcVideoEncoderForTest;
+
   /// Firebase (Remote Config, Crashlytics, Messaging) — только на мобильных.
   static bool get hasFirebase => isMobile;
 
