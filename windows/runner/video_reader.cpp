@@ -9,7 +9,9 @@ namespace {
 
 using Microsoft::WRL::ComPtr;
 
-constexpr DWORD kVideoStream = MF_SOURCE_READER_FIRST_VIDEO_STREAM;
+// Константы читателя в Windows SDK — значения отрицательного перечисления
+// (0xFFFFFFFC): без явного приведения MSVC /W4 отказывает (C4245).
+constexpr DWORD kVideoStream = static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
 
 // Насколько далеко вперёд кадры читаются подряд, без перемотки: перемотка
 // декодирует от ключевого кадра (GOP бывает длинным), а лента редактора просит
@@ -103,7 +105,7 @@ std::unique_ptr<Reader> Reader::Open(const std::wstring& path, bool decode,
   }
   // Только видеодорожка: звук для кадров и свойств не нужен.
   if (SUCCEEDED(hr)) {
-    hr = source->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS, FALSE);
+    hr = source->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS), FALSE);
   }
   if (SUCCEEDED(hr)) {
     hr = source->SetStreamSelection(kVideoStream, TRUE);
@@ -146,7 +148,7 @@ std::unique_ptr<Reader> Reader::Open(const std::wstring& path, bool decode,
   }
   PROPVARIANT duration{};
   HRESULT duration_hr = source->GetPresentationAttribute(
-      MF_SOURCE_READER_MEDIASOURCE, MF_PD_DURATION, &duration);
+      static_cast<DWORD>(MF_SOURCE_READER_MEDIASOURCE), MF_PD_DURATION, &duration);
   if (FAILED(duration_hr) || duration.vt != VT_UI8 ||
       duration.uhVal.QuadPart == 0) {
     // Длительности файла нет — длительность дорожки.
@@ -289,10 +291,10 @@ bool Reader::TakeFrame(IMFSample* sample, Frame* frame) {
   BYTE* scanline = nullptr;
   LONG pitch = 0;
   BYTE* start = nullptr;
-  DWORD length = 0;
+  DWORD buffer_length = 0;
   if (SUCCEEDED(buffer.As(&surface)) &&
       SUCCEEDED(surface->Lock2DSize(static_cast<MF2DBuffer_LockFlags>(0),
-                                    &scanline, &pitch, &start, &length))) {
+                                    &scanline, &pitch, &start, &buffer_length))) {
     Rotate(scanline, pitch, width, height, rotation, &frame->rgb);
     surface->Unlock2D();
   } else {
