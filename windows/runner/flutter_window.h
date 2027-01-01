@@ -55,6 +55,10 @@ class FlutterWindow : public Win32Window {
   // Запомнить положение и размер (свёрнутое и развёрнутое — только флаг).
   void SavePlacement();
 
+  // Перерисовать окно — движок показывает кадр (после включения дисплея и
+  // смены видеорежима: показанное при погасшем дисплее до экрана не дошло).
+  void Redraw();
+
   // The project to run.
   flutter::DartProject project_;
 
@@ -72,6 +76,9 @@ class FlutterWindow : public Win32Window {
 
   // Зарегистрированное сообщение «показать окно» от второй копии.
   UINT show_window_message_ = 0;
+
+  // Уведомления о включении дисплея (RegisterPowerSettingNotification).
+  HPOWERNOTIFY display_state_notification_ = nullptr;
 
   // Окно было развёрнуто на весь экран — показать так же.
   bool maximized_ = false;

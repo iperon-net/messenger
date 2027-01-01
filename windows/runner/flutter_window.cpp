@@ -25,6 +25,20 @@ constexpr wchar_t kWindowKey[] = L"Window";
 // масштаб) — окно возвращается на основной.
 constexpr long kMinVisible = 80;
 
+// GUID_CONSOLE_DISPLAY_STATE (winnt.h): задаём тут, не связываясь с uuid.lib.
+constexpr GUID kDisplayStateGuid = {
+    0x6fe69556, 0x704a, 0x47a0,
+    {0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47}};
+
+// POWERBROADCAST_SETTING::Data для него: 0 — дисплей погашен, 1 — включён,
+// 2 — приглушён.
+constexpr UCHAR kDisplayOff = 0;
+
+// Повторная перерисовка после включения дисплея (не kCheckTimer из
+// tray_icon.cpp).
+constexpr UINT_PTR kDisplayRedrawTimer = 0x4452;
+constexpr UINT kDisplayRedrawDelayMs = 500;
+
 struct Placement {
   // Физические пиксели.
   POINT origin;
@@ -163,6 +177,10 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
 
+  // Дисплей погасили и включили — WM_POWERBROADCAST с PBT_POWERSETTINGCHANGE.
+  display_state_notification_ = RegisterPowerSettingNotification(
+      GetHandle(), &kDisplayStateGuid, DEVICE_NOTIFY_WINDOW_HANDLE);
+
   RECT frame = GetClientArea();
 
   // The size here must match the window dimensions to avoid unnecessary surface
@@ -199,11 +217,21 @@ bool FlutterWindow::OnCreate() {
 void FlutterWindow::OnDestroy() {
   desktop_channel_ = nullptr;
   tray_ = nullptr;
+  if (display_state_notification_ != nullptr) {
+    UnregisterPowerSettingNotification(display_state_notification_);
+    display_state_notification_ = nullptr;
+  }
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
 
   Win32Window::OnDestroy();
+}
+
+void FlutterWindow::Redraw() {
+  // Недействительная область → WM_PAINT → движок показывает кадр.
+  RedrawWindow(GetHandle(), nullptr, nullptr,
+               RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
 bool FlutterWindow::Show() {
@@ -345,6 +373,36 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   switch (message) {
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
+      break;
+
+    case WM_POWERBROADCAST:
+      // Дисплей включился (крышку открыли, разбудили вводом). Кадры, показанные
+      // при погасшем дисплее, до экрана не дошли, а новый кадр Flutter сам не
+      // планирует: окно, запущенное при погасшем дисплее, оставалось белым до
+      // клика по нему или изменения размера. Сразу и ещё раз через полсекунды —
+      // первый кадр мог уйти раньше, чем дисплей готов.
+      if (wparam == PBT_POWERSETTINGCHANGE) {
+        const auto* setting =
+            reinterpret_cast<const POWERBROADCAST_SETTING*>(lparam);
+        if (IsEqualGUID(setting->PowerSetting, kDisplayStateGuid) &&
+            setting->Data[0] != kDisplayOff) {
+          Redraw();
+          SetTimer(hwnd, kDisplayRedrawTimer, kDisplayRedrawDelayMs, nullptr);
+        }
+      }
+      break;
+
+    case WM_DISPLAYCHANGE:
+      // Сменился видеорежим (подключили монитор, изменили масштаб) — то же.
+      Redraw();
+      break;
+
+    case WM_TIMER:
+      if (wparam == kDisplayRedrawTimer) {
+        KillTimer(hwnd, kDisplayRedrawTimer);
+        Redraw();
+        return 0;
+      }
       break;
 
     case WM_CLOSE:
