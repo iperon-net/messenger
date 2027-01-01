@@ -52,6 +52,9 @@ New-Item -ItemType Directory -Path $out -Force | Out-Null
 $script:lines = New-Object System.Collections.Generic.List[string]
 function Say([string] $s) { $script:lines.Add($s); $script:lines | Set-Content -Path $StatusFile -Encoding UTF8 }
 
+# Ошибка (Stop) иначе оборвала бы сценарий без последней строки.
+trap { try { Say ("STOPPED: " + $_.Exception.Message + " (line " + $_.InvocationInfo.ScriptLineNumber + ")") } catch {}; exit 1 }
+
 function Shot([string] $name) {
   if (-not (Test-Path $Ffmpeg)) { Say "screenshot $name skipped: ffmpeg not found"; return }
   $file = Join-Path $out "$name.png"
@@ -125,6 +128,18 @@ function Window-Reg {
 }
 
 function Procs { return @(Get-Process Iperon -ErrorAction SilentlyContinue).Count }
+# Все процессы Iperon с путём и родителем — кто именно жив (для сведений и при странностях).
+function Procs-Detail {
+  Get-CimInstance Win32_Process -Filter "Name='Iperon.exe'" | ForEach-Object { Say ("   pid {0} parent {1} started {2:HH:mm:ss} {3}" -f $_.ProcessId, $_.ParentProcessId, $_.CreationDate, $_.ExecutablePath) }
+}
+# Остановить и убедиться, что процесс вышел: не вышел за 10 с — строка в статус.
+function Stop-Iperon($p) {
+  if ($p.HasExited) { return $true }
+  Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+  $exited = $p.WaitForExit(10000)
+  if (-not $exited) { Say ("WARN: pid {0} still alive 10 s after Stop-Process" -f $p.Id); Procs-Detail }
+  return $exited
+}
 
 # --- подготовка -------------------------------------------------------------
 # Только сборки из C:\iperon\builds: ноутбук общий, приложение, запущенное не из
@@ -210,13 +225,13 @@ try {
 
   # --- 5. перезапуск: восстановление ------------------------------------------
   $before = Window-Reg
-  Stop-Process -Id $p1.Id -Force
-  $p1.WaitForExit(10000) | Out-Null
+  [void](Stop-Iperon $p1)
   $p3 = Start-Iperon
   $h3 = Wait-Window $p3
   if ($h3 -eq [IntPtr]::Zero) { Say "FAIL: no window on relaunch"; exit 1 }
   Start-Sleep -Milliseconds 800
-  Say ("5 relaunch: rect {0} (saved {1}), zoomed {2}, visible {3}, processes {4}" -f (Rect $h3), $before, [Iperon.Native]::IsZoomed($h3), [Iperon.Native]::IsWindowVisible($h3), (Procs))
+  Say ("5 relaunch: rect {0} (saved {1}), zoomed {2}, visible {3}, processes {4} (started pid {5})" -f (Rect $h3), $before, [Iperon.Native]::IsZoomed($h3), [Iperon.Native]::IsWindowVisible($h3), (Procs), $p3.Id)
+  Procs-Detail
   Check ((Rect $h3) -eq $rect2) "placement restored: $rect2"
   Shot "5-restored"
 
@@ -224,8 +239,7 @@ try {
   [void][Iperon.Native]::ShowWindow($h3, 3)  # SW_MAXIMIZE
   Start-Sleep -Milliseconds 1000
   Say ("6 maximize: zoomed {0}, reg: {1}" -f [Iperon.Native]::IsZoomed($h3), (Window-Reg))
-  Stop-Process -Id $p3.Id -Force
-  $p3.WaitForExit(10000) | Out-Null
+  [void](Stop-Iperon $p3)
   $p4 = Start-Iperon
   $h4 = Wait-Window $p4
   Start-Sleep -Milliseconds 1000
@@ -243,7 +257,7 @@ try {
   Say ("7 WM_ENDSESSION: exited {0} (code {1}), processes {2}" -f $ended, $(if ($ended) { $p4.ExitCode } else { "-" }), (Procs))
   Check ($ended -and $p4.ExitCode -eq 0) "WM_ENDSESSION quits for real (code 0)"
   Shot "7-ended"
-  if (-not $ended) { Stop-Process -Id $p4.Id -Force }
+  if (-not $ended) { [void](Stop-Iperon $p4) }
 
   # --- 8. журнал --------------------------------------------------------------
   # Только то, что дописано с начала прогона (смещение файла до старта).
