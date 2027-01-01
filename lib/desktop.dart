@@ -148,13 +148,22 @@ abstract final class Desktop {
   /// на macOS AppKit и так следует за appearance, который ставит движок, —
   /// натив ничего не делает. Шлётся только при смене темы (вызывается из
   /// build — main.dart до первого кадра, app_material.dart при смене в настройках).
-  static Future<void> setWindowTheme(DesktopTheme theme) {
-    if (theme == _windowTheme) return Future.value();
-    _windowTheme = theme;
-    return _invoke<void>('setWindowTheme', {'mode': theme.name});
+  static Future<void> setWindowTheme(DesktopTheme theme) async {
+    if (theme == _windowTheme) return;
+    try {
+      await _channel.invokeMethod<void>('setWindowTheme', {'mode': theme.name});
+      // Запоминаем только применённую: `_invoke` молчит при ошибке, и после
+      // неудачи та же тема больше не дошла бы до платформы.
+      _windowTheme = theme;
+    } catch (error, stackTrace) {
+      _logger.handle(error, stackTrace, 'desktop: setWindowTheme');
+    }
   }
 
   static DesktopTheme? _windowTheme;
+
+  @visibleForTesting
+  static void resetWindowThemeForTest() => _windowTheme = null;
 
   /// Проверить обновления (Sparkle; в debug и без ключа — ничего).
   static Future<void> checkForUpdates() => _invoke<void>('checkForUpdates');

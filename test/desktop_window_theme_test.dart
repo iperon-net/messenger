@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/desktop.dart';
+import 'package:messenger/di.dart';
+import 'package:messenger/logger.dart';
 
 // Рамка окна на Windows — за темой приложения (план 39, шаг 11):
 // `setWindowTheme` шлёт `mode` в канал `desktop` только при смене темы — его
@@ -14,17 +16,27 @@ void main() {
   const channel = MethodChannel('net.iperon.messenger/desktop');
   late List<Object?> modes;
 
+  // Сколько раз канал отказывает, прежде чем применить тему.
+  var failures = 0;
+
   setUp(() {
+    getIt.registerSingleton<Logger>(Logger());
+    Desktop.resetWindowThemeForTest();
     modes = [];
+    failures = 0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'setWindowTheme') {
         modes.add((call.arguments as Map)['mode']);
+        if (failures-- > 0) throw PlatformException(code: 'unavailable');
       }
       return null;
     });
   });
 
-  tearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+    getIt.reset();
+  });
 
   test('режим уходит в канал только при смене темы', () async {
     await Desktop.setWindowTheme(DesktopTheme.dark);
@@ -34,5 +46,16 @@ void main() {
     await Desktop.setWindowTheme(DesktopTheme.dark);
 
     expect(modes, ['dark', 'light', 'system', 'dark']);
+  });
+
+  test('ошибка канала не считается применённой: та же тема уходит снова', () async {
+    failures = 1;
+    await Desktop.setWindowTheme(DesktopTheme.dark);
+    // Первая попытка отказала — вторая с той же темой должна дойти до канала.
+    await Desktop.setWindowTheme(DesktopTheme.dark);
+    // Применена — дальше не шлётся.
+    await Desktop.setWindowTheme(DesktopTheme.dark);
+
+    expect(modes, ['dark', 'dark']);
   });
 }
