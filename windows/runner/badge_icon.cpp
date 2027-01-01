@@ -15,16 +15,23 @@ namespace {
 constexpr ARGB kCircleColor = 0xFFFF3B30;
 constexpr ARGB kTextColor = 0xFFFFFFFF;
 
+// Заголовок с палитрой: у 1-битной маски после заголовка система ждёт два
+// цвета — одного заголовка ей мало, таблица читалась бы за концом структуры.
+struct DibInfo {
+  BITMAPINFOHEADER header;
+  RGBQUAD colors[2];
+};
+
 // Сторона сверху вниз, [bits] на пиксель; содержимое обнулено (32 бита —
 // прозрачный фон, 1 бит — маска «рисовать везде»).
 HBITMAP CreateDib(int size, int bits, HDC dc, void** pixels) {
-  BITMAPINFOHEADER info{};
-  info.biSize = sizeof(info);
-  info.biWidth = size;
-  info.biHeight = -size;
-  info.biPlanes = 1;
-  info.biBitCount = static_cast<WORD>(bits);
-  info.biCompression = BI_RGB;
+  DibInfo info{};
+  info.header.biSize = sizeof(info.header);
+  info.header.biWidth = size;
+  info.header.biHeight = -size;
+  info.header.biPlanes = 1;
+  info.header.biBitCount = static_cast<WORD>(bits);
+  info.header.biCompression = BI_RGB;
   return CreateDIBSection(dc, reinterpret_cast<BITMAPINFO*>(&info),
                           DIB_RGB_COLORS, pixels, nullptr, 0);
 }
