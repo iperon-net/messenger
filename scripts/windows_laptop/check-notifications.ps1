@@ -435,6 +435,9 @@ function Tap-Banner([string] $id, [string] $like) {
 }
 try {
   if (-not (Test-Path $Harness)) { Say "harness not found: $Harness"; exit 1 }
+  # Рабочий AUMID — не для пробы: сценарий чистит уведомления приложения и
+  # снимает его регистрацию.
+  if ($AppId -eq "net.iperon.messenger") { Say "the production AUMID net.iperon.messenger is not for this script: it clears the app's notifications and removes its registration"; exit 1 }
   $idle = Idle-Seconds
   Say "idle before: $idle s"
   if ($idle -ge 0 -and $idle -lt $MinIdleSeconds) { Say "laptop in use (input $idle s ago) — not touching mouse; failed 0, done in 0 s"; exit 2 }
@@ -565,11 +568,10 @@ try {
   # Плашки тостов харнесса — за ним не убираются: хост тостов перезапускается.
   if ($null -ne (Banner)) { Get-Process ShellExperienceHost -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 6 }
   Say ("stale UI after: " + (Stale-Ui))
-  # Запись AUMID пробы и настройки уведомлений приложения — убрать.
+  # Запись AUMID пробы и настройки его уведомлений — убрать (рабочий AUMID
+  # сценарию недоступен — см. начало).
   Remove-Item "HKCU:\Software\Classes\AppUserModelId\$AppId" -Recurse -Force -ErrorAction SilentlyContinue
-  if ($AppId -ne "net.iperon.messenger") {
-    Remove-Item "HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\$AppId" -Recurse -Force -ErrorAction SilentlyContinue
-  }
+  Remove-Item "HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\$AppId" -Recurse -Force -ErrorAction SilentlyContinue
   Say ("AUMID keys left: " + ((Test-Path "HKCU:\Software\Classes\AppUserModelId\$AppId")))
 } catch {}
 Say ("idle after: " + (Idle-Seconds) + " s")

@@ -156,8 +156,10 @@ opened by the tray button. The last line is `failed N, done in … s`.
   (`ValuePattern`) — `SendKeys` to a non-foreground toast lands in
   whatever window is in front.
 - Each run registers a fresh AUMID (`net.iperon.toastprobe.<time>`) and
-  removes it afterwards; `-AppId` and `-WithShortcut` (a Start-menu
-  shortcut with the AUMID, as the installer makes) are optional.
+  removes it afterwards; `-AppId` takes another probe AUMID (the script
+  refuses the app's own `net.iperon.messenger`, whose notifications it
+  would clear), `-WithShortcut` adds a Start-menu shortcut with the
+  AUMID, as the installer makes.
 - A tap on a toast inside the Action Center raises no event in the
   showing process and launches nothing without a COM activator
   (`INotificationActivationCallback`): the scenario only records it
