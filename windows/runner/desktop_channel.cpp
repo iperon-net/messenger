@@ -170,15 +170,15 @@ DesktopChannel::DesktopChannel(flutter::BinaryMessenger* messenger,
   std::function<void(const toast::Event&)> forward = [](const toast::Event&) {};
   if (toast_message_ != 0) {
     const std::shared_ptr<ToastQueue> queue = toast_queue_;
-    const HWND window = window_->GetHandle();
+    const HWND handle = window_->GetHandle();
     const UINT signal = toast_message_;
-    forward = [queue, window, signal](const toast::Event& event) {
+    forward = [queue, handle, signal](const toast::Event& event) {
       {
         std::lock_guard<std::mutex> lock(queue->mutex);
         queue->events.push_back(event);
       }
       // Отказ — окна уже нет: событие остаётся в очереди и уходит вместе с ней.
-      PostMessageW(window, signal, 0, 0);
+      PostMessageW(handle, signal, 0, 0);
     };
   }
   toasts_ = std::make_unique<toast::ToastNotifier>(std::move(forward),
