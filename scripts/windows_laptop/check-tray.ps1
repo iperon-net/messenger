@@ -21,7 +21,10 @@
 #      значок есть; клик по значку показывает окно
 #   6. журнал приложения — без ошибок канала desktop
 #
-# После прогона приложение закрыто.
+# После прогона приложение закрыто (и при ошибке сценария). Клавиши — только
+# пока меню на месте и активно наше окно; окно ищется по PID запущенного
+# процесса. Ожидания шагов 2–6 — проверки: последняя строка «done in … s,
+# failed N», код выхода 1 при провале.
 #
 #   powershell -ExecutionPolicy Bypass -File C:\iperon\tools\run-in-session.ps1 `
 #     -Script C:\iperon\tools\check-tray.ps1 `
@@ -39,6 +42,7 @@ Add-Type -Namespace Iperon -Name Tray -MemberDefinition @"
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder name, int max);
 [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -149,19 +153,39 @@ function IconRect([IntPtr] $window, $info) {
   return $r
 }
 
+# Процессы, запущенные сценарием: закрываются в finally — ошибка сценария не
+# оставляет их на экране ноутбука.
+$script:started = New-Object System.Collections.Generic.List[int]
 function Start-Iperon([string] $arguments) {
   $start = @{ FilePath = $Exe; WorkingDirectory = (Split-Path $Exe); PassThru = $true }
   if ($arguments) { $start.ArgumentList = $arguments }
-  return Start-Process @start
+  $p = Start-Process @start
+  $script:started.Add($p.Id)
+  return $p
+}
+function Stop-Started {
+  foreach ($id in $script:started) { Get-Process -Id $id -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
+  $script:started.Clear()
+  Start-Sleep -Milliseconds 800
 }
 
-# Окно по классу (спрятанное у процесса не видно через MainWindowHandle).
-function Find-Window {
+$script:failed = 0
+function Check([bool] $ok, [string] $what) {
+  if ($ok) { Say "ok: $what" } else { $script:failed++; Say "FAIL: $what" }
+}
+
+# Окно запущенного процесса по классу (спрятанное у процесса не видно через
+# MainWindowHandle) и по PID — иначе нашлось бы окно чужого экземпляра.
+function Find-Window($p) {
   $deadline = (Get-Date).AddSeconds(60)
   do {
     # $null PowerShell превратил бы в пустой заголовок; нужен настоящий null.
     $h = [Iperon.Tray]::FindWindow("IperonWindow", [NullString]::Value)
-    if ($h -ne [IntPtr]::Zero) { return $h }
+    if ($h -ne [IntPtr]::Zero) {
+      $owner = [uint32]0
+      [void][Iperon.Tray]::GetWindowThreadProcessId($h, [ref]$owner)
+      if ($owner -eq $p.Id) { return $h }
+    }
     Start-Sleep -Milliseconds 100
   } while ((Get-Date) -lt $deadline)
   return [IntPtr]::Zero
@@ -196,98 +220,135 @@ function Click-Icon([IntPtr] $window, [bool] $right) {
 }
 
 # --- подготовка -------------------------------------------------------------
-Get-Process Iperon -ErrorAction SilentlyContinue | Stop-Process -Force
+# Только сборки из C:\iperon\builds: ноутбук общий, приложение, запущенное не из
+# них, не трогаем (тогда вторая копия только покажет его окно — сценарий честно
+# провалится).
+Get-Process Iperon -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "C:\iperon\builds\*" } | Stop-Process -Force
 Start-Sleep -Milliseconds 500
 $base = TrayInfo
 $sw = [Diagnostics.Stopwatch]::StartNew()
-Say ("tray before start: visible toolbar {0} buttons, hidden toolbar {1} buttons" -f $base.visible, $base.overflow)
-
-# --- 1. обычный запуск ------------------------------------------------------
-$p1 = Start-Iperon ""
-$h1 = Find-Window
-if ($h1 -eq [IntPtr]::Zero) { Stop-Process -Id $p1.Id -Force; Say ("FAIL: no window after {0:N1} s" -f $sw.Elapsed.TotalSeconds); exit 1 }
-$visible = Wait-Visible $h1
-Start-Sleep -Milliseconds 2000
-[void](Set-Overflow $true)
-$info = TrayInfo
-$r1 = IconRect $h1 $info
-Say ("1 start: {0:N1} s, visible {1}; toolbar buttons before start visible {2} / hidden {3}, now {4} / {5}; processes {6}" -f $sw.Elapsed.TotalSeconds, $visible, $base.visible, $base.overflow, $info.visible, $info.overflow, (Procs))
-Shot "1-overflow"
-if ($null -eq $r1) { [void](Set-Overflow $false); Stop-Process -Id $p1.Id -Force; Say "FAIL: no tray icon"; exit 1 }
-
-# --- 2. крестик, затем клик по значку ---------------------------------------
-[void](Set-Overflow $false)
-[void][Iperon.Tray]::PostMessage($h1, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)  # WM_CLOSE
-Start-Sleep -Milliseconds 1500
-Say ("2 close: visible {0}, processes {1}" -f [Iperon.Tray]::IsWindowVisible($h1), (Procs))
-[void](Set-Overflow $true)
-$info = TrayInfo
-$r2 = IconRect $h1 $info
-Shot "2-hidden-overflow"
-if ($null -eq $r2) { [void](Set-Overflow $false) } else {
-  Click ([int](($r2.Left + $r2.Right) / 2)) ([int](($r2.Top + $r2.Bottom) / 2)) $false
-  Start-Sleep -Milliseconds 1500
-  Say ("2 tray click: visible {0}, foreground is ours {1}" -f [Iperon.Tray]::IsWindowVisible($h1), ([Iperon.Tray]::GetForegroundWindow() -eq $h1))
-}
-
-# --- 3. меню ----------------------------------------------------------------
-[void](Click-Icon $h1 $true)
-Start-Sleep -Milliseconds 1500
-$menu = (MenuWindow) -ne [IntPtr]::Zero
-Say ("3 menu open: menu window {0}, foreground class '{1}'" -f $menu, (ForegroundClass))
-Shot "3-menu"
-if ($menu) { Press 0x1B; Start-Sleep -Milliseconds 800 }
-[void](Set-Overflow $false)
-Say ("3 after Esc: menu window {0}, processes {1}" -f ((MenuWindow) -ne [IntPtr]::Zero), (Procs))
-
-# --- 4. «Завершить» из меню --------------------------------------------------
-[void](Click-Icon $h1 $true)
-Start-Sleep -Milliseconds 1500
-$menu = (MenuWindow) -ne [IntPtr]::Zero
-if ($menu -and [Iperon.Tray]::GetForegroundWindow() -eq $h1) {
-  Start-Sleep -Milliseconds 300
-  Press 0x28; Start-Sleep -Milliseconds 300; Press 0x28; Start-Sleep -Milliseconds 300; Press 0x0D  # Down, Down, Enter
-  $exited = $p1.WaitForExit(20000)
-  Start-Sleep -Milliseconds 500
-  $code = "-"; if ($exited) { $code = $p1.ExitCode }
-  Say ("4 quit from menu: exited {0} (code {1}), processes {2}" -f $exited, $code, (Procs))
-} else {
-  Say "4 quit from menu skipped: menu is not open or not ours"
-}
-if ($menu) { Press 0x1B; Start-Sleep -Milliseconds 500 }
-[void](Set-Overflow $false)
-Get-Process -Id $p1.Id -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep -Milliseconds 800
-
-# --- 5. автозапуск скрытым --------------------------------------------------
-$p5 = Start-Iperon "--autostart"
-$h5 = Find-Window
-if ($h5 -eq [IntPtr]::Zero) { Stop-Process -Id $p5.Id -Force; Say "FAIL: no window object on autostart"; exit 1 }
-Start-Sleep -Seconds 6
-$p5.Refresh()
-[void](Set-Overflow $true)
-$info = TrayInfo
-$r5 = IconRect $h5 $info
-Say ("5 autostart after 6 s: visible {0}; toolbar buttons visible {1}, hidden {2} (before the first start {3}/{4}), processes {5}, cpu {6:N1} s" -f [Iperon.Tray]::IsWindowVisible($h5), $info.visible, $info.overflow, $base.visible, $base.overflow, (Procs), $p5.TotalProcessorTime.TotalSeconds)
-Shot "5-autostart-hidden"
-if ($null -ne $r5) { Click ([int](($r5.Left + $r5.Right) / 2)) ([int](($r5.Top + $r5.Bottom) / 2)) $false } else { [void](Set-Overflow $false) }
-Start-Sleep -Milliseconds 2000
-Say ("5 tray click: visible {0}, foreground is ours {1}, processes {2}" -f [Iperon.Tray]::IsWindowVisible($h5), ([Iperon.Tray]::GetForegroundWindow() -eq $h5), (Procs))
-Shot "5-autostart-shown"
-[void](Set-Overflow $false)
-Get-Process -Id $p5.Id -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep -Milliseconds 800
-Say ("5 app closed: processes {0}" -f (Procs))
-
-# --- 6. журнал --------------------------------------------------------------
 $log = "$env:APPDATA\net.iperon\Iperon\logs\iperon.log"
-if (Test-Path $log) {
-  # Не $lines: это список строк статуса ($script:lines), Say добавляет в него.
-  $logLines = Get-Content $log
-  $start = ($logLines | Select-String -Pattern (" {0:HH:mm}" -f (Get-Date).AddMinutes(-3)) | Select-Object -First 1).LineNumber
-  $run = if ($start) { $logLines[($start - 1)..($logLines.Count - 1)] } else { $logLines | Select-Object -Last 300 }
-  $errors = @($run | Select-String -Pattern "MissingPlugin|desktop: |Unhandled Exception|\[exception\]|\[error\]")
-  Say ("6 log: {0} lines, channel/desktop errors: {1}" -f $run.Count, $errors.Count)
-  $errors | Select-Object -First 8 | ForEach-Object { Say ("6   " + $_.Line.Trim()) }
-} else { Say "6 log: no log at $log" }
-Say ("done in {0:N0} s" -f $sw.Elapsed.TotalSeconds)
+$logOffset = 0
+if (Test-Path $log) { $logOffset = (Get-Item $log).Length }
+
+try {
+  Say ("tray before start: visible toolbar {0} buttons, hidden toolbar {1} buttons" -f $base.visible, $base.overflow)
+
+  # --- 1. обычный запуск ------------------------------------------------------
+  $p1 = Start-Iperon ""
+  $h1 = Find-Window $p1
+  if ($h1 -eq [IntPtr]::Zero) { Say ("FAIL: no window after {0:N1} s" -f $sw.Elapsed.TotalSeconds); exit 1 }
+  $visible = Wait-Visible $h1
+  Start-Sleep -Milliseconds 2000
+  [void](Set-Overflow $true)
+  $info = TrayInfo
+  $r1 = IconRect $h1 $info
+  Say ("1 start: {0:N1} s, visible {1}; toolbar buttons before start visible {2} / hidden {3}, now {4} / {5}; processes {6}" -f $sw.Elapsed.TotalSeconds, $visible, $base.visible, $base.overflow, $info.visible, $info.overflow, (Procs))
+  Shot "1-overflow"
+  if ($null -eq $r1) { [void](Set-Overflow $false); Stop-Process -Id $p1.Id -Force; Say "FAIL: no tray icon"; exit 1 }
+
+  # --- 2. крестик, затем клик по значку ---------------------------------------
+  [void](Set-Overflow $false)
+  [void][Iperon.Tray]::PostMessage($h1, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)  # WM_CLOSE
+  Start-Sleep -Milliseconds 1500
+  Say ("2 close: visible {0}, processes {1}" -f [Iperon.Tray]::IsWindowVisible($h1), (Procs))
+  [void](Set-Overflow $true)
+  $info = TrayInfo
+  $r2 = IconRect $h1 $info
+  Shot "2-hidden-overflow"
+  if ($null -eq $r2) { [void](Set-Overflow $false) } else {
+    Click ([int](($r2.Left + $r2.Right) / 2)) ([int](($r2.Top + $r2.Bottom) / 2)) $false
+    Start-Sleep -Milliseconds 1500
+    $ours = [Iperon.Tray]::GetForegroundWindow() -eq $h1
+    Say ("2 tray click: visible {0}, foreground is ours {1}" -f [Iperon.Tray]::IsWindowVisible($h1), $ours)
+    Check ([Iperon.Tray]::IsWindowVisible($h1) -and $ours) "tray click shows the window and brings it to front"
+  }
+
+  # --- 3. меню ----------------------------------------------------------------
+  [void](Click-Icon $h1 $true)
+  Start-Sleep -Milliseconds 1500
+  $menu = (MenuWindow) -ne [IntPtr]::Zero
+  Say ("3 menu open: menu window {0}, foreground class '{1}'" -f $menu, (ForegroundClass))
+  Shot "3-menu"
+  Check $menu "right click opens the menu"
+  # Esc — только пока меню на месте: иначе клавиша ушла бы в чужое окно.
+  if ((MenuWindow) -ne [IntPtr]::Zero) { Press 0x1B; Start-Sleep -Milliseconds 800 }
+  [void](Set-Overflow $false)
+  Say ("3 after Esc: menu window {0}, processes {1}" -f ((MenuWindow) -ne [IntPtr]::Zero), (Procs))
+
+  # --- 4. «Завершить» из меню --------------------------------------------------
+  [void](Click-Icon $h1 $true)
+  Start-Sleep -Milliseconds 1500
+  $menu = (MenuWindow) -ne [IntPtr]::Zero
+  if ($menu -and [Iperon.Tray]::GetForegroundWindow() -eq $h1) {
+    Start-Sleep -Milliseconds 300
+    # Каждая клавиша — только пока меню на месте и активно наше окно (Вниз, Вниз, Enter).
+    foreach ($key in @(0x28, 0x28, 0x0D)) {
+      if (((MenuWindow) -eq [IntPtr]::Zero) -or ([Iperon.Tray]::GetForegroundWindow() -ne $h1)) { Say ("4 menu gone before key 0x{0:X}" -f $key); break }
+      Press $key
+      Start-Sleep -Milliseconds 300
+    }
+    $exited = $p1.WaitForExit(20000)
+    Start-Sleep -Milliseconds 500
+    $code = "-"; if ($exited) { $code = $p1.ExitCode }
+    Say ("4 quit from menu: exited {0} (code {1}), processes {2}" -f $exited, $code, (Procs))
+    Check ($exited -and $code -eq 0) "Quit from the menu: process exits with code 0"
+  } else {
+    Say "4 quit from menu skipped: menu is not open or not ours"
+    Check $false "right click opens our menu for the keyboard"
+  }
+  if ((MenuWindow) -ne [IntPtr]::Zero) { Press 0x1B; Start-Sleep -Milliseconds 500 }
+  [void](Set-Overflow $false)
+  Get-Process -Id $p1.Id -ErrorAction SilentlyContinue | Stop-Process -Force
+  Start-Sleep -Milliseconds 800
+
+  # --- 5. автозапуск скрытым --------------------------------------------------
+  $p5 = Start-Iperon "--autostart"
+  $h5 = Find-Window $p5
+  if ($h5 -eq [IntPtr]::Zero) { Say "FAIL: no window object on autostart"; exit 1 }
+  Start-Sleep -Seconds 6
+  $p5.Refresh()
+  [void](Set-Overflow $true)
+  $info = TrayInfo
+  $r5 = IconRect $h5 $info
+  $p5.Refresh()
+  Say ("5 autostart after 6 s: visible {0}; toolbar buttons visible {1}, hidden {2} (before the first start {3}/{4}), processes {5}, cpu {6:N1} s" -f [Iperon.Tray]::IsWindowVisible($h5), $info.visible, $info.overflow, $base.visible, $base.overflow, (Procs), $p5.TotalProcessorTime.TotalSeconds)
+  Check ((-not [Iperon.Tray]::IsWindowVisible($h5)) -and (-not $p5.HasExited) -and ($null -ne $r5)) "autostart: window hidden, process alive, tray icon present"
+  Shot "5-autostart-hidden"
+  if ($null -ne $r5) { Click ([int](($r5.Left + $r5.Right) / 2)) ([int](($r5.Top + $r5.Bottom) / 2)) $false } else { [void](Set-Overflow $false) }
+  Start-Sleep -Milliseconds 2000
+  $ours = [Iperon.Tray]::GetForegroundWindow() -eq $h5
+  Say ("5 tray click: visible {0}, foreground is ours {1}, processes {2}" -f [Iperon.Tray]::IsWindowVisible($h5), $ours, (Procs))
+  Shot "5-autostart-shown"
+  Check ([Iperon.Tray]::IsWindowVisible($h5) -and $ours) "autostart: tray click shows the window"
+  [void](Set-Overflow $false)
+  Get-Process -Id $p5.Id -ErrorAction SilentlyContinue | Stop-Process -Force
+  Start-Sleep -Milliseconds 800
+  Say ("5 app closed: processes {0}" -f (Procs))
+
+  # --- 6. журнал --------------------------------------------------------------
+  # Только то, что дописано с начала прогона (смещение файла до старта), а не
+  # весь журнал с границей «по минуте».
+  $run = @()
+  if (Test-Path $log) {
+    $fs = [IO.File]::Open($log, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+    try {
+      [void]$fs.Seek($logOffset, [IO.SeekOrigin]::Begin)
+      $reader = New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8)
+      $run = @($reader.ReadToEnd() -split "`r?`n" | Where-Object { $_ })
+    } finally { $fs.Dispose() }
+  }
+  if ($run.Count) {
+    $errors = @($run | Select-String -Pattern "MissingPlugin|desktop: |Unhandled Exception|\[exception\]|\[error\]")
+    Say ("6 log: {0} lines of this run, channel/desktop errors: {1}" -f $run.Count, $errors.Count)
+    $errors | Select-Object -First 8 | ForEach-Object { Say ("6   " + $_.Line.Trim()) }
+    Check ($errors.Count -eq 0) "no channel/desktop errors in the log of this run"
+  } else { Say "6 log: nothing new at $log" }
+  Say ("done in {0:N0} s, failed {1}" -f $sw.Elapsed.TotalSeconds, $script:failed)
+} finally {
+  # Меню, оставшееся открытым, закрываем только если оно всё ещё наше.
+  if (((MenuWindow) -ne [IntPtr]::Zero) -and ([Iperon.Tray]::GetForegroundWindow() -eq $h1)) { Press 0x1B }
+  [void](Set-Overflow $false)
+  Stop-Started
+}
+if ($script:failed) { exit 1 }

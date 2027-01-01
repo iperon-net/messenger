@@ -45,9 +45,11 @@ them — it has no toolchain. Plan: `docs/plans/39-windows-client.md`.
 ### Prepare the laptop (once, elevated PowerShell)
 
 ```powershell
-# OpenSSH server (autostart, firewall rule, PowerShell as the default shell) and the agent key
+# OpenSSH server (autostart, firewall rule, PowerShell as the default shell) and the agent key.
+# The agent key goes to administrators_authorized_keys too: the SSH account is an administrator.
 scripts\windows_pc_setup.ps1 -AgentKey "ssh-ed25519 AAAA..."
-# Tools for launching and capturing, and a static ffmpeg for the captures
+# Tools for launching and capturing, and a static ffmpeg for the captures (the
+# gyan.dev build is pinned by version and SHA-256, like Inno Setup in CI)
 copy scripts\windows_laptop\* C:\iperon\tools\
 powershell -ExecutionPolicy Bypass -File C:\iperon\tools\install-ffmpeg.ps1
 ```
@@ -74,6 +76,23 @@ of the app log (`%APPDATA%\net.iperon\Iperon\logs\iperon.log`);
 `-KeepRunning` leaves the app open. `inspect.ps1` (through
 `run-in-session.ps1 -Script`) dumps the window tree.
 
+- The laptop is shared with a person. The scripts stop and start only builds
+  under `C:\iperon\builds` (and the toast harness): an Iperon started from
+  elsewhere is left alone — a scenario then fails honestly at its first
+  launch (the second copy only shows the running one's window).
+  `run-in-session.ps1` refuses to run when the console session belongs to
+  another user, and when the script has not started writing its status file
+  within `-TimeoutSeconds` it stops the task and the test processes instead
+  of leaving them on the screen. A failed scenario closes the apps it started.
+- Run one script at a time: the task name and the output files are shared.
+- `install-build.ps1 -Dir` takes a plain directory name; the ZIP is extracted
+  into `<Dir>.new` and swapped in, so a failed extraction leaves the previous
+  build in place.
+- A status file appears with its first line, not at the end: the last line
+  (`done in … s`, `failed N, done in … s`) is the end; `check-window.ps1`,
+  `check-tray.ps1` and `check-notifications.ps1` exit with code 1 when a
+  check fails.
+
 ### Window and desktop channel check
 
 `check-window.ps1` runs the window scenario of the desktop channel in the
@@ -83,8 +102,10 @@ system theme — for that the system theme is switched to dark and back),
 move/resize saved to `HKCU\Software\Iperon\Window`, the close button hiding
 the window while the process stays, a second launch raising it, placement and
 the maximized state restored after a restart, `WM_ENDSESSION` quitting, and
-the app log free of channel errors. It starts by killing Iperon and deleting
-the saved placement; the app is closed when it ends.
+the app log free of channel errors. It starts by closing the builds from
+`C:\iperon\builds` and deleting the saved placement (the previous values of
+`HKCU\Software\Iperon\Window` are restored when it ends); the app is closed
+when it ends, also on an error. The expectations of steps 3–8 are checks.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File C:\iperon\tools\run-in-session.ps1 -Script C:\iperon\tools\check-window.ps1 -LaunchArgs "-Exe C:\iperon\builds\dev-<run-id>\Iperon.exe -StatusFile C:\iperon\out\window\status.txt" -TimeoutSeconds 280
@@ -108,7 +129,19 @@ with `--autostart` keeps the window hidden, and the app log is free of
 channel errors. The screenshots show the icon in the overflow with its
 «Iperon» tooltip. Check the tray on an Explorer started at logon: after a
 scripted restart (`Stop-Process explorer` + `explorer.exe`) the laptop's
-tray accepted `NIM_ADD` but showed no new icons.
+tray accepted `NIM_ADD` but showed no new icons. The window is looked up by
+the PID of the process the script started, keys go only to a menu that is
+still open with our window in front, and the expectations of steps 2–6 are
+checks.
+
+### Runner syntax check
+
+`scripts/windows_runner_syntax_check.sh` compiles `windows/runner/*.cpp` with
+mingw-w64 against the engine headers from the Flutter cache (on macOS the
+`windows-arm64` ones do): a typo costs seconds here against a 6–10 minute CI
+run (`RRF_ZEROONFAIL` for `RRF_ZEROONFAILURE` was caught this way). It does
+not replace the CI build — MSVC's own warnings (`/W4 /WX`) are invisible to
+mingw.
 
 ### Notification check
 
@@ -159,7 +192,11 @@ opened by the tray button. The last line is `failed N, done in … s`.
   removes it afterwards; `-AppId` takes another probe AUMID (the script
   refuses the app's own `net.iperon.messenger`, whose notifications it
   would clear), `-WithShortcut` adds a Start-menu shortcut with the
-  AUMID, as the installer makes.
+  AUMID, as the installer makes. Started by hand, the harness defaults to
+  `net.iperon.toastprobe.harness`, never to the app's AUMID.
+- The harness writes `ready` only after its preparation succeeded (an
+  `error …` line otherwise) and exits by itself after 10 minutes without
+  commands, so a crashed scenario does not leave it with live banners.
 - A tap on a toast inside the Action Center raises no event in the
   showing process and launches nothing without a COM activator
   (`INotificationActivationCallback`): the scenario only records it
@@ -209,10 +246,18 @@ powershell -ExecutionPolicy Bypass -File C:\iperon\tools\iss-compile.ps1 -Source
 powershell -ExecutionPolicy Bypass -File C:\iperon\tools\iss-test.ps1 -Mode Install   # or Uninstall
 ```
 
+The installer's AppId is the real one, so `-Mode Uninstall` removes only the
+installation that `-Mode Install` made (a marker file in `C:\iperon\out`) and
+refuses to touch one it did not; an installation found before `-Mode Install`
+is reported and updated. Non-zero exit codes of the installers fail the
+scripts.
+
 ### Screenshots
 
 The screenshots (`C:\iperon\out\<Prefix>-<seconds>.png`) are **Desktop
-Duplication** captures (ffmpeg `ddagrab`). Do not judge rendering by GDI
+Duplication** captures (ffmpeg `ddagrab`) of the whole screen — whatever is
+on it; another reason to run the scenarios only on an idle laptop. Do not
+judge rendering by GDI
 (`CopyFromScreen`, `PrintWindow`): it returns a Flutter window's client area
 blank and can stop showing application windows altogether — that is how the
 client once looked "empty" on this laptop. Desktop Duplication needs an active

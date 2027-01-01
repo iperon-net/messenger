@@ -13,6 +13,11 @@
 #   -TimeoutSeconds  сколько ждать статус-файл
 param([Parameter(Mandatory = $true)] [string] $LaunchArgs, [int] $TimeoutSeconds = 120, [string] $Script = "C:\iperon\tools\launch.ps1")
 $ErrorActionPreference = "Stop"
+# Сценарий кликает мышью и клавиатурой на рабочем столе того, кто вошёл в
+# систему. Ноутбук общий: чужой рабочий стол — не наш, останавливаемся.
+$console = (Get-CimInstance Win32_ComputerSystem).UserName
+if (-not $console) { throw "nobody is logged on at the console: the script has no desktop to run in" }
+if ((($console -split "\\")[-1]) -ne $env:USERNAME) { throw "the console session belongs to $console, this SSH session to $env:USERNAME: the script would run in someone else's desktop" }
 $task = "IperonLaunch"
 $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File $Script $LaunchArgs"
 # Имя пользователя — из Win32_ComputerSystem: по SSH USERDOMAIN даёт WORKGROUP,
@@ -25,5 +30,10 @@ if ($LaunchArgs -match '-StatusFile (\S+)') {
   $file = $Matches[1]
   $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
   while (-not (Test-Path $file) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
-  if (Test-Path $file) { Get-Content $file } else { "no status file after $TimeoutSeconds s; task: " + (Get-ScheduledTask -TaskName $task | Get-ScheduledTaskInfo | Select-Object -ExpandProperty LastTaskResult) }
+  if (Test-Path $file) { Get-Content $file; return }
+  # Не начал писать статус — задача (или приложение в ней) зависла: остановить
+  # её и процессы тестовых сборок, иначе они остаются на экране ноутбука.
+  Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
+  Get-Process Iperon, sample, toast-harness -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "C:\iperon\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+  throw "no status file after $TimeoutSeconds s: task stopped, last result " + (Get-ScheduledTask -TaskName $task | Get-ScheduledTaskInfo | Select-Object -ExpandProperty LastTaskResult)
 }

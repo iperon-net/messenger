@@ -5,9 +5,20 @@
 param([Parameter(Mandatory = $true)] [string] $Zip, [Parameter(Mandatory = $true)] [string] $Dir)
 $ErrorActionPreference = "Stop"
 New-Item -ItemType Directory -Path "C:\iperon\tools", "C:\iperon\out", "C:\iperon\builds", "C:\iperon\in" -Force | Out-Null
-if (-not [IO.Path]::IsPathRooted($Dir)) { $Dir = Join-Path "C:\iperon\builds" $Dir }
-if (Test-Path $Dir) { Remove-Item $Dir -Recurse -Force }
-Expand-Archive -Path $Zip -DestinationPath $Dir
+# Каталог сборки — только имя под C:\iperon\builds: старая сборка удаляется, и путь
+# «..» или абсолютный не должен увести удаление куда-то ещё.
+if ($Dir -match '[\\/:*?"<>|]' -or $Dir -eq "." -or $Dir -eq "..") { throw "Dir must be a plain directory name under C:\iperon\builds, got '$Dir'" }
+$Dir = Join-Path "C:\iperon\builds" $Dir
+# Распаковка — во временный каталог: не удалась — прежняя сборка остаётся на месте.
+$temp = "$Dir.new"
+foreach ($old in @($temp, $Dir)) {
+  if (Test-Path -LiteralPath $old) {
+    if ((Get-Item -LiteralPath $old -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$old is a link (reparse point): refusing to delete" }
+    Remove-Item -LiteralPath $old -Recurse -Force
+  }
+}
+Expand-Archive -Path $Zip -DestinationPath $temp
+Rename-Item -LiteralPath $temp -NewName (Split-Path $Dir -Leaf)
 $files = Get-ChildItem $Dir -Recurse -File
 "unzipped: {0} files, {1:N1} MB -> {2}" -f $files.Count, (($files | Measure-Object Length -Sum).Sum / 1MB), $Dir
 $exe = Join-Path $Dir "Iperon.exe"

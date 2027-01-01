@@ -38,38 +38,42 @@ $start = @{ FilePath = $Exe; WorkingDirectory = (Split-Path $Exe); PassThru = $t
 if ($ExeArgs) { $start.ArgumentList = $ExeArgs }
 $sw = [Diagnostics.Stopwatch]::StartNew()
 $p = Start-Process @start
-$status = "exe: $Exe`npid: $($p.Id), session: $($p.SessionId)"
-# Раннер показывает окно только после первого кадра (SetNextFrameCallback ->
-# Show), поэтому появление окна = первый кадр нарисован.
-$deadline = (Get-Date).AddSeconds(60)
-while (-not $p.MainWindowHandle -and (Get-Date) -lt $deadline -and -not $p.HasExited) { Start-Sleep -Milliseconds 100; $p.Refresh() }
-$status += "`nwindow handle after {0:N1} s" -f $sw.Elapsed.TotalSeconds
-foreach ($w in ($Waits -split "," | ForEach-Object { [int]$_.Trim() })) {
-  $left = $w * 1000 - $sw.ElapsedMilliseconds
-  if ($left -gt 0) { Start-Sleep -Milliseconds $left }
-  $p.Refresh()
-  $line = "t={0} s: " -f $w
-  if ($p.HasExited) { $line += "exited, code $($p.ExitCode)" }
-  else { $line += "window '$($p.MainWindowTitle)', responding $($p.Responding), cpu {0:N1} s, memory {1:N0} MB" -f $p.TotalProcessorTime.TotalSeconds, ($p.WorkingSet64 / 1MB) }
-  if (-not $p.HasExited) {
-    $shot = Join-Path $out ("{0}-{1}.png" -f $Prefix, $w)
-    if (Test-Path $Ffmpeg) {
-      # stderr нативной команды при Stop становится завершающей ошибкой (PS 5.1).
-      $ErrorActionPreference = "Continue"
-      $t = & $Ffmpeg -hide_banner -loglevel error -y -f lavfi -i "ddagrab=output_idx=0:framerate=2" -frames:v 1 -update 1 -vf "hwdownload,format=bgra" $shot 2>&1
-      $ErrorActionPreference = "Stop"
-      $line += ", shot $shot"
-      if ($LASTEXITCODE -ne 0) {
-        $line += " (ffmpeg exit ${LASTEXITCODE}: $t)"
-        # Дисплей не активен (крышка закрыта, дисплей выключен) - DuplicateOutput даёт E_ACCESSDENIED.
-        if ("$t" -match "access denied") { $line += " [display inactive: lid closed?]" }
+try {
+  $status = "exe: $Exe`npid: $($p.Id), session: $($p.SessionId)"
+  # Раннер показывает окно только после первого кадра (SetNextFrameCallback ->
+  # Show), поэтому появление окна = первый кадр нарисован.
+  $deadline = (Get-Date).AddSeconds(60)
+  while (-not $p.MainWindowHandle -and (Get-Date) -lt $deadline -and -not $p.HasExited) { Start-Sleep -Milliseconds 100; $p.Refresh() }
+  $status += "`nwindow handle after {0:N1} s" -f $sw.Elapsed.TotalSeconds
+  foreach ($w in ($Waits -split "," | ForEach-Object { [int]$_.Trim() })) {
+    $left = $w * 1000 - $sw.ElapsedMilliseconds
+    if ($left -gt 0) { Start-Sleep -Milliseconds $left }
+    $p.Refresh()
+    $line = "t={0} s: " -f $w
+    if ($p.HasExited) { $line += "exited, code $($p.ExitCode)" }
+    else { $line += "window '$($p.MainWindowTitle)', responding $($p.Responding), cpu {0:N1} s, memory {1:N0} MB" -f $p.TotalProcessorTime.TotalSeconds, ($p.WorkingSet64 / 1MB) }
+    if (-not $p.HasExited) {
+      $shot = Join-Path $out ("{0}-{1}.png" -f $Prefix, $w)
+      if (Test-Path $Ffmpeg) {
+        # stderr нативной команды при Stop становится завершающей ошибкой (PS 5.1).
+        $ErrorActionPreference = "Continue"
+        $t = & $Ffmpeg -hide_banner -loglevel error -y -f lavfi -i "ddagrab=output_idx=0:framerate=2" -frames:v 1 -update 1 -vf "hwdownload,format=bgra" $shot 2>&1
+        $ErrorActionPreference = "Stop"
+        $line += ", shot $shot"
+        if ($LASTEXITCODE -ne 0) {
+          $line += " (ffmpeg exit ${LASTEXITCODE}: $t)"
+          # Дисплей не активен (крышка закрыта, дисплей выключен) - DuplicateOutput даёт E_ACCESSDENIED.
+          if ("$t" -match "access denied") { $line += " [display inactive: lid closed?]" }
+        }
+      } else {
+        $line += ", no screenshot: ffmpeg not found at $Ffmpeg (install-ffmpeg.ps1)"
       }
-    } else {
-      $line += ", no screenshot: ffmpeg not found at $Ffmpeg (install-ffmpeg.ps1)"
     }
+    $status += "`n$line"
+    if ($p.HasExited) { break }
   }
-  $status += "`n$line"
-  if ($p.HasExited) { break }
+} finally {
+  # Ошибка сценария не оставляет приложение на экране ноутбука; статус пишется и при ошибке.
+  if (-not $KeepRunning -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; $status += "`nstopped" }
+  $status | Set-Content -Path $StatusFile -Encoding ASCII
 }
-if (-not $KeepRunning -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force; $status += "`nstopped" }
-$status | Set-Content -Path $StatusFile -Encoding ASCII

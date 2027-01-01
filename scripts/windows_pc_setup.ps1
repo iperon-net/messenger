@@ -92,6 +92,7 @@ if ($WithToolchain) {
   Write-Host "== Git"
   if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Install-Winget "Git.Git" }
   git config --system core.longpaths true
+  if ($LASTEXITCODE -ne 0) { throw "git config failed with code $LASTEXITCODE" }
 
   Write-Host "== Visual Studio 2022 ($VisualStudio)"
   $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -108,6 +109,8 @@ if ($WithToolchain) {
   if (-not (Test-Path (Join-Path $flutterBin "flutter.bat"))) {
     New-Item -ItemType Directory -Path (Split-Path $FlutterDir) -Force | Out-Null
     git clone --depth 1 --branch $FlutterVersion https://github.com/flutter/flutter.git $FlutterDir
+    # Не склонировалось — PATH не трогаем и дальше не идём.
+    if ($LASTEXITCODE -ne 0) { throw "git clone flutter failed with code $LASTEXITCODE" }
   }
   $userPath = @([Environment]::GetEnvironmentVariable("Path", "User") -split ";" | Where-Object { $_ })
   if ($userPath -notcontains $flutterBin) {
@@ -116,6 +119,7 @@ if ($WithToolchain) {
   Refresh-Path
 
   & (Join-Path $flutterBin "flutter.bat") precache --windows
+  if ($LASTEXITCODE -ne 0) { throw "flutter precache --windows failed with code $LASTEXITCODE" }
   Write-Host "== flutter doctor (сборке нужны пункты Flutter, Windows и Visual Studio)"
   & (Join-Path $flutterBin "flutter.bat") doctor
 }

@@ -19,6 +19,10 @@ $iscc = Get-ChildItem "${env:ProgramFiles(x86)}", "$env:ProgramFiles" -Directory
   ForEach-Object { Join-Path $_.FullName "ISCC.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "ISCC.exe not found (install-inno-setup.ps1)" }
 if (-not (Test-Path (Join-Path $Source "Iperon.exe"))) { throw "no Iperon.exe under $Source" }
+$output = "$tree\build\windows\installer\IperonSetup.exe"
+# Прежний установщик убирается до компиляции: иначе после ошибки следующий тест
+# поставил бы старую сборку.
+if (Test-Path $output) { Remove-Item $output -Force }
 New-Item -ItemType Directory -Path "$tree\windows\installer", "$tree\windows\runner\resources" -Force | Out-Null
 Copy-Item "C:\iperon\tools\Iperon.iss" "$tree\windows\installer\Iperon.iss" -Force
 $ico = "$tree\windows\runner\resources\app_icon.ico"
@@ -29,5 +33,6 @@ if (-not (Test-Path $ico)) {
 }
 $ErrorActionPreference = "Continue"
 & $iscc "/Qp" "/DMyAppVersion=$Version" "/DMyAppVersionNumber=$VersionNumber" "/DSourceDir=$Source" "$tree\windows\installer\Iperon.iss" 2>&1 | ForEach-Object { "$_" }
-"iscc exit $LASTEXITCODE"
-Get-ChildItem "$tree\build\windows\installer" -File -ErrorAction SilentlyContinue | ForEach-Object { "{0} {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
+if ($LASTEXITCODE -ne 0) { throw "ISCC failed with code $LASTEXITCODE" }
+if (-not (Test-Path $output)) { throw "ISCC produced no $output" }
+Get-ChildItem "$tree\build\windows\installer" -File | ForEach-Object { "{0} {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }

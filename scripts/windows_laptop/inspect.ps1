@@ -61,9 +61,10 @@ public static class WinEnum {
     $lines.Add("TOP " + [WinEnum]::Describe($t))
     foreach ($c in [WinEnum]::Children($t)) { $lines.Add("  CHILD " + [WinEnum]::Describe($c)) }
   }
-  if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
 } catch {
   $lines.Add("ERROR: " + $_.Exception.Message + " (line " + $_.InvocationInfo.ScriptLineNumber + ")")
 } finally {
+  # Ошибка сценария не оставляет приложение на экране ноутбука.
+  if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
   $lines | Set-Content -Path $StatusFile -Encoding ASCII
 }

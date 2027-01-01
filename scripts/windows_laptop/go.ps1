@@ -20,7 +20,8 @@ $dir = "C:\iperon\builds\$Build"
 $exe = Join-Path $dir "Iperon.exe"
 if (-not (Test-Path $exe)) { $exe = Get-ChildItem $dir -Filter *.exe | Select-Object -First 1 -ExpandProperty FullName }
 if (-not $exe -or -not (Test-Path $exe)) { throw "no exe under $dir" }
-Get-Process Iperon, sample -ErrorAction SilentlyContinue | Stop-Process -Force
+# Только сборки из C:\iperon\builds: ноутбук общий, приложение, запущенное не из них, не трогаем.
+Get-Process Iperon, sample -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "C:\iperon\builds\*" } | Stop-Process -Force
 $launchArgs = "-Exe $exe -Waits $Waits -Prefix $Prefix -StatusFile C:\iperon\out\status.txt"
 if ($KeepRunning) { $launchArgs += " -KeepRunning" }
 if ($ExeArgs) { $launchArgs += " -ExeArgs `"$ExeArgs`"" }

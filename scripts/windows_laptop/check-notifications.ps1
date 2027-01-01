@@ -397,7 +397,9 @@ function Start-Server {
   $script:server = Start-Process $Harness -ArgumentList "serve", $Dir, $AppId -WindowStyle Hidden -PassThru
   $script:number = 0
   $deadline = (Get-Date).AddSeconds(10)
-  while ((Get-Date) -lt $deadline -and -not ((Test-Path $script:st) -and @(Get-Content $script:st -Encoding UTF8 | Where-Object { $_.StartsWith("ready") }).Count)) { Start-Sleep -Milliseconds 100 }
+  # «error …» — харнесс не подготовился (COM, файлы): ждать дальше нечего.
+  while ((Get-Date) -lt $deadline -and -not ((Test-Path $script:st) -and @(Get-Content $script:st -Encoding UTF8 | Where-Object { $_.StartsWith("ready") -or $_.StartsWith("error ") }).Count)) { Start-Sleep -Milliseconds 100 }
+  if ((Test-Path $script:st) -and @(Get-Content $script:st -Encoding UTF8 | Where-Object { $_.StartsWith("error ") }).Count) { Get-Content $script:st -Encoding UTF8 | ForEach-Object { Say ("harness: " + $_) } }
   Check ((Test-Path $script:st) -and (@(Get-Content $script:st -Encoding UTF8 | Where-Object { $_.StartsWith("ready") }).Count -eq 1)) "harness ready (pid $($script:server.Id))"
   [void](Cmd "clear")
 }

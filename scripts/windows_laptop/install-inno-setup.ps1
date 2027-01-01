@@ -16,6 +16,7 @@ if (-not $iscc) {
   $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
   if ($hash -ne "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c") { throw "SHA256 mismatch: $hash" }
   $setup = Start-Process -FilePath $exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-" -Wait -PassThru
+  if ($setup.ExitCode -ne 0) { throw "inno setup install exit code $($setup.ExitCode)" }
   "inno setup install exit code: $($setup.ExitCode)"
   $iscc = Get-ChildItem "${env:ProgramFiles(x86)}", "$env:ProgramFiles" -Directory -Filter "Inno Setup*" |
     ForEach-Object { Join-Path $_.FullName "ISCC.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
