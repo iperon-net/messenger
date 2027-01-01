@@ -7,10 +7,12 @@
 #include <shellapi.h>
 #include <shlobj.h>
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
 
+#include "app_user_model_id.h"
 #include "flutter_window.h"
 #include "launch_at_login.h"
 #include "settings.h"
@@ -149,6 +151,61 @@ DesktopChannel::DesktopChannel(flutter::BinaryMessenger* messenger,
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
                  result) { Handle(call, std::move(result)); });
+  // Сборка без установщика (ярлыка «Пуска» с AUMID нет): без записи в реестре
+  // система молча не показывает уведомления.
+  toast::ToastNotifier::EnsureRegistered(kAppUserModelId, L"Iperon");
+  toast_message_ = RegisterWindowMessageW(L"Iperon.ToastEvent");
+  // События приходят на потоке WinRT: в окно, а оттуда — на потоке платформы.
+  std::function<void(const toast::Event&)> forward = [](const toast::Event&) {};
+  if (toast_message_ != 0) {
+    forward = [this](const toast::Event& event) {
+      PostMessageW(window_->GetHandle(), toast_message_, 0,
+                   reinterpret_cast<LPARAM>(new toast::Event(event)));
+    };
+  }
+  toasts_ = std::make_unique<toast::ToastNotifier>(std::move(forward),
+                                                   kAppUserModelId);
+}
+
+bool DesktopChannel::HandleMessage(UINT message, LPARAM lparam) {
+  if (message != toast_message_) {
+    return false;
+  }
+  const std::unique_ptr<const toast::Event> event(
+      reinterpret_cast<const toast::Event*>(lparam));
+  OnToastEvent(*event);
+  return true;
+}
+
+void DesktopChannel::OnToastEvent(const toast::Event& event) {
+  EncodableMap args;
+  switch (event.kind) {
+    // Тап: окно вперёд и маршрут в Dart — как на macOS.
+    case toast::Event::Kind::Activated:
+      window_->ShowAndActivate(false);
+      if (!event.route.empty()) {
+        args[EncodableValue("route")] =
+            EncodableValue(Utf8FromUtf16(event.route.c_str()));
+        channel_.InvokeMethod(
+            "notificationTap",
+            std::make_unique<EncodableValue>(std::move(args)));
+      }
+      break;
+    // «Ответить»: текст уходит в Dart, окно не поднимается (уведомление
+    // система убрала сама).
+    case toast::Event::Kind::Reply:
+      args[EncodableValue("id")] =
+          EncodableValue(Utf8FromUtf16(event.id.c_str()));
+      args[EncodableValue("text")] =
+          EncodableValue(Utf8FromUtf16(event.text.c_str()));
+      channel_.InvokeMethod(
+          "notificationReply",
+          std::make_unique<EncodableValue>(std::move(args)));
+      break;
+    case toast::Event::Kind::Dismissed:
+    case toast::Event::Kind::Failed:
+      break;
+  }
 }
 
 void DesktopChannel::Handle(
@@ -210,6 +267,41 @@ void DesktopChannel::Handle(
     }
     window_->SetFrameTheme(dark);
     result->Success();
+  } else if (method == "showNotification") {
+    toast::Params params;
+    params.id = TextArg(args, "id");
+    params.title = TextArg(args, "title");
+    params.body = TextArg(args, "body");
+    params.route = TextArg(args, "route");
+    params.thread = TextArg(args, "thread");
+    // Без поля — со звуком, как на macOS.
+    const bool* sound = Arg<bool>(args, "sound");
+    params.sound = sound == nullptr || *sound;
+    params.reply = Flag(args, "reply");
+    params.reply_title = TextArg(args, "replyTitle");
+    // Уведомления выключены приложению в Параметрах — не показывать (на macOS
+    // add отказывает с ошибкой).
+    toast::Access access = toast::Access::Unknown;
+    const bool disabled = SUCCEEDED(toasts_->Setting(&access)) &&
+                          access == toast::Access::Denied;
+    result->Success(EncodableValue(
+        !disabled && SUCCEEDED(toasts_->Show(params))));
+  } else if (method == "removeNotification") {
+    toasts_->Remove(TextArg(args, "id"));
+    result->Success();
+  } else if (method == "requestNotifications") {
+    // Системного вопроса на Windows нет: включены ли уведомления приложению.
+    toast::Access access = toast::Access::Unknown;
+    result->Success(EncodableValue(SUCCEEDED(toasts_->Setting(&access)) &&
+                                   access == toast::Access::Granted));
+  } else if (method == "notificationSettings") {
+    toast::Access access = toast::Access::Unknown;
+    const HRESULT result_code = toasts_->Setting(&access);
+    // Статус без системного диалога: granted | denied. Не удалось спросить —
+    // «denied»: Dart предложит настройки.
+    const bool granted =
+        SUCCEEDED(result_code) && access == toast::Access::Granted;
+    result->Success(EncodableValue(granted ? "granted" : "denied"));
   } else if (method == "openPrivacySettings") {
     ShellExecuteW(window_->GetHandle(), L"open", PrivacyPage(args), nullptr,
                   nullptr, SW_SHOWNORMAL);
@@ -233,9 +325,9 @@ void DesktopChannel::Handle(
 
     // ---- Заглушки до своих шагов плана 39: не молчим, отвечаем тем, что для
     // Dart значит «функции в этой сборке нет». ----
-  } else if (method == "checkForUpdates" || method == "removeNotification" ||
-             method == "playTestSound" || method == "stopSound") {
-    // Уведомления — шаг 13, обновления — 17, звук — 19.
+  } else if (method == "checkForUpdates" || method == "playTestSound" ||
+             method == "stopSound") {
+    // Обновления — шаг 17, звук — 19.
     result->Success();
   } else if (method == "latestVersion") {
     // nil — автообновление выключено (debug, сборка без ключа; так же отвечает
@@ -244,13 +336,9 @@ void DesktopChannel::Handle(
   } else if (method == "showTextMenu") {
     // Нативного меню текста нет («позже»): Dart на Windows показывает своё.
     result->Success();
-  } else if (method == "showNotification" || method == "requestNotifications" ||
-             method == "updatesEnabled") {
-    // Не показано / не разрешено / обновитель не жив.
+  } else if (method == "updatesEnabled") {
+    // Обновитель не жив.
     result->Success(EncodableValue(false));
-  } else if (method == "notificationSettings") {
-    // Уведомлений нет (шаг 13) — «запрещено»: Dart предложит открыть настройки.
-    result->Success(EncodableValue("denied"));
   } else if (method == "audioOutputs") {
     // Динамики (WASAPI) — шаг 19: список пуст.
     result->Success(EncodableValue(EncodableList()));

@@ -5,9 +5,12 @@
 #include <flutter/encodable_value.h>
 #include <flutter/method_channel.h>
 #include <flutter/method_result.h>
+#include <windows.h>
 
 #include <memory>
 #include <string>
+
+#include "toast_notifier.h"
 
 class FlutterWindow;
 class TrayIcon;
@@ -16,23 +19,35 @@ class TrayIcon;
 // ширина списка чатов, бездействие пользователя, окно вперёд, тема рамки,
 // системные настройки. Зеркало — macos/Runner/MainFlutterWindow.swift.
 //
-// Отвечает на каждый метод контракта. То, чего в раннере ещё нет
-// (уведомления, обновления, звук — шаги 13–19 плана 39), отвечает честной
-// заглушкой — значением, которое для Dart значит «функции нет»: `Desktop
-// ._invoke` молчит при ошибке, а неответ повис бы навсегда.
+// Отвечает на каждый метод контракта. То, чего в раннере ещё нет (обновления,
+// звук — шаги 17–19 плана 39), отвечает честной заглушкой — значением, которое
+// для Dart значит «функции нет»: `Desktop._invoke` молчит при ошибке, а неответ
+// повис бы навсегда.
 class DesktopChannel {
  public:
   DesktopChannel(flutter::BinaryMessenger* messenger, FlutterWindow* window,
-                  TrayIcon* tray);
+                 TrayIcon* tray);
+
+  // Сообщение окна, относящееся к уведомлениям (события тостов приходят на
+  // потоке WinRT и передаются окну); true — сообщение обработано.
+  bool HandleMessage(UINT message, LPARAM lparam);
+
+  // Зарегистрированное сообщение «событие уведомления».
+  UINT toast_message() const { return toast_message_; }
 
  private:
   void Handle(
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
+  // Тап, «Ответить», … — на потоке окна ([HandleMessage]).
+  void OnToastEvent(const toast::Event& event);
+
   flutter::MethodChannel<flutter::EncodableValue> channel_;
   FlutterWindow* window_;
   TrayIcon* tray_;
+  std::unique_ptr<toast::ToastNotifier> toasts_;
+  UINT toast_message_ = 0;
 };
 
 #endif  // RUNNER_DESKTOP_CHANNEL_H_

@@ -320,6 +320,11 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       return 0;
     }
   }
+  // Уведомления: тап и «Ответить» приходят из системы через сообщение окна.
+  if (desktop_channel_ != nullptr &&
+      desktop_channel_->HandleMessage(message, lparam)) {
+    return 0;
+  }
 
   switch (message) {
     case WM_FONTCHANGE:

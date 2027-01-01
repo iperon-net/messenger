@@ -6,16 +6,12 @@
 #include <algorithm>
 #include <string>
 
+#include "app_user_model_id.h"
 #include "flutter_window.h"
 #include "utils.h"
 #include "win32_window.h"
 
 namespace {
-
-// AppUserModelID — идентичность приложения для Windows (тот же идентификатор,
-// что bundle id macOS). Без него панель задач и уведомления не связывают окно с
-// приложением; ярлык «Пуска» установщика несёт тот же AUMID.
-constexpr wchar_t kAppUserModelId[] = L"net.iperon.messenger";
 
 // Одна копия приложения в сеансе — второй запуск поднимает окно первой.
 // Имя то же, что AppMutex в windows/installer/Iperon.iss: так установщик

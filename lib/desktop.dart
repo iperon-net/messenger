@@ -93,7 +93,8 @@ abstract final class Desktop {
   /// окно вперёд). [thread] — группировка в Центре уведомлений (чат), [id] —
   /// повтор с тем же заменяет. [sound] — со звуком («Уведомления → Звук»);
   /// [reply] — с действием «Ответить» прямо в уведомлении
-  /// ([onNotificationReply]).
+  /// ([onNotificationReply]). Подпись кнопки на Windows берёт раннер из
+  /// [replyTitle] (язык приложения; на macOS — NSLocalizedString).
   static Future<void> showNotification({
     required String id,
     required String title,
@@ -103,6 +104,9 @@ abstract final class Desktop {
     bool sound = true,
     bool reply = false,
   }) async {
+    // Кнопка «Ответить» — на языке приложения: на macOS даёт NSLocalizedString,
+    // на Windows подпись передаёт здесь (у раннера нет своих локалей).
+    final replyTitle = reply ? LocaleSettings.instance.currentTranslations.screenChat.reply : null;
     await _invoke<bool>('showNotification', {
       'id': id,
       'title': title,
@@ -111,6 +115,7 @@ abstract final class Desktop {
       'thread': ?thread,
       'sound': sound,
       'reply': reply,
+      'replyTitle': ?replyTitle,
     });
     // Значок в Dock подпрыгнет один раз (как у Telegram).
     await _invoke<void>('requestAttention');

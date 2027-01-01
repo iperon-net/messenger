@@ -13,6 +13,7 @@ add_executable(${BINARY_NAME} WIN32
   "launch_at_login.cpp"
   "main.cpp"
   "settings.cpp"
+  "toast_notifier.cpp"
   "tray_icon.cpp"
   "utils.cpp"
   "win32_window.cpp"
@@ -59,6 +60,8 @@ target_link_libraries(${BINARY_NAME} PRIVATE "advapi32.lib")
 # ITaskbarList3: GUID интерфейсов из uuid.lib).
 target_link_libraries(${BINARY_NAME} PRIVATE "gdiplus.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "uuid.lib")
+# Уведомления (toast_notifier.cpp): активация классов WinRT, HSTRING.
+target_link_libraries(${BINARY_NAME} PRIVATE "runtimeobject.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

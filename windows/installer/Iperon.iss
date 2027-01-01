@@ -85,5 +85,12 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "*.lib,*.exp"; Flags: igno
 Name: "{autoprograms}\Iperon"; Filename: "{app}\Iperon.exe"; AppUserModelID: "{#AppUserModelId}"
 Name: "{autodesktop}\Iperon"; Filename: "{app}\Iperon.exe"; Tasks: desktopicon; AppUserModelID: "{#AppUserModelId}"
 
+; AUMID известен системе по ярлыку «Пуска»; эта запись — тот же AUMID для
+; уведомлений (Windows 10 1709+). Раннер пишет её же для сборки без установщика
+; (windows/runner/toast_notifier.cpp), здесь — чтобы удаление её убирало.
+[Registry]
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\{#AppUserModelId}"; ValueType: string; ValueName: "DisplayName"; ValueData: "Iperon"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\{#AppUserModelId}"; ValueType: string; ValueName: "IconUri"; ValueData: "{app}\Iperon.exe"; Flags: uninsdeletekey
+
 [Run]
 Filename: "{app}\Iperon.exe"; Description: "{cm:LaunchProgram,Iperon}"; Flags: nowait postinstall skipifsilent
