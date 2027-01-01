@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -143,13 +145,33 @@ class AppUpdateGate extends StatefulWidget {
 class _AppUpdateGateState extends State<AppUpdateGate> {
   final _settings = getIt.get<Settings>();
   String? _version;
+  // Плагин не ответил (пустая версия — [Utils.packageInfo] не бросает): это
+  // «неизвестно», а не «версия свежая», иначе слой молчит до перезапуска.
+  // Перечитываем с паузами, последняя — навсегда.
+  static const _retryDelays = [Duration(seconds: 5), Duration(seconds: 30), Duration(minutes: 5)];
+  int _attempt = 0;
+  Timer? _retry;
 
   @override
   void initState() {
     super.initState();
-    getIt.get<Utils>().packageInfo().then((info) {
-      if (mounted) setState(() => _version = info.appVersion);
-    });
+    unawaited(_readVersion());
+  }
+
+  @override
+  void dispose() {
+    _retry?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _readVersion() async {
+    final info = await getIt.get<Utils>().packageInfo();
+    if (!mounted) return;
+    setState(() => _version = info.appVersion);
+    if (info.appVersion.isEmpty) {
+      _retry?.cancel();
+      _retry = Timer(_retryDelays[math.min(_attempt++, _retryDelays.length - 1)], () => unawaited(_readVersion()));
+    }
   }
 
   @override
