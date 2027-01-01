@@ -139,6 +139,24 @@ void main() {
       expect((out.width, out.height), (64, 32));
     });
 
+    test('анимированный APNG: в JPEG идёт первый кадр', () {
+      final anim = img.Image(width: 16, height: 16);
+      for (final pixel in anim) {
+        pixel.setRgb(255, 0, 0);
+      }
+      final second = img.Image(width: 16, height: 16);
+      for (final pixel in second) {
+        pixel.setRgb(0, 0, 255);
+      }
+      anim.addFrame(second);
+
+      final out = img.decodeJpg(compressJpegInDart(img.encodePng(anim, singleFrame: false), minWidth: 16, minHeight: 16, quality: 95)!)!;
+
+      expect((out.width, out.height), (16, 16));
+      expect(out.getPixel(8, 8).r, close(255));
+      expect(out.getPixel(8, 8).b, close(0));
+    });
+
     test('ICC-профиль исходника остаётся', () {
       final profile = Uint8List.fromList(List.generate(64, (i) => i));
       final png = halves(8, 8)..iccProfile = img.IccProfile('test', img.IccProfileCompression.none, profile);

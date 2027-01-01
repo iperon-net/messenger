@@ -108,7 +108,9 @@ Uint8List? compressJpegInDart(
   required int quality,
   bool autoCorrectionAngle = true,
 }) {
-  var image = img.decodeImage(bytes);
+  // Только первый кадр: в JPEG всё равно идёт один, а анимированные WebP и
+  // APNG декодировались бы (и пережимались) покадрово целиком.
+  var image = img.decodeImage(bytes, frame: 0);
   if (image == null) return null;
   if (autoCorrectionAngle && image.exif.imageIfd.hasOrientation) image = img.bakeOrientation(image);
   image = _fit(image, minWidth, minHeight);
