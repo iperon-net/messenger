@@ -141,10 +141,10 @@ opened by the tray button. The last line is `failed N, done in … s`.
 - Banners never disappear by themselves on this laptop and stay after a
   tap, so nothing in the scenario waits for that; the mouse is parked
   away from the banner (a hovered banner stays too).
-- The first tap on a banner shown right after the host restart was
-  swallowed in 3 of 5 runs and the second one always worked; the
-  scenario taps twice at most and prints the attempt count. The cause is
-  unknown; the early probes without host restarts never missed.
+- A click whose coordinates were read while the banner was still
+  sliding in missed (3 of 5 first taps; the second tap always worked).
+  The script waits until the banner's rectangle stops changing, taps
+  twice at most and prints the attempt count.
 - «Не беспокоить» (Focus assist) hides banners: toasts go straight to
   the Action Center and the banner cases fail. Check the tile in the
   Action Center before blaming the code.
