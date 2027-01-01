@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -204,8 +205,8 @@ class MediaFiles {
   static final _exported = <String, String>{};
 
   /// Копия [file] в папку загрузок для «Открыть» / «Показать в Finder»:
-  /// сделанная в этот запуск (ещё на месте), там же файл с этим именем и
-  /// размером (скачан раньше) или новая. `null` — не вышло.
+  /// сделанная в этот запуск (ещё на месте), там же такой же файл (скачан
+  /// раньше) или новая. `null` — не вышло.
   static Future<String?> _downloaded(MediaFile file) async {
     try {
       final dir = await _downloadsDir();
@@ -214,7 +215,7 @@ class MediaFiles {
       final known = _exported[file.path];
       if (known != null && p.dirname(known) == dir.path && await File(known).exists()) return known;
       final same = File(p.join(dir.path, _exportName(file)));
-      if (await same.exists() && await same.length() == await File(file.path).length()) {
+      if (await _sameFile(File(file.path), same)) {
         return _exported[file.path] = same.path;
       }
       final path = await _copyUnique(file, dir);
@@ -251,15 +252,93 @@ class MediaFiles {
 
   static String _exportName(MediaFile file) => safeName(file.name).isEmpty ? p.basename(file.path) : safeName(file.name);
 
-  /// Копия [file] в [dir]; занятое имя — «имя (1).ext».
+  /// Сколько байт сравнивается у двух файлов с одним именем: у вложений это
+  /// всегда хватает, а гигабайтовое видео не читается целиком ради «Открыть».
+  static const _compareBytes = 8 * 1024 * 1024;
+
+  /// [copy] — тот же файл, что [source]: размер и первые [_compareBytes]
+  /// байта совпадают (нет такого — тоже `false`). Совпадения имени и размера
+  /// мало: имя нормализуется ([safeName]), и под «photo.jpg» в загрузках мог
+  /// оказаться чужой файл.
+  static Future<bool> _sameFile(File source, File copy) async {
+    try {
+      final a = await source.open(), b = await copy.open();
+      try {
+        if (await a.length() != await b.length()) return false;
+        var left = _compareBytes;
+        while (left > 0) {
+          final chunk = await a.read(math.min(left, 256 * 1024));
+          if (chunk.isEmpty) return true;
+          final other = await b.read(chunk.length);
+          if (other.length != chunk.length) return false;
+          for (var i = 0; i < chunk.length; i++) {
+            if (chunk[i] != other[i]) return false;
+          }
+          left -= chunk.length;
+        }
+        return true;
+      } finally {
+        await a.close();
+        await b.close();
+      }
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  /// Копия [file] в [dir]; занятое имя — «имя (1).ext». Имя занимается
+  /// созданием файла (exclusive): два одновременных сохранения одноимённых
+  /// вложений не пишут в один файл. Не дописалась — недоделанная копия
+  /// убирается.
   static Future<String> _copyUnique(MediaFile file, Directory dir) async {
     final name = _exportName(file);
-    var target = File(p.join(dir.path, name));
-    for (var i = 1; await target.exists(); i++) {
-      target = File(p.join(dir.path, '${p.basenameWithoutExtension(name)} ($i)${p.extension(name)}'));
+    for (var i = 0; ; i++) {
+      final target = File(
+        i == 0 ? p.join(dir.path, name) : p.join(dir.path, '${p.basenameWithoutExtension(name)} ($i)${p.extension(name)}'),
+      );
+      try {
+        await target.create(exclusive: true);
+      } on FileSystemException {
+        // Имя только что заняли — следующее; иное (нет прав, диск полон) —
+        // ошибка наружу, а не бесконечный перебор имён.
+        if (await target.exists()) continue;
+        rethrow;
+      }
+      final output = await target.open(mode: FileMode.writeOnly);
+      RandomAccessFile? input;
+      try {
+        input = await File(file.path).open();
+        while (true) {
+          final chunk = await input.read(256 * 1024);
+          if (chunk.isEmpty) break;
+          await output.writeFrom(chunk);
+        }
+        await output.flush();
+        await input.close();
+        await output.close();
+      } catch (_) {
+        await _closeQuietly(input);
+        await _closeQuietly(output);
+        await target.delete();
+        rethrow;
+      }
+      return target.path;
     }
-    return (await File(file.path).copy(target.path)).path;
   }
+
+  static Future<void> _closeQuietly(RandomAccessFile? file) async {
+    try {
+      await file?.close();
+    } on FileSystemException {
+      // Уже закрыт.
+    }
+  }
+
+  @visibleForTesting
+  static Future<bool> sameContentForTest(File source, File copy) => _sameFile(source, copy);
+
+  @visibleForTesting
+  static Future<String> copyUniqueForTest(MediaFile file, Directory dir) => _copyUnique(file, dir);
 
   /// Есть ли в буфере обмена вложения (фото, видео или файл — без чтения
   /// содержимого).
