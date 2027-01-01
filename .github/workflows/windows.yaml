@@ -136,6 +136,17 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Clean the bundle directory
+        # Кэш отдаёт и runner/Release — каталог поставки: DLL плагина, убранного
+        # из проекта, осталась бы в нём и в ZIP (шаг установки CMake копирует
+        # файлы в него, ничего не удаляя). Объекты лежат в других каталогах
+        # дерева — перекомпиляции нет, сборка заново раскладывает файлы.
+        shell: pwsh
+        run: |
+          if (Test-Path "build\windows\x64\runner\Release") {
+            Remove-Item "build\windows\x64\runner\Release" -Recurse -Force
+          }
+
       - name: Build Windows app
         env:
           BUILD_NAME: ${{ inputs.build_name || '0.0.0' }}
@@ -185,11 +196,21 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: Iperon-windows-x64-dev
+          path: Iperon-windows-x64.zip
+          retention-days: 14
+
+      - name: Upload smoke diagnostics
+        # И при красном смоуке — лог приложения и потоки процесса нужны именно
+        # тогда; без условия шаг пропускался вместе с упаковкой.
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Iperon-windows-x64-dev-smoke
           path: |
-            Iperon-windows-x64.zip
             smoke-logs/
             smoke-stdout.txt
             smoke-stderr.txt
+          if-no-files-found: ignore
           retention-days: 14
 
   installer:
@@ -365,9 +386,20 @@ jobs:
             Iperon-windows-x64.zip
             build/windows/installer/IperonSetup.exe
             install.log
+          retention-days: 14
+
+      - name: Upload smoke diagnostics
+        # И при красном смоуке — лог приложения и потоки процессов нужны именно
+        # тогда; без условия шаг пропускался вместе с упаковкой.
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Iperon-windows-x64-smoke
+          path: |
             smoke-logs/
             smoke-stdout.txt
             smoke-stderr.txt
             installed-stdout.txt
             installed-stderr.txt
+          if-no-files-found: ignore
           retention-days: 14
