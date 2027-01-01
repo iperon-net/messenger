@@ -12,6 +12,7 @@ add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "launch_at_login.cpp"
   "main.cpp"
+  "media_access.cpp"
   "settings.cpp"
   "toast_notifier.cpp"
   "tray_icon.cpp"

@@ -17,6 +17,7 @@
 #include "app_user_model_id.h"
 #include "flutter_window.h"
 #include "launch_at_login.h"
+#include "media_access.h"
 #include "settings.h"
 #include "tray_icon.h"
 #include "utils.h"
@@ -92,10 +93,19 @@ std::string ErrorMessage(LSTATUS status) {
   return message.empty() ? "error " + std::to_string(status) : message;
 }
 
-// `kind` — камера или микрофон (остальное macOS тоже считает запрещённым).
-bool IsMediaKind(const EncodableMap* args) {
+// `kind` аргумента: камера, микрофон или что-то другое (macOS тоже считает
+// только эти два средами).
+enum class MediaKind { kCamera, kMicrophone, kOther };
+
+MediaKind KindOf(const EncodableMap* args) {
   const std::string* kind = Arg<std::string>(args, "kind");
-  return kind != nullptr && (*kind == "camera" || *kind == "microphone");
+  if (kind != nullptr && *kind == "camera") {
+    return MediaKind::kCamera;
+  }
+  if (kind != nullptr && *kind == "microphone") {
+    return MediaKind::kMicrophone;
+  }
+  return MediaKind::kOther;
 }
 
 // Секунд без ввода (клавиатура, мышь) во всей системе — как CGEventSource на
@@ -382,12 +392,30 @@ void DesktopChannel::Handle(
     // Динамики (WASAPI) — шаг 19: список пуст.
     result->Success(EncodableValue(EncodableList()));
   } else if (method == "mediaAccess") {
-    // Настоящая проверка (AppCapability) — шаг 14; у классических приложений
-    // доступ по умолчанию есть, поэтому не «denied».
-    result->Success(EncodableValue(IsMediaKind(args) ? "granted" : "denied"));
+    // granted | notDetermined (система спросит при первом обращении) | denied.
+    // Спросить не удалось (Windows без AppCapability, сбой) и «право не
+    // объявлено» (у классического приложения нет манифеста) — «granted»: доступ
+    // по умолчанию есть.
+    const MediaKind kind = KindOf(args);
+    const media_access::Access access =
+        kind == MediaKind::kOther
+            ? media_access::Access::kDenied
+            : media_access::Check(kind == MediaKind::kMicrophone);
+    result->Success(EncodableValue(
+        access == media_access::Access::kDenied      ? "denied"
+        : access == media_access::Access::kPromptRequired ? "notDetermined"
+                                                           : "granted"));
   } else if (method == "requestMediaAccess") {
-    // Системного вопроса у классических приложений нет — сразу «да».
-    result->Success(EncodableValue(IsMediaKind(args)));
+    // Системного вопроса у классического приложения нет: доступ решают
+    // «Параметры → Конфиденциальность и безопасность». Здесь — повторный опрос
+    // системы: запрещено (или не камера и не микрофон) — false, Dart ведёт в
+    // настройки; остальное — true.
+    const MediaKind kind = KindOf(args);
+    const media_access::Access access =
+        kind == MediaKind::kOther
+            ? media_access::Access::kDenied
+            : media_access::Check(kind == MediaKind::kMicrophone);
+    result->Success(EncodableValue(access != media_access::Access::kDenied));
   } else {
     result->NotImplemented();
   }
