@@ -10,6 +10,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' as m;
 import 'package:path/path.dart' as p;
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../split_layout.dart';
 import '../../chats/channel_rights.dart';
@@ -29,6 +30,7 @@ import '../../chats/video_prepare.dart';
 import '../../components.dart';
 import '../../cubit.dart';
 import '../../extensions.dart';
+import '../../logger.dart';
 import '../../i18n/translations.g.dart';
 import '../../models.dart' as models;
 import '../../platform.dart';
@@ -983,7 +985,7 @@ Future<({String caption, List<models.MessageMedia> media, List<AttachmentDraft> 
     onCompressing: onCompressing,
   );
   if (prepared == null || !context.mounted) return null;
-  _showUncompressed(context, prepared.uncompressed);
+  showUncompressedVideoNotice(context, prepared.uncompressed);
   // Текст из поля ввода ушёл в подпись (после отмены сжатия — остаётся).
   if (initial.isNotEmpty) input?.clear();
   return (
@@ -1059,7 +1061,7 @@ Future<List<models.MessageMedia>?> prepareEditAttachments(BuildContext context, 
     quality: ChatVideoQuality.standard,
   );
   if (prepared == null || !context.mounted) return null;
-  _showUncompressed(context, prepared.uncompressed);
+  showUncompressedVideoNotice(context, prepared.uncompressed);
   var next = 0;
   return [
     for (final i in items)
@@ -1124,14 +1126,87 @@ models.MessageMedia? attachmentMedia(AttachmentDraft item, PreparedVideo? video,
 }
 
 /// Видео ушло без сжатия ([PreparedVideo.notice]) — пользователь узнаёт
-/// явно: без декодера HEVC на Windows иначе файл уходил бы молча.
-void _showUncompressed(BuildContext context, List<PreparedVideo> videos) {
+/// явно: без декодера HEVC на Windows иначе файл уходил бы молча. Сообщению о
+/// декодере HEVC — пояснение и кнопка «Расширение видео HEVC» (Microsoft
+/// Store; решение владельца 2027-01-02: подсказывать установку).
+void showUncompressedVideoNotice(BuildContext context, List<PreparedVideo> videos) {
   if (videos.isEmpty) return;
   final t = context.t.screenChat;
   // Одно уведомление на причину, сколько бы видео ни было.
   final decoder = videos.where((v) => v.notice == ChatVideoNotice.decoder).firstOrNull;
-  if (decoder != null) showChatToast(context, t.videoUncompressedDecoder(codec: codecName(decoder.codec)));
+  if (decoder != null) {
+    final name = codecName(decoder.codec);
+    if (decoder.codec == 'hevc') {
+      // С действием — пояснение и кнопка, плашка держится дольше.
+      final messenger = m.ScaffoldMessenger.maybeOf(context);
+      if (messenger != null) {
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            m.SnackBar(
+              content: UncompressedVideoText(
+                text: t.videoUncompressedDecoder(codec: name),
+                hint: t.videoHevcExtensionHint,
+              ),
+              duration: const Duration(seconds: 12),
+              action: m.SnackBarAction(label: t.videoHevcExtension, onPressed: () => unawaited(openHevcExtensionStore())),
+            ),
+          );
+      } else {
+        // Экрана с плашкой нет (просмотр медиа) — хотя бы текст.
+        showChatToast(context, t.videoUncompressedDecoder(codec: name), overlay: true);
+      }
+    } else {
+      showChatToast(context, t.videoUncompressedDecoder(codec: name));
+    }
+  }
   if (videos.any((v) => v.notice == ChatVideoNotice.compress)) showChatToast(context, t.videoUncompressedCompress);
+}
+
+/// Текст уведомления: сообщение и пояснение под ним (как у демонстрации
+/// экрана). Открыт для widget-теста.
+class UncompressedVideoText extends StatelessWidget {
+  final String text;
+  final String hint;
+
+  const UncompressedVideoText({super.key, required this.text, required this.hint});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(text, style: const TextStyle(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 4),
+        Text(hint),
+      ],
+    );
+  }
+}
+
+/// Декодер HEVC для приложений Media Foundation — «Расширения видео HEVC» в
+/// Microsoft Store (план 39). Как Firefox (`about:support`): схема Store
+/// открывает карточку товара, без Store (LTSC) — та же страница в браузере.
+/// Расширение платное (~1 $, Microsoft Corporation; даёт и кодировщик HEVC) —
+/// о чём сообщение и говорит; платных покупок приложение не делает.
+Future<void> openHevcExtensionStore() => openHevcExtensionStoreWith((uri) => launchUrl(uri, mode: LaunchMode.externalApplication));
+
+/// То же с функцией открытия [launch] — проверяется в тесте без системы.
+Future<void> openHevcExtensionStoreWith(Future<bool> Function(Uri uri) launch) async {
+  const productId = '9NMZLZ57R3T7';
+  const storeScheme = 'ms-windows-store://pdp/?ProductId=$productId';
+  const webPage = 'https://apps.microsoft.com/detail/$productId';
+  try {
+    if (await launch(Uri.parse(storeScheme))) return;
+  } catch (_) {
+    // Схема не обработана (Store нет) — дальше браузер.
+  }
+  try {
+    await launch(Uri.parse(webPage));
+  } catch (error, stackTrace) {
+    getIt.get<Logger>().handle(error, stackTrace, 'HEVC extension store page');
+  }
 }
 
 /// Имя кодека для сообщения («hevc» → «HEVC»); неизвестный — большими буквами.

@@ -665,6 +665,8 @@
   "videoEditsLostMessage": "The edited video could not be processed. Try again, or send the video without the edits."
   "videoSendWithoutEdits": "Send without edits"
   "videoUncompressedDecoder": "The video is sent uncompressed: this device has no ${codec} decoder."
+  "videoHevcExtension": "HEVC Video Extensions"
+  "videoHevcExtensionHint": "HEVC videos (usually from an iPhone) are processed on this device without compression. The HEVC decoder for Windows is the paid HEVC Video Extensions in the Microsoft Store (about $1)."
   "videoUncompressedCompress": "The video is sent uncompressed: it could not be processed."
   "videoHoldHint": "Hold to record a video"
   "videoRecordFailed": "Could not record the video message"

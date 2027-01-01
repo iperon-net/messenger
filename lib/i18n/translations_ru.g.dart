@@ -882,6 +882,8 @@ class _Translations$screenChat$ru extends Translations$screenChat$en {
 	@override String get videoEditsLostMessage => 'Не удалось обработать видео с правками из редактора. Повторите попытку или отправьте видео без правок.';
 	@override String get videoSendWithoutEdits => 'Отправить без правок';
 	@override String videoUncompressedDecoder({required Object codec}) => 'Видео отправлено без сжатия: на этом устройстве нет декодера \$${codec}.';
+	@override String get videoHevcExtension => 'Расширение видео HEVC';
+	@override String get videoHevcExtensionHint => 'Видео HEVC (обычно с iPhone) обрабатываются на этом устройстве без сжатия. Декодер HEVC для Windows — платное «Расширение видео HEVC» в Microsoft Store (около 1 \$).';
 	@override String get videoUncompressedCompress => 'Видео отправлено без сжатия: обработать его не удалось.';
 	@override String get videoHoldHint => 'Удерживайте, чтобы записать видео';
 	@override String get videoRecordFailed => 'Не удалось записать видео-сообщение';
@@ -3295,6 +3297,8 @@ extension on TranslationsRu {
 			'screenChat.videoEditsLostMessage' => 'Не удалось обработать видео с правками из редактора. Повторите попытку или отправьте видео без правок.',
 			'screenChat.videoSendWithoutEdits' => 'Отправить без правок',
 			'screenChat.videoUncompressedDecoder' => ({required Object codec}) => 'Видео отправлено без сжатия: на этом устройстве нет декодера \$${codec}.',
+			'screenChat.videoHevcExtension' => 'Расширение видео HEVC',
+			'screenChat.videoHevcExtensionHint' => 'Видео HEVC (обычно с iPhone) обрабатываются на этом устройстве без сжатия. Декодер HEVC для Windows — платное «Расширение видео HEVC» в Microsoft Store (около 1 \$).',
 			'screenChat.videoUncompressedCompress' => 'Видео отправлено без сжатия: обработать его не удалось.',
 			'screenChat.videoHoldHint' => 'Удерживайте, чтобы записать видео',
 			'screenChat.videoRecordFailed' => 'Не удалось записать видео-сообщение',
@@ -3702,10 +3706,10 @@ extension on TranslationsRu {
 			'screenSettingsDevices.lastActivityDate' => 'Последняя активность',
 			'screenSettingsDevices.unknownDate' => 'Неизвестна',
 			'screenSettingsDevices.acceptOnDevice' => 'Принимать на этом устройстве',
-			'screenSettingsDevices.newSecretChats' => 'Новые секретные чаты',
-			'screenSettingsDevices.incomingCalls' => 'Входящие звонки',
 			_ => null,
 		} ?? switch (path) {
+			'screenSettingsDevices.newSecretChats' => 'Новые секретные чаты',
+			'screenSettingsDevices.incomingCalls' => 'Входящие звонки',
 			'screenSettingsDevices.sessionNotFound' => 'Сеанс уже завершён',
 			'screenSettingsDevices.changeNotConfirmed' => 'Сервер не подтвердил изменение. Проверьте подключение и попробуйте снова.',
 			'screenTickets.title' => 'Мои обращения',
@@ -4216,10 +4220,10 @@ extension on TranslationsRu {
 			'passkey.title' => 'Ключи доступа',
 			'passkey.description' => 'Ключи доступа надёжно хранятся в вашем менеджере паролей.',
 			'passkey.add' => 'Добавить ключ',
-			'passkey.genericName' => 'Ключ доступа',
-			'passkey.created' => ({required Object date}) => 'Добавлен ${date}',
 			_ => null,
 		} ?? switch (path) {
+			'passkey.genericName' => 'Ключ доступа',
+			'passkey.created' => ({required Object date}) => 'Добавлен ${date}',
 			'passkey.lastUsed' => ({required Object date}) => 'Вход ${date}',
 			'passkey.alreadyOnThisDevice' => 'На этом устройстве уже есть ключ доступа для этого аккаунта. Добавьте ключ на другом устройстве или в другом менеджере паролей.',
 			'passkey.delete' => 'Удалить',

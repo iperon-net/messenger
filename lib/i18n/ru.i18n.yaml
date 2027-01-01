@@ -691,6 +691,8 @@
   "videoEditsLostMessage": "Не удалось обработать видео с правками из редактора. Повторите попытку или отправьте видео без правок."
   "videoSendWithoutEdits": "Отправить без правок"
   "videoUncompressedDecoder": "Видео отправлено без сжатия: на этом устройстве нет декодера ${codec}."
+  "videoHevcExtension": "Расширение видео HEVC"
+  "videoHevcExtensionHint": "Видео HEVC (обычно с iPhone) обрабатываются на этом устройстве без сжатия. Декодер HEVC для Windows — платное «Расширение видео HEVC» в Microsoft Store (около 1 $)."
   "videoUncompressedCompress": "Видео отправлено без сжатия: обработать его не удалось."
   "videoHoldHint": "Удерживайте, чтобы записать видео"
   "videoRecordFailed": "Не удалось записать видео-сообщение"
