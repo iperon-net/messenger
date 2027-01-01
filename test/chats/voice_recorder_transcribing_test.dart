@@ -384,6 +384,66 @@ void main() {
       expect(recorder.state, VoiceRecordState.recording);
       await recorder.cancel();
     });
+
+    // Десктоп (Windows): доступ к микрофону отозвали в «Параметрах» уже после
+    // проверки перед записью — плагин записи падает на старте. Канал desktop
+    // на каждый mediaAccess отвечает по счёту: 1 — granted, дальше — [later].
+    Future<(VoiceRecorder, FakeCapture)> revokedRig(
+      String later, {
+      Future<void> Function(bool permanently)? onDenied,
+      void Function()? onRecordFailed,
+    }) async {
+      var checks = 0;
+      const desktop = MethodChannel('net.iperon.messenger/desktop');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(desktop, (call) async {
+        if (call.method == 'mediaAccess') return ++checks == 1 ? 'granted' : later;
+        return null;
+      });
+      addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(desktop, null));
+      // Классическая запись (на Windows диктовки нет): хост теста — десктоп,
+      // ветка без DeviceRepositories оканчивается сбоем старта.
+      final rig = await transcribingRig(onDenied: onDenied ?? (_) async {}, onRecordFailed: onRecordFailed, dictationEnabled: () => false);
+      addTearDown(rig.$1.dispose);
+      VoiceRecorder.debugMicrophoneGranted = false;
+      addTearDown(() => VoiceRecorder.debugMicrophoneGranted = true);
+      return (rig.$1, rig.$2);
+    }
+
+    test('старт сорвался, а система уже не даёт микрофон — диалог доступа, а не «не записалось»', () async {
+      var failed = 0;
+      var denied = 0;
+      final (recorder, capture) = await revokedRig('denied', onDenied: (_) async => denied++, onRecordFailed: () => failed++);
+
+      await recorder.press();
+      expect(denied, 1);
+      expect(failed, 0);
+      expect(capture.calls, isEmpty);
+      expect(recorder.state, VoiceRecordState.idle);
+    });
+
+    test('старт сорвался, микрофон доступен — «не записалось»', () async {
+      var failed = 0;
+      var denied = 0;
+      final (recorder, capture) = await revokedRig('granted', onDenied: (_) async => denied++, onRecordFailed: () => failed++);
+
+      await recorder.press();
+      expect(failed, 1);
+      expect(denied, 0);
+      expect(capture.calls, isEmpty);
+      expect(recorder.state, VoiceRecordState.idle);
+    });
+
+    test('старт сорвался, микрофон отозван, диалог не показался — всё равно «не записалось»', () async {
+      var failed = 0;
+      final (recorder, _) = await revokedRig(
+        'denied',
+        onDenied: (_) async => throw StateError('permission dialog is gone'),
+        onRecordFailed: () => failed++,
+      );
+
+      await recorder.press();
+      expect(failed, 1);
+    });
   });
 
   group('конец записи', () {
