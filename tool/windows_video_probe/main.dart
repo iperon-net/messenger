@@ -91,7 +91,14 @@ Future<void> main(List<String> args) async {
   for (final path in files) {
     final Map<String, Object?> result;
     if (direct) {
-      result = await _direct(path, hwdec: hwdec, vo: vo, seconds: play, pixels: pixels);
+      // Как и с video_player: зависший ролик — «timeout», дальше следующий.
+      result = await _direct(
+        path,
+        hwdec: hwdec,
+        vo: vo,
+        seconds: play,
+        pixels: pixels,
+      ).timeout(_clipTimeout, onTimeout: () => _result(path, 'timeout'));
     } else {
       // Один ролик не должен утянуть остальные: зависший — «timeout» и дальше.
       result = await _probe(path, pixels: pixels).timeout(_clipTimeout, onTimeout: () => _result(path, 'timeout'));
@@ -199,7 +206,12 @@ Future<String> _pixels(bool enabled) async {
   }
 }
 
+// Номер текущей пробы: «timeout» в main не останавливает прошлую — её finally
+// не должен снимать видео следующей, когда она до него доберётся.
+int _probeSerial = 0;
+
 Future<Map<String, Object?>> _probe(String path, {required bool pixels}) async {
+  final mine = ++_probeSerial;
   final result = _result(path, null);
   final clock = Stopwatch()..start();
   final controller = VideoPlayerController.file(
@@ -231,8 +243,8 @@ Future<Map<String, Object?>> _probe(String path, {required bool pixels}) async {
     await controller.setPlaybackSpeed(1.0);
 
     await controller.setVolume(0);
-    await controller.setVolume(1);
     result['volume'] = controller.value.volume;
+    await controller.setVolume(1);
 
     // Конец файла: без зацикливания воспроизведение останавливается на конце.
     await controller.seekTo(duration - const Duration(seconds: 2));
@@ -259,11 +271,14 @@ Future<Map<String, Object?>> _probe(String path, {required bool pixels}) async {
         (result['rate1']! as double) > 0.7 &&
         (result['rate2']! as double) > 1.5 &&
         result['completed'] == true &&
-        result['looped'] == true;
+        result['looped'] == true &&
+        // Громкость отключилась (0) и вернулась (1).
+        result['volume'] == 0 &&
+        controller.value.volume == 1;
   } catch (error) {
     result['error'] = controller.value.errorDescription ?? '$error';
   } finally {
-    _holder?.show();
+    if (mine == _probeSerial) _holder?.show();
     await controller.dispose();
   }
   return result;
@@ -277,6 +292,7 @@ Future<Map<String, Object?>> _direct(
   required int seconds,
   required bool pixels,
 }) async {
+  final mine = ++_probeSerial;
   final result = _result(path, null);
   result['hwdec'] = hwdec;
   result['vo'] = vo;
@@ -296,8 +312,12 @@ Future<Map<String, Object?>> _direct(
       configuration: VideoControllerConfiguration(vo: vo, hwdec: hwdec),
     );
     _holder?.show(media: controller);
+    // Подписка — до open: параметры могут прийти раньше, чем open вернётся,
+    // и тогда первая же проба ждала бы впустую до таймаута.
+    final videoParams = player.stream.videoParams.firstWhere((p) => p.w != null && p.h != null);
     await player.open(Media(path), play: true);
-    final params = await player.stream.videoParams.firstWhere((p) => p.w != null && p.h != null).timeout(_timeout);
+    final now = player.state.videoParams;
+    final params = now.w != null && now.h != null ? now : await videoParams.timeout(_timeout);
     result['initMs'] = clock.elapsedMilliseconds;
     result['size'] = '${params.w}x${params.h}';
     result['frames'] = await _pixels(pixels);
@@ -309,7 +329,7 @@ Future<Map<String, Object?>> _direct(
   } finally {
     await log.cancel();
     result['mpv'] = audioLog;
-    _holder?.show();
+    if (mine == _probeSerial) _holder?.show();
     await player.dispose();
   }
   return result;
