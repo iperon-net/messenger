@@ -81,9 +81,20 @@ of the app log (`%APPDATA%\net.iperon\Iperon\logs\iperon.log`);
   elsewhere is left alone — a scenario then fails honestly at its first
   launch (the second copy only shows the running one's window).
   `run-in-session.ps1` refuses to run when the console session belongs to
-  another user, and when the script has not started writing its status file
-  within `-TimeoutSeconds` it stops the task and the test processes instead
-  of leaving them on the screen. A failed scenario closes the apps it started.
+  another user and parses the script first (a script with a syntax error is
+  reported by line and the task is not started); when the script has not
+  started writing its status file within `-TimeoutSeconds` it stops the task
+  and the test processes started after it instead of leaving them on the
+  screen — an Iperon started earlier stays. A failed scenario closes the apps
+  it started.
+- "The laptop is idle" includes remote access: through RustDesk or AnyDesk
+  (`RustDesk.exe --cm` is running; `query user` shows no idle time) the
+  person is at the desktop even with the display off, and their own Iperon
+  may be open from `C:\iperon\builds`. Check both over plain SSH before
+  starting anything in the interactive session; diagnostics that only read
+  files and logs need no `run-in-session.ps1` at all. On 2027-01-01 a
+  diagnostics script closed the person's Iperon twice: a wrong status-file
+  name with a 3 s timeout, then a script that did not parse.
 - Run one script at a time: the task name and the output files are shared.
 - `install-build.ps1 -Dir` takes a plain directory name; the ZIP is extracted
   into `<Dir>.new` and swapped in, so a failed extraction leaves the previous
@@ -145,8 +156,9 @@ mingw.
 
 ### Notification check
 
-The client on the laptop is not logged in, so toasts are shown by
-`scripts/windows_laptop/harness/toast-harness.exe`: the runner's
+The client on the laptop is the person's own and is logged in, so test
+toasts are shown by `scripts/windows_laptop/harness/toast-harness.exe`
+under a probe AUMID: the runner's
 `toast_notifier.cpp` built as a console program with mingw-w64 on the
 workstation (`build.sh` strips it, 1 MB) and copied to
 `C:\iperon\tools\harness\` over HTTP from the workstation (a plain
