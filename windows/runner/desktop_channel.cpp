@@ -119,7 +119,10 @@ const wchar_t* PrivacyPage(const EncodableMap* args) {
     return L"ms-settings:privacy-microphone";
   }
   if (*kind == "notifications") {
-    return L"ms-settings:privacy-notifications";
+    // «Уведомления и действия»: общий переключатель и переключатели
+    // приложений («показывать баннеры») — страница «Уведомления» в разделе
+    // «Конфиденциальность» из старых сборок.
+    return L"ms-settings:notifications";
   }
   if (*kind == "camera") {
     return L"ms-settings:privacy-webcam";
@@ -331,9 +334,17 @@ void DesktopChannel::Handle(
                                        ? "granted"
                                        : "denied"));
   } else if (method == "openPrivacySettings") {
-    ShellExecuteW(window_->GetHandle(), L"open", PrivacyPage(args), nullptr,
-                  nullptr, SW_SHOWNORMAL);
-    result->Success();
+    // Значение выше 32 — успех; иначе это код ошибки («Параметры» могут не
+    // открыться, и Dart узнает об этом из ошибки канала).
+    const HINSTANCE opened =
+        ShellExecuteW(window_->GetHandle(), L"open", PrivacyPage(args),
+                      nullptr, nullptr, SW_SHOWNORMAL);
+    const INT_PTR code = reinterpret_cast<INT_PTR>(opened);
+    if (code <= 32) {
+      result->Error("shell", "ShellExecute error " + std::to_string(code));
+    } else {
+      result->Success();
+    }
   } else if (method == "revealFile") {
     const std::string* path = Arg<std::string>(args, "path");
     result->Success(EncodableValue(path != nullptr &&
