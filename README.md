@@ -69,6 +69,8 @@ The `Windows build` workflow (`.github/workflows/windows.yaml`) has two jobs:
 gh run list --workflow windows.yaml --limit 3
 gh run watch <run-id>
 gh run download <run-id> -n Iperon-windows-x64-dev
+# outside the repository folder gh cannot resolve the repo — name it:
+gh run download <run-id> -R iperon-net/messenger -n Iperon-windows-x64 -D Iperon-windows
 ```
 
 Docs-only pushes do not start the workflow. A local `flutter build windows`
