@@ -62,7 +62,9 @@ The `Windows build` workflow (`.github/workflows/windows.yaml`) has two jobs:
   repository cache quota is 10 GB: the job's last step (`prune-cache`) deletes
   the cache entries that its post-step saves will replace, and a release run
   deletes whatever it saved on its tag (`Cleanup` in `build_and_deploy.yaml`) —
-  see the header of `warm_cache.yaml`.
+  see the header of `warm_cache.yaml`. The Flutter SDK (every platform) and the
+  Android Gradle caches are not cached at all: one copy of everything came to
+  12 GB. A cold Android build is the price.
 - `installer` — by hand only (`-f job=installer`): the reusable `Windows`
   workflow (`_deploy_windows.yaml`, `scripts/windows_release.sh`) — the
   installer, the WinSparkle appcast and the release files, artifact
