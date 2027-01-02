@@ -13,10 +13,6 @@
 #   → <выходной каталог>/toast-harness.exe, media-harness.exe,
 #     video-harness.exe (статические)
 #
-# В mingw-w64 (Homebrew 14) windows.foundation.h не собирается: специализация
-# IReference<boolean> совпадает с IReference<BYTE>, потому что в rpcndr.h
-# boolean — это unsigned char. Во временном каталоге лежит копия заголовка без
-# этой специализации.
 set -eu
 cd "$(dirname "$0")"
 OUT=${1:-/tmp/iperon-harness13}
@@ -24,27 +20,10 @@ mkdir -p "$OUT"
 
 SHIM=$(mktemp -d)
 trap 'rm -rf "$SHIM"' EXIT
-INC="$(dirname "$(x86_64-w64-mingw32-g++ -print-libgcc-file-name)")/../../../../x86_64-w64-mingw32/include"
-if [ ! -f "$INC/windows.foundation.h" ]; then
-  echo "mingw-w64 headers not found near x86_64-w64-mingw32-g++ (brew install mingw-w64)" >&2
-  exit 1
-fi
-# В mingw нет shobjidl_core.h (main.cpp раннера и харнесс включают его).
-echo '#include <shobjidl.h>' > "$SHIM/shobjidl_core.h"
-python3 - "$INC/windows.foundation.h" "$SHIM/windows.foundation.h" <<'EOF'
-import re, sys
-src = open(sys.argv[1]).read()
-pattern = re.compile(
-    r'\n[ \t]*template<>\n[ \t]*MIDL_INTERFACE\("3c00fd60-2950-5939-a21a-2d12c5a01b8a"\)\n'
-    r'[ \t]*IReference<boolean > : IReference_impl<boolean >\n[ \t]*\{\n[ \t]*\};\n')
-src, removed = pattern.subn('\n', src)
-marker = '__CRT_UUID_DECL(__FIReference_1_boolean,'
-if removed != 1 or marker not in src:
-    sys.exit('unexpected windows.foundation.h: the shim was not applied')
-start = src.index(marker)
-src = src[:start] + src[src.index('\n', start) + 1:]
-open(sys.argv[2], 'w').write(src)
-EOF
+# Копии заголовков mingw с правками (shobjidl_core.h, windows.foundation.h,
+# winhttp.h) — общие с синтаксической проверкой раннера.
+. ./mingw_shims.sh
+mingw_shims "$SHIM" || exit 1
 
 x86_64-w64-mingw32-g++ -std=c++17 -O1 -Wall -Wextra -Wno-unused-parameter \
   -static -municode -DUNICODE -D_UNICODE -DNOMINMAX -D_WIN32_WINNT=0x0A00 \
