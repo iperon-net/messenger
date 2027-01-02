@@ -117,12 +117,14 @@ of the app log (`%APPDATA%\net.iperon\Iperon\logs\iperon.log`);
   elsewhere is left alone — a scenario then fails honestly at its first
   launch (the second copy only shows the running one's window).
   `run-in-session.ps1` refuses to run when the console session belongs to
-  another user and parses the script first (a script with a syntax error is
-  reported by line and the task is not started); when the script has not
-  started writing its status file within `-TimeoutSeconds` it stops the task
-  and the test processes started after it instead of leaving them on the
-  screen — an Iperon started earlier stays. A failed scenario closes the apps
-  it started.
+  another user, while RustDesk or AnyDesk is running (someone is at this
+  desktop) or while the launch task is already running, and parses the
+  script first (a script with a syntax error is reported by line and the
+  task is not started); it waits for the end of the task within
+  `-TimeoutSeconds` — not for the first status line — and on a timeout
+  stops the task and the processes under `C:\iperon` started after it
+  instead of leaving them on the screen; an Iperon started earlier stays.
+  A failed scenario closes the apps it started.
 - "The laptop is idle" includes remote access: through RustDesk or AnyDesk
   (`RustDesk.exe --cm` is running; `query user` shows no idle time) the
   person is at the desktop even with the display off, and their own Iperon
@@ -136,9 +138,10 @@ of the app log (`%APPDATA%\net.iperon\Iperon\logs\iperon.log`);
   into `<Dir>.new` and swapped in, so a failed extraction leaves the previous
   build in place.
 - A status file appears with its first line, not at the end: the last line
-  (`done in … s`, `failed N, done in … s`) is the end; `check-window.ps1`,
-  `check-tray.ps1` and `check-notifications.ps1` exit with code 1 when a
-  check fails.
+  (`done in … s`, `failed N, done in … s`) is the end; every `check-*.ps1`
+  exits with code 1 when a check fails. Scenarios with real input
+  (`check-tray.ps1`, `check-notifications.ps1`) run only when the laptop has
+  been idle for 60 s (`-MinIdleSeconds`) and exit with code 2 otherwise.
 
 ### Window and desktop channel check
 
