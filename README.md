@@ -41,9 +41,11 @@ skip the hooks once, use `git commit --no-verify` or `git push --no-verify`.
 Windows builds come from GitHub Actions: the `Windows` workflow, `dev` job,
 artifact `Iperon-windows-x64-dev` (a ZIP, no installer). The release files
 (installer, WinSparkle appcast) come from the reusable `Windows` workflow
-(`_deploy_windows.yaml`): on tags and as the `installer` job by hand, artifact
-`Iperon-windows-x64` until the owner accepts publishing. The laptop only runs
-them — it has no toolchain. Plan: `docs/plans/39-windows-client.md`.
+(`_deploy_windows.yaml`): on `v*` tags they are published to the GitHub
+Release (nginx serves them as `download.iperon.net/windows/Iperon.exe` and
+`/windows/appcast.xml`); by hand — the `installer` job, artifact
+`Iperon-windows-x64`, without publishing. The laptop only runs them — it has
+no toolchain. Plan: `docs/plans/39-windows-client.md`.
 
 ### Build in CI
 
@@ -60,10 +62,12 @@ The `Windows build` workflow (`.github/workflows/windows.yaml`) has two jobs:
 - `installer` — by hand only (`-f job=installer`): the reusable `Windows`
   workflow (`_deploy_windows.yaml`, `scripts/windows_release.sh`) — the
   installer, the WinSparkle appcast and the release files, artifact
-  `Iperon-windows-x64`. Its `publish` input and the pair in
-  `build_and_deploy.yaml` (`publish: false` on the `Windows` job,
-  `wait_for_windows_installer: false` on `macOS`) stay off until the owner
-  accepts the release artifact.
+  `Iperon-windows-x64`. Its `publish` input stays `false`: publication runs
+  only from `build_and_deploy.yaml` on a tag, where the pair is on since
+  2027-01-02 (`publish: true` on the `Windows` job,
+  `wait_for_windows_installer: true` on `macOS` — switched on together after
+  the owner accepted the 0.0.753 build of the manual `installer` run). The
+  versioned installer is immutable: a fixed public build is a new tag.
 
 ```bash
 gh run list --workflow windows.yaml --limit 3
