@@ -12,12 +12,14 @@ name: Windows
 #
 # Windows-файлы уходят в общий с macOS и Android релиз как pre-release: latest
 # переключает scripts/macos_release.sh, когда его appcast уже лежит и в релизе
-# есть Iperon.exe. Вызывающему job нужен `permissions: contents: write`.
+# есть Iperon.exe. Вызывающему job нужен `permissions: contents: write`, для
+# чистки кэша (Keep one cache per prefix) — ещё `actions: write`; без него шаг
+# проходит с предупреждением.
 #
 # Дерево CMake (build/windows/x64 — объекты плагинов, Firebase C++ SDK) и pub
 # cache — в кэше, ключи как в dev-job windows.yaml. Пишется на main
 # (warm_cache.yaml), сборка по тегу читает: кэш, сохранённый на теге, следующим
-# тегам не виден.
+# тегам не виден — его удаляет job Cleanup в build_and_deploy.yaml.
 
 on:
   workflow_call:
@@ -235,3 +237,15 @@ jobs:
       - name: Clean up secrets
         if: always()
         run: rm -f "$RUNNER_TEMP/winsparkle_ed_key" "$RUNNER_TEMP/authenticode.pfx"
+
+      - name: Keep only the current caches
+        # Последний шаг, как в dev-job windows.yaml: записи дерева CMake и pub
+        # cache, которые actions/cache заменит в post-шаге, уходят первыми —
+        # иначе квота 10 ГБ переполняется и LRU выметает чужие кэши. На main так
+        # остаётся одна запись на префикс; по тегу своему ref нечего чистить —
+        # сохранённое тегом удаляет job Cleanup в build_and_deploy.yaml.
+        uses: ./.github/actions/prune-cache
+        with:
+          prefixes: windows-cmake-x64-flutter-${{ inputs.flutter_version }}- windows-pub-flutter-${{ inputs.flutter_version }}-
+          keep: "0"
+          keep-keys: windows-cmake-x64-flutter-${{ inputs.flutter_version }}-image-${{ steps.runner.outputs.image }}-${{ hashFiles('pubspec.lock', 'windows/**') }} windows-pub-flutter-${{ inputs.flutter_version }}-${{ hashFiles('pubspec.lock') }}

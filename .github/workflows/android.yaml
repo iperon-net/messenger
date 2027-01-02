@@ -47,8 +47,10 @@ jobs:
   Android:
     uses: iperon-net/messenger/.github/workflows/_deploy_android.yaml@main
     needs: Version
+    # actions: write — чистка кэша внутри _deploy_android.yaml.
     permissions:
       contents: write
+      actions: write
     with:
       flutter_version: "3.50.0"
       build_name: ${{ inputs.build_name }}

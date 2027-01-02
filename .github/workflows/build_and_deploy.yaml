@@ -100,8 +100,10 @@ jobs:
   Windows:
     uses: iperon-net/messenger/.github/workflows/_deploy_windows.yaml@main
     needs: [Version, Test]
+    # actions: write — чистка кэша внутри _deploy_windows.yaml.
     permissions:
       contents: write
+      actions: write
     with:
       flutter_version: "3.50.0"
       build_number: ${{ needs.Version.outputs.build_number }}
@@ -120,8 +122,10 @@ jobs:
   Android:
     uses: iperon-net/messenger/.github/workflows/_deploy_android.yaml@main
     needs: [Version, Test]
+    # actions: write — чистка кэша внутри _deploy_android.yaml.
     permissions:
       contents: write
+      actions: write
     with:
       flutter_version: "3.50.0"
       build_number: ${{ needs.Version.outputs.build_number }}
@@ -134,3 +138,30 @@ jobs:
       android_key_password: ${{ secrets.ANDROID_KEY_PASSWORD }}
       vkid_android_client_id: ${{ secrets.VKID_ANDROID_CLIENT_ID }}
       vkid_android_client_secret: ${{ secrets.VKID_ANDROID_CLIENT_SECRET }}
+
+  # Кэш GitHub Actions привязан к ref: сохранённый прогоном по тегу кэш виден
+  # только этому тегу — следующему релизу и main он недоступен (для них греет
+  # warm_cache.yaml на main), а квоту 10 ГБ держит 7 дней до истечения. Релиз
+  # со сменой lock-файлов оставлял так несколько ГБ мёртвых записей, и LRU
+  # выметал из квоты рабочие кэши (дерево CMake Windows — план 39, шаг 18).
+  # В конце прогона удаляем всё, что сохранено на этом теге.
+  Cleanup:
+    name: Delete caches saved on the tag
+    needs: [TestFlight, macOS, Windows, Android]
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/actions/prune-cache
+
+      - name: Delete every cache of this tag
+        uses: ./.github/actions/prune-cache
+        with:
+          prefixes: ""
+          keep: "0"

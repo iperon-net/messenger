@@ -68,6 +68,10 @@ jobs:
     if: github.event_name == 'push' || inputs.job != 'installer'
     runs-on: windows-latest
     timeout-minutes: 60
+    # actions: write — чистка старых записей кэша (Keep one cache per prefix).
+    permissions:
+      contents: read
+      actions: write
     defaults:
       run:
         shell: bash
@@ -232,6 +236,20 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Keep only the current caches
+        # Последний шаг: сразу после него actions/cache в post-шаге сохранит новые
+        # записи (дерево CMake и pub cache ключуются хэшем windows/** и
+        # pubspec.lock — каждое изменение даёт новый ключ, дерево — 1,8 ГБ).
+        # Записи, которые новая заменит, уходят сначала: иначе квота 10 ГБ на
+        # репозиторий переполняется и LRU выметает кэши других платформ (2 января
+        # так пропадали Windows-кэши). При точном совпадении ключа новой записи
+        # не будет — текущая остаётся. То же в конце _deploy_windows.yaml.
+        uses: ./.github/actions/prune-cache
+        with:
+          prefixes: windows-cmake-x64-flutter-${{ env.FLUTTER_VERSION }}- windows-pub-flutter-${{ env.FLUTTER_VERSION }}-
+          keep: "0"
+          keep-keys: windows-cmake-x64-flutter-${{ env.FLUTTER_VERSION }}-image-${{ steps.runner.outputs.image }}-${{ hashFiles('pubspec.lock', 'windows/**') }} windows-pub-flutter-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock') }}
+
   # Релизный workflow целиком (шаг 18): сборка с кэшами, установщик, проверки,
   # подписи, appcast. Публикация — GitHub Release этого репо, только с publish;
   # версия и номер — из вводных ручного запуска, без них — из последнего тега.
@@ -242,6 +260,7 @@ jobs:
     uses: iperon-net/messenger/.github/workflows/_deploy_windows.yaml@main
     permissions:
       contents: write
+      actions: write
     with:
       flutter_version: "3.50.0"
       build_name: ${{ inputs.build_name }}

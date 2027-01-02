@@ -1,0 +1,67 @@
+name: Prune Actions caches
+description: >-
+  Deletes the caches of this ref whose key starts with one of the prefixes,
+  except the newest `keep` of each prefix and the exact keys from `keep-keys`.
+  Call it as the last step of a job, after the build: actions/cache saves new
+  entries in its post step right after, so the entries being replaced go first
+  and the quota (10 GB per repository, LRU eviction) does not overflow. Needs
+  the `actions: write` permission; never fails the job.
+inputs:
+  prefixes:
+    description: Space-separated key prefixes. Empty — every cache of the ref.
+    required: false
+    default: ""
+  keep:
+    description: How many newest caches of each prefix to keep regardless of their keys.
+    required: false
+    default: "1"
+  keep-keys:
+    description: >-
+      Space-separated exact keys to keep — the current keys of the job's caches
+      (an exact key exists only when the restore hit it, so nothing new is saved).
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Delete the replaced caches
+      # Хозяйственный шаг: сборку не роняет (нет actions: write у вызывающего
+      # job — annotation, job зелёный).
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        REF: ${{ github.ref }}
+        PREFIXES: ${{ inputs.prefixes }}
+        KEEP: ${{ inputs.keep }}
+        KEEP_KEYS: ${{ inputs.keep-keys }}
+      run: |
+        set -euo pipefail
+        # Кэш привязан к ref: смотрим и чистим только свой ref. У записей,
+        # сохранённых прогоном по тегу, API отдаёт ref вида
+        # refs/heads/refs/tags/<тег> — поэтому сверяем с обеими формами.
+        read -r -a prefixes <<< "$PREFIXES"
+        [ ${#prefixes[@]} -gt 0 ] || prefixes=("")
+        for prefix in "${prefixes[@]}"; do
+          filter=""
+          [ -n "$prefix" ] && filter="&key=$prefix"
+          # Свежие первыми: первые keep записей префикса остаются, для остальных
+          # решает ключ. Тело цикла — субоболочка конвейера: сбой списка
+          # (pipefail) роняет шаг, а не проходит молча.
+          rank=0
+          gh api --paginate "repos/$REPO/actions/caches?per_page=100&sort=created_at&direction=desc$filter" \
+            --jq ".actions_caches[] | select(.ref == \"$REF\" or .ref == \"refs/heads/$REF\") | \"\(.id) \(.size_in_bytes) \(.key)\"" \
+            | while read -r id size key; do
+                rank=$((rank + 1))
+                if [ "$rank" -le "$KEEP" ]; then continue; fi
+                case " $KEEP_KEYS " in *" $key "*) continue ;; esac
+                if gh api --silent -X DELETE "repos/$REPO/actions/caches/$id" 2>/dev/null; then
+                  echo "deleted $key ($((size / 1000000)) MB)"
+                else
+                  # Уже удалено параллельным прогоном или нет прав: предупреждение
+                  # в сводке прогона, сборку не роняем.
+                  echo "::warning::could not delete the cache $key"
+                fi
+              done
+        done

@@ -6,7 +6,9 @@ name: Android
 #
 # Без ключа (секреты пустые) сборка падает: debug-подпись CI-раннера не
 # совпадает ни с одной установленной копией, такой APK бесполезен.
-# Вызывающему job нужен `permissions: contents: write`.
+# Вызывающему job нужен `permissions: contents: write`, для чистки кэша
+# (Keep only the current caches) — ещё `actions: write`; без него шаг
+# проходит с предупреждением.
 
 on:
   workflow_call:
@@ -257,3 +259,12 @@ jobs:
               --title "Iperon $BUILD_NAME" --notes "Iperon $BUILD_NAME" "${FILES[@]}"; then
             gh release upload "$TAG" --clobber "${FILES[@]}"
           fi
+
+      # Последний шаг: сразу после него setup-gradle и flutter-action сохранят в
+      # post-шагах новые записи (gradle-home ключуется коммитом и катится по
+      # restore-keys — держим самую свежую; pub cache Linux — хэшем pubspec.lock).
+      # Квота кэша — 10 ГБ на репозиторий, подробнее в warm_cache.yaml.
+      - name: Keep only the current caches
+        uses: ./.github/actions/prune-cache
+        with:
+          prefixes: "gradle-home-v1|Linux-X64|android flutter-pub-linux-stable-"

@@ -7,6 +7,12 @@ name: Warm CI cache
 # гемы fastlane, чекауты Swift-пакетов, скомпилированные артефакты DerivedData —
 # греем здесь, на main. Ключи и версия Flutter должны совпадать с деплой-workflows
 # и build_and_deploy.yaml.
+#
+# Квота кэша — 10 ГБ на репозиторий, вытеснение LRU. Записи с хэшем в ключе
+# (lock-файлы, windows/**) плодят копию на каждое изменение, поэтому последним
+# шагом сборочного job .github/actions/prune-cache удаляет записи, которые
+# actions/cache заменит в своём post-шаге, а кэши, сохранённые прогонами по
+# тегам, — job Cleanup в build_and_deploy.yaml.
 
 on:
   push:
@@ -44,6 +50,9 @@ concurrency:
 
 permissions:
   contents: read
+  # actions: write — чистка старых записей кэша (Keep one cache per prefix),
+  # в том числе в вызываемых отсюда _deploy_windows.yaml и _deploy_android.yaml.
+  actions: write
 
 env:
   FLUTTER_VERSION: "3.50.0"
@@ -63,7 +72,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      # id — для ключей кэшей SDK и pub в последнем шаге (Keep only the current caches).
       - name: Setup Flutter
+        id: flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -157,6 +168,20 @@ jobs:
           # идёт после всех шагов job).
           rm -rf ~/Library/Developer/Xcode/DerivedData/Runner-*/Logs
 
+      - name: Keep only the current caches
+        # Последний шаг: сразу после него actions/cache (включая кэчи SDK и pub
+        # внутри flutter-action) в post-шаге сохранит новые записи — ключи spm,
+        # dd, SDK и pub содержат хэш lock-файлов (1,3–2,1 ГБ на запись). Записи,
+        # которые новые заменят, уходят сначала: иначе квота 10 ГБ на
+        # репозиторий переполняется и LRU выметает кэши других платформ. При
+        # точном совпадении ключа новой записи не будет — текущая остаётся.
+        # То же в job macos и в Windows-job (_deploy_windows.yaml).
+        uses: ./.github/actions/prune-cache
+        with:
+          prefixes: spm-${{ runner.os }}-xcode26- dd-${{ runner.os }}-xcode26- flutter-macos-stable- flutter-pub-macos-stable-
+          keep: "0"
+          keep-keys: spm-${{ runner.os }}-xcode26-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }} dd-${{ runner.os }}-xcode26-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }} ${{ steps.flutter.outputs.CACHE-KEY }} ${{ steps.flutter.outputs.PUB-CACHE-KEY }}-${{ hashFiles('**/pubspec.lock') }}
+
   # macOS — то же для _deploy_macos.yaml. flutter build macos задаёт
   # -derivedDataPath build/macos, поэтому артефакты лежат внутри проекта:
   # чекауты — build/macos/SourcePackages, объектники — build/macos/Build.
@@ -174,7 +199,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      # id — для ключей кэшей SDK и pub в последнем шаге (Keep only the current caches).
       - name: Setup Flutter
+        id: flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -217,6 +244,14 @@ jobs:
         run: |
           set -euo pipefail
           flutter build macos --release
+
+      - name: Keep only the current caches
+        # Как в job ios — последний шаг, перед сохранением новых записей.
+        uses: ./.github/actions/prune-cache
+        with:
+          prefixes: dd-macos-${{ runner.os }}- flutter-macos-stable- flutter-pub-macos-stable-
+          keep: "0"
+          keep-keys: dd-macos-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'macos/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }} ${{ steps.flutter.outputs.CACHE-KEY }} ${{ steps.flutter.outputs.PUB-CACHE-KEY }}-${{ hashFiles('**/pubspec.lock') }}
 
   # Windows — то же для _deploy_windows.yaml: дерево CMake (объекты плагинов,
   # Firebase C++ SDK) и pub cache. Полный прогон релизного workflow без
