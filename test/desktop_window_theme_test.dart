@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:messenger/desktop.dart';
@@ -19,14 +21,20 @@ void main() {
   // Сколько раз канал отказывает, прежде чем применить тему.
   var failures = 0;
 
+  // Пока не завершится — первый вызов канала висит.
+  Completer<void>? hung;
+
   setUp(() {
     getIt.registerSingleton<Logger>(Logger());
     Desktop.resetWindowThemeForTest();
     modes = [];
     failures = 0;
+    hung = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'setWindowTheme') {
         modes.add((call.arguments as Map)['mode']);
+        final gate = hung;
+        if (gate != null && modes.length == 1) await gate.future;
         if (failures-- > 0) throw PlatformException(code: 'unavailable');
       }
       return null;
@@ -57,5 +65,22 @@ void main() {
     await Desktop.setWindowTheme(DesktopTheme.dark);
 
     expect(modes, ['dark', 'dark']);
+  });
+
+  test('светлая → тёмная (в полёте) → светлая: последняя тоже уходит', () async {
+    // Первый вызов висит, пока тест его не отпустит.
+    final gate = Completer<void>();
+    hung = gate;
+    final first = Desktop.setWindowTheme(DesktopTheme.light);
+    await Desktop.setWindowTheme(DesktopTheme.dark);
+    // Кеш во время полёта — тёмная (запомнили сразу): светлая не «уже та же».
+    await Desktop.setWindowTheme(DesktopTheme.light);
+    expect(modes, ['light', 'dark', 'light']);
+
+    gate.complete();
+    await first;
+    // Применена — дальше не шлётся.
+    await Desktop.setWindowTheme(DesktopTheme.light);
+    expect(modes, hasLength(3));
   });
 }

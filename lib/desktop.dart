@@ -150,12 +150,17 @@ abstract final class Desktop {
   /// build — main.dart до первого кадра, app_material.dart при смене в настройках).
   static Future<void> setWindowTheme(DesktopTheme theme) async {
     if (theme == _windowTheme) return;
+    // Запоминаем сразу, до ответа канала: иначе «светлая → тёмная (в полёте)
+    // → светлая» пропускала бы последний вызов — кеш ещё светлый, а платформа
+    // осталась бы тёмной. Сообщения канала доходят по порядку, последняя
+    // применённая — последняя запрошенная.
+    _windowTheme = theme;
     try {
       await _channel.invokeMethod<void>('setWindowTheme', {'mode': theme.name});
-      // Запоминаем только применённую: `_invoke` молчит при ошибке, и после
-      // неудачи та же тема больше не дошла бы до платформы.
-      _windowTheme = theme;
     } catch (error, stackTrace) {
+      // Не применилась — кеш сбрасываем: та же тема должна дойти до платформы
+      // в следующий раз (`_invoke` молчит при ошибке, здесь — `invokeMethod`).
+      _windowTheme = null;
       _logger.handle(error, stackTrace, 'desktop: setWindowTheme');
     }
   }
