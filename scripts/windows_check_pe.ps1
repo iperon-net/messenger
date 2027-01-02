@@ -22,13 +22,23 @@ foreach ($required in "Iperon.exe", "flutter_windows.dll", "msvcp140.dll", "vcru
 }
 
 # Машина в заголовке PE (смещение — в e_lfanew): 0x8664 — x64, 0x014c — x86.
-# Не PE (нет заголовка MZ или поля) — 0.
+# Не PE (нет заголовка MZ, поля или сигнатуры PE\0\0) — 0. Читаются только
+# заголовки: весь файл (flutter_windows.dll — десятки МБ) в память не грузится.
 function Get-PeMachine([string] $Path) {
-  $bytes = [System.IO.File]::ReadAllBytes($Path)
-  if ($bytes.Length -lt 0x40 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) { return 0 }
-  $header = [BitConverter]::ToInt32($bytes, 0x3C)
-  if ($header -le 0 -or $header + 6 -gt $bytes.Length) { return 0 }
-  return [BitConverter]::ToUInt16($bytes, $header + 4)
+  $stream = [System.IO.File]::OpenRead($Path)
+  try {
+    $head = [byte[]]::new(0x40)
+    if ($stream.Read($head, 0, 0x40) -lt 0x40 -or $head[0] -ne 0x4D -or $head[1] -ne 0x5A) { return 0 }
+    $header = [BitConverter]::ToInt32($head, 0x3C)
+    if ($header -le 0 -or $header + 6 -gt $stream.Length) { return 0 }
+    $stream.Position = $header
+    $pe = [byte[]]::new(6)
+    if ($stream.Read($pe, 0, 6) -lt 6) { return 0 }
+    if ($pe[0] -ne 0x50 -or $pe[1] -ne 0x45 -or $pe[2] -ne 0 -or $pe[3] -ne 0) { return 0 }
+    return [BitConverter]::ToUInt16($pe, 4)
+  } finally {
+    $stream.Dispose()
+  }
 }
 
 $files = Get-ChildItem $dir -File | Where-Object { $_.Extension -in ".exe", ".dll" }
