@@ -256,34 +256,59 @@ class MediaFiles {
   /// всегда хватает, а гигабайтовое видео не читается целиком ради «Открыть».
   static const _compareBytes = 8 * 1024 * 1024;
 
-  /// [copy] — тот же файл, что [source]: размер и первые [_compareBytes]
-  /// байта совпадают (нет такого — тоже `false`). Совпадения имени и размера
-  /// мало: имя нормализуется ([safeName]), и под «photo.jpg» в загрузках мог
+  /// Хвост длинного файла — тоже: начало у файлов одного имени часто общее
+  /// (заголовок контейнера, тот же записанный ролик), а различие — в конце
+  /// (метаданные видео пишутся после данных).
+  static const _compareTailBytes = 64 * 1024;
+
+  /// [copy] — тот же файл, что [source]: размер, первые [_compareBytes]
+  /// байта, а у файла длиннее — и последние [_compareTailBytes] байта
+  /// совпадают (нет такого — тоже `false`). Совпадения имени и размера мало:
+  /// имя нормализуется ([safeName]), и под «photo.jpg» в загрузках мог
   /// оказаться чужой файл.
   static Future<bool> _sameFile(File source, File copy) async {
     try {
-      final a = await source.open(), b = await copy.open();
+      final a = await source.open();
       try {
-        if (await a.length() != await b.length()) return false;
-        var left = _compareBytes;
-        while (left > 0) {
-          final chunk = await a.read(math.min(left, 256 * 1024));
-          if (chunk.isEmpty) return true;
-          final other = await b.read(chunk.length);
-          if (other.length != chunk.length) return false;
-          for (var i = 0; i < chunk.length; i++) {
-            if (chunk[i] != other[i]) return false;
-          }
-          left -= chunk.length;
+        // Не открылся — первый дескриптор не остаётся висеть.
+        final b = await copy.open();
+        try {
+          final length = await a.length();
+          if (length != await b.length()) return false;
+          // Короче сравниваемого начала — целиком (чтение дойдёт до конца).
+          if (!await _sameRegion(a, b, _compareBytes)) return false;
+          if (length <= _compareBytes) return true;
+          final tail = math.min(_compareTailBytes, length);
+          await a.setPosition(length - tail);
+          await b.setPosition(length - tail);
+          // С ожиданием: finally закрывает файлы только после чтения хвоста.
+          return await _sameRegion(a, b, tail);
+        } finally {
+          await b.close();
         }
-        return true;
       } finally {
         await a.close();
-        await b.close();
       }
     } on FileSystemException {
       return false;
     }
+  }
+
+  /// Следующие [bytes] (или до конца файла) с текущих позиций совпадают.
+  /// Файлы одной длины: конец одного — конец другого.
+  static Future<bool> _sameRegion(RandomAccessFile a, RandomAccessFile b, int bytes) async {
+    var left = bytes;
+    while (left > 0) {
+      final chunk = await a.read(math.min(left, 256 * 1024));
+      if (chunk.isEmpty) return true;
+      final other = await b.read(chunk.length);
+      if (other.length != chunk.length) return false;
+      for (var i = 0; i < chunk.length; i++) {
+        if (chunk[i] != other[i]) return false;
+      }
+      left -= chunk.length;
+    }
+    return true;
   }
 
   /// Копия [file] в [dir]; занятое имя — «имя (1).ext». Имя занимается
@@ -304,9 +329,11 @@ class MediaFiles {
         if (await target.exists()) continue;
         rethrow;
       }
-      final output = await target.open(mode: FileMode.writeOnly);
+      RandomAccessFile? output;
       RandomAccessFile? input;
       try {
+        // Не открылся только что созданный файл — пустым он тоже не остаётся.
+        output = await target.open(mode: FileMode.writeOnly);
         input = await File(file.path).open();
         while (true) {
           final chunk = await input.read(256 * 1024);

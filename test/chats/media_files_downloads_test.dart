@@ -29,12 +29,25 @@ void main() {
       expect(await MediaFiles.sameContentForTest(source, File('${dir.path}/missing.bin')), isFalse);
     });
 
-    test('различие за пределами сравниваемого начала не замечается', () async {
+    test('длинный файл: различие в хвосте замечается, в середине — нет', () async {
       final long = List.filled(9 * 1024 * 1024, 1);
       final source = await write('long-a.bin', long);
+      // Начало одно и то же, различие в последнем байте (метаданные в конце
+      // файла) — не тот же файл, копия не переиспользуется.
       final other = [...long];
       other[other.length - 1] = 2;
-      expect(await MediaFiles.sameContentForTest(source, await write('long-b.bin', other)), isTrue);
+      expect(await MediaFiles.sameContentForTest(source, await write('long-b.bin', other)), isFalse);
+      // Между сравниваемым началом и хвостом — по-прежнему не читается ради
+      // «Открыть».
+      final middle = [...long];
+      middle[8 * 1024 * 1024 + 512 * 1024] = 3;
+      expect(await MediaFiles.sameContentForTest(source, await write('long-c.bin', middle)), isTrue);
+      // Файл длиннее начала ненамного: хвост перекрывает начало, различие в
+      // первом сравнённом байте за ним всё равно замечается.
+      final short = List.filled(8 * 1024 * 1024 + 1024, 1);
+      final shortOther = [...short];
+      shortOther[short.length - 1] = 4;
+      expect(await MediaFiles.sameContentForTest(await write('short-a.bin', short), await write('short-b.bin', shortOther)), isFalse);
     });
   });
 
