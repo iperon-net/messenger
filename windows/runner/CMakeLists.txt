@@ -78,6 +78,18 @@ target_link_libraries(${BINARY_NAME} PRIVATE "windowscodecs.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "ole32.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "oleaut32.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
+# Автообновление (app_updater.cpp, update_client.cpp, update_appcast.cpp):
+# WinSparkle из windows/winsparkle — готовая DLL официального релиза, заголовки
+# как SYSTEM (в этой сборке /W4 /WX, а предупреждения в чужом заголовке — не
+# наши). DLL подгружается с задержкой (/DELAYLOAD): без неё приложение работает,
+# обновлений просто нет. update_appcast.cpp читает appcast XmlLite'ом и качает
+# его WinHTTP'ом (тихая проверка версии для «Общих»). Саму DLL перед первым
+# вызовом загружает update_client.cpp — полным путём рядом с exe, отложенные
+# импорты находят уже загруженный модуль.
+target_include_directories(${BINARY_NAME} SYSTEM PRIVATE "${CMAKE_SOURCE_DIR}/winsparkle/include")
+target_link_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/winsparkle/bin-x64")
+target_link_libraries(${BINARY_NAME} PRIVATE "delayimp.lib" "xmllite.lib" "winhttp.lib")
+target_link_options(${BINARY_NAME} PRIVATE "/DELAYLOAD:WinSparkle.dll")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)

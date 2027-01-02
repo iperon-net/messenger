@@ -13,8 +13,8 @@ class FlutterWindow;
 
 // Значок в области уведомлений — как NSStatusItem в строке меню macOS
 // (TrayIcon в MainFlutterWindow.swift): клик — окно, правый клик — меню
-// («Открыть», «Завершить»; «Проверить обновления…» — шаг 17), в подсказке —
-// число непрочитанных чатов. То же число — бейдж на кнопке панели задач
+// («Открыть», «Проверить обновления…», «Завершить»), в подсказке — число
+// непрочитанных чатов. То же число — бейдж на кнопке панели задач
 // (ITaskbarList3::SetOverlayIcon), как бейдж значка в Dock.
 class TrayIcon {
  public:
@@ -29,7 +29,12 @@ class TrayIcon {
   bool Add();
 
   // Подписи пунктов меню на языке приложения (setTrayMenu из Dart).
-  void SetTitles(const std::wstring& open, const std::wstring& quit);
+  void SetTitles(const std::wstring& open, const std::wstring& quit,
+                 const std::wstring& updates);
+
+  // Обновитель этой сборки запущен: «Проверить обновления…» показывается
+  // (в debug и без ключа пункта нет — как в строке меню macOS).
+  void SetUpdatesEnabled(bool enabled);
 
   // Число непрочитанных чатов — в подсказке и бейджем на кнопке панели задач;
   // 0 — снять.
@@ -71,6 +76,8 @@ class TrayIcon {
   Microsoft::WRL::ComPtr<ITaskbarList3> taskbar_list_;
   std::wstring open_;
   std::wstring quit_;
+  std::wstring updates_;
+  bool updates_enabled_ = false;
   int count_ = 0;
   HICON icon_ = nullptr;
   HICON badge_ = nullptr;

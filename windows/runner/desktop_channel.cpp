@@ -14,6 +14,7 @@
 #include <string>
 #include <utility>
 
+#include "app_updater.h"
 #include "app_user_model_id.h"
 #include "channel_args.h"
 #include "flutter_window.h"
@@ -28,6 +29,7 @@ namespace {
 using flutter::EncodableList;
 using flutter::EncodableMap;
 using flutter::EncodableValue;
+using Result = flutter::MethodResult<EncodableValue>;
 
 constexpr char kChannelName[] = "net.iperon.messenger/desktop";
 
@@ -131,6 +133,23 @@ struct DesktopChannel::ToastQueue {
   std::deque<toast::Event> events;
 };
 
+// Задача на поток платформы — как в канале видео: очередь + сигнал окну.
+// Окна уже нет — задача остаётся в очереди и уходит вместе с ней.
+struct DesktopTaskQueue {
+  std::mutex mutex;
+  std::deque<std::function<void()>> tasks;
+};
+
+// Из любого потока. Канал не ловится: очередь и окно — по значению.
+void PostTask(const std::shared_ptr<DesktopTaskQueue>& queue, HWND window,
+              UINT message, std::function<void()> task) {
+  {
+    std::lock_guard<std::mutex> lock(queue->mutex);
+    queue->tasks.push_back(std::move(task));
+  }
+  PostMessageW(window, message, 0, 0);
+}
+
 DesktopChannel::DesktopChannel(flutter::BinaryMessenger* messenger,
                                FlutterWindow* window, TrayIcon* tray)
     : channel_(messenger,
@@ -147,6 +166,8 @@ DesktopChannel::DesktopChannel(flutter::BinaryMessenger* messenger,
   toast::ToastNotifier::EnsureRegistered(kAppUserModelId, L"Iperon");
   toast_message_ = RegisterWindowMessageW(L"Iperon.ToastEvent");
   toast_queue_ = std::make_shared<ToastQueue>();
+  task_message_ = RegisterWindowMessageW(L"Iperon.DesktopTask");
+  task_queue_ = std::make_shared<DesktopTaskQueue>();
   // События приходят на потоке WinRT: в очередь, окну — только сигнал, а из
   // окна — на поток платформы. Очередь и окно — по значению: событие может
   // прийти, когда канала уже нет. Зарегистрированное сообщение умеет послать
@@ -170,6 +191,20 @@ DesktopChannel::DesktopChannel(flutter::BinaryMessenger* messenger,
 }
 
 bool DesktopChannel::HandleMessage(UINT message, LPARAM lparam) {
+  if (task_message_ != 0 && message == task_message_) {
+    std::function<void()> task;
+    {
+      std::lock_guard<std::mutex> lock(task_queue_->mutex);
+      // Чужое сообщение с тем же номером.
+      if (task_queue_->tasks.empty()) {
+        return true;
+      }
+      task = std::move(task_queue_->tasks.front());
+      task_queue_->tasks.pop_front();
+    }
+    task();
+    return true;
+  }
   if (toast_message_ == 0 || message != toast_message_) {
     return false;
   }
@@ -255,8 +290,33 @@ void DesktopChannel::Handle(
     tray_->SetCount(static_cast<int>(IntArg(args, "count")));
     result->Success();
   } else if (method == "setTrayMenu") {
-    tray_->SetTitles(TextArg(args, "open"), TextArg(args, "quit"));
+    tray_->SetTitles(TextArg(args, "open"), TextArg(args, "quit"),
+                     TextArg(args, "updates"));
     result->Success();
+  } else if (method == "checkForUpdates") {
+    // Окно WinSparkle: «Проверить обновления…». Обновитель не запущен (debug,
+    // без ключа) — Dart сюда не зовёт (updatesEnabled), шуметь нечем.
+    app_updater::Check();
+    result->Success();
+  } else if (method == "latestVersion") {
+    // null — автообновление выключено (debug, сборка без ключа; так же отвечает
+    // macOS без Sparkle), '' — новее нет или проверка не удалась.
+    if (!app_updater::enabled() || task_message_ == 0) {
+      result->Success();
+    } else {
+      // Сеть — на рабочем потоке, ответ в Dart — на потоке платформы. Канал
+      // сюда не ловится: он может уйти раньше ответа.
+      std::shared_ptr<Result> reply(std::move(result));
+      const std::shared_ptr<DesktopTaskQueue> queue = task_queue_;
+      const HWND handle = window_->GetHandle();
+      const UINT signal = task_message_;
+      app_updater::LatestVersion([queue, handle, signal, reply](std::string version) {
+        PostTask(queue, handle, signal,
+                 [reply, version = std::move(version)]() mutable {
+                   reply->Success(EncodableValue(std::move(version)));
+                 });
+      });
+    }
   } else if (method == "showWindow") {
     window_->ShowAndActivate(Flag(args, "attention"));
     result->Success();
@@ -345,20 +405,14 @@ void DesktopChannel::Handle(
 
     // ---- Заглушки до своих шагов плана 39: не молчим, отвечаем тем, что для
     // Dart значит «функции в этой сборке нет». ----
-  } else if (method == "checkForUpdates" || method == "playTestSound" ||
-             method == "stopSound") {
-    // Обновления — шаг 17, звук — 19.
-    result->Success();
-  } else if (method == "latestVersion") {
-    // nil — автообновление выключено (debug, сборка без ключа; так же отвечает
-    // macOS без Sparkle). Шаг 17.
+  } else if (method == "playTestSound" || method == "stopSound") {
+    // Звук — шаг 19.
     result->Success();
   } else if (method == "showTextMenu") {
     // Нативного меню текста нет («позже»): Dart на Windows показывает своё.
     result->Success();
   } else if (method == "updatesEnabled") {
-    // Обновитель не жив.
-    result->Success(EncodableValue(false));
+    result->Success(EncodableValue(app_updater::enabled()));
   } else if (method == "audioOutputs") {
     // Динамики (WASAPI) — шаг 19: список пуст.
     result->Success(EncodableValue(EncodableList()));

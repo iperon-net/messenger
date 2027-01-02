@@ -14,22 +14,25 @@
 
 class FlutterWindow;
 class TrayIcon;
+struct DesktopTaskQueue;
 
 // Канал `net.iperon.messenger/desktop` (lib/desktop.dart) — окно и система:
 // ширина списка чатов, бездействие пользователя, окно вперёд, тема рамки,
 // системные настройки. Зеркало — macos/Runner/MainFlutterWindow.swift.
 //
-// Отвечает на каждый метод контракта. То, чего в раннере ещё нет (обновления,
-// звук — шаги 17–19 плана 39), отвечает честной заглушкой — значением, которое
-// для Dart значит «функции нет»: `Desktop._invoke` молчит при ошибке, а неответ
-// повис бы навсегда.
+// Отвечает на каждый метод контракта. То, чего в раннере ещё нет (звук — шаг 19
+// плана 39), отвечает честной заглушкой — значением, которое для Dart значит
+// «функции нет»: `Desktop._invoke` молчит при ошибке, а неответ повис бы
+// навсегда.
 class DesktopChannel {
  public:
   DesktopChannel(flutter::BinaryMessenger* messenger, FlutterWindow* window,
                  TrayIcon* tray);
 
-  // Сообщение окна «есть событие уведомления» (события тостов приходят на
-  // потоке WinRT и складываются в очередь); true — сообщение обработано.
+  // Сообщение окна: «есть событие уведомления» (события тостов приходят на
+  // потоке WinRT и складываются в очередь) или «есть задача на поток
+  // платформы» (ответ latestVersion с рабочего потока); true — сообщение
+  // обработано.
   bool HandleMessage(UINT message, LPARAM lparam);
 
   // Зарегистрированное сообщение «событие уведомления».
@@ -54,6 +57,10 @@ class DesktopChannel {
   std::unique_ptr<toast::ToastNotifier> toasts_;
   UINT toast_message_ = 0;
   std::shared_ptr<ToastQueue> toast_queue_;
+  // Задачи на поток платформы (ответ latestVersion с рабочего потока) — та же
+  // схема: очередь, окну — только сигнал.
+  UINT task_message_ = 0;
+  std::shared_ptr<DesktopTaskQueue> task_queue_;
 };
 
 #endif  // RUNNER_DESKTOP_CHANNEL_H_

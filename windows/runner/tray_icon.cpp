@@ -23,6 +23,7 @@ constexpr int kCheckAttempts = 20;
 
 constexpr UINT kCommandOpen = 1;
 constexpr UINT kCommandQuit = 2;
+constexpr UINT kCommandUpdates = 3;
 
 // Значок трея — маленький системный (16 px при 100 %), из ресурсов exe.
 HICON LoadAppIcon() {
@@ -36,7 +37,7 @@ HICON LoadAppIcon() {
 
 TrayIcon::TrayIcon(HWND window, FlutterWindow* owner)
     : window_(window), owner_(owner), open_(L"Open Iperon"),
-      quit_(L"Quit Iperon") {
+      quit_(L"Quit Iperon"), updates_(L"Check for Updates\u2026") {
   // Подписи до setTrayMenu из Dart — там те же строки на языке приложения.
   callback_message_ = RegisterWindowMessageW(L"Iperon.TrayIcon");
   taskbar_created_message_ = RegisterWindowMessageW(L"TaskbarCreated");
@@ -124,9 +125,15 @@ bool TrayIcon::HandleTimer(WPARAM timer_id) {
 }
 
 void TrayIcon::SetTitles(const std::wstring& open,
-                         const std::wstring& quit) {
+                         const std::wstring& quit,
+                         const std::wstring& updates) {
   open_ = open;
   quit_ = quit;
+  updates_ = updates;
+}
+
+void TrayIcon::SetUpdatesEnabled(bool enabled) {
+  updates_enabled_ = enabled;
 }
 
 void TrayIcon::SetCount(int count) {
@@ -186,6 +193,11 @@ bool TrayIcon::HandleMessage(UINT message, LPARAM lparam) {
 void TrayIcon::ShowMenu() {
   HMENU menu = CreatePopupMenu();
   AppendMenuW(menu, MF_STRING, kCommandOpen, open_.c_str());
+  // Как в строке меню macOS: обновления — между «Открыть» и «Завершить»,
+  // только когда обновитель этой сборки жив.
+  if (updates_enabled_) {
+    AppendMenuW(menu, MF_STRING, kCommandUpdates, updates_.c_str());
+  }
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, kCommandQuit, quit_.c_str());
   POINT point{};
@@ -201,6 +213,8 @@ void TrayIcon::ShowMenu() {
   DestroyMenu(menu);
   if (command == kCommandOpen) {
     owner_->ShowAndActivate(false);
+  } else if (command == kCommandUpdates) {
+    owner_->CheckForUpdates();
   } else if (command == kCommandQuit) {
     owner_->Quit();
   }

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <optional>
 
+#include "app_updater.h"
 #include "desktop_channel.h"
 #include "tray_icon.h"
 #include "video_channel.h"
@@ -214,10 +215,17 @@ bool FlutterWindow::OnCreate() {
   // window is shown. It is a no-op if the first frame hasn't completed yet.
   flutter_controller_->ForceRedraw();
 
+  // Обновитель (WinSparkle) запускается, когда окно уже показано: его окно
+  // появляется поверх. Сообщение разбирается циклом — после Show().
+  PostMessageW(GetHandle(), app_updater::start_message(), 0, 0);
+
   return true;
 }
 
 void FlutterWindow::OnDestroy() {
+  // Остановить WinSparkle до того, как уйдут окно и каналы: её поток ещё
+  // может послать окну запрос на выход.
+  app_updater::Cleanup();
   video_channel_ = nullptr;
   desktop_channel_ = nullptr;
   tray_ = nullptr;
@@ -280,6 +288,10 @@ void FlutterWindow::ShowAndActivate(bool attention) {
 void FlutterWindow::Quit() {
   SavePlacement();
   DestroyWindow(GetHandle());
+}
+
+void FlutterWindow::CheckForUpdates() {
+  app_updater::Check();
 }
 
 void FlutterWindow::RequestAttention() {
@@ -348,6 +360,20 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   if (message == show_window_message_ && show_window_message_ != 0) {
     // Вторая копия приложения: окно могло быть спрятано в трей.
     ShowAndActivate(false);
+    return 0;
+  }
+
+  if (message == app_updater::start_message()) {
+    // Запущен — «Проверить обновления…» в меню трея; нет (debug, без ключа,
+    // без DLL) — пункта не будет.
+    if (tray_ != nullptr) {
+      tray_->SetUpdatesEnabled(app_updater::Start(GetHandle()));
+    }
+    return 0;
+  }
+  if (message == app_updater::quit_message()) {
+    // WinSparkle запустила установщик: выйти, чтобы он заменил файлы.
+    Quit();
     return 0;
   }
 

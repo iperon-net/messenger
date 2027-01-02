@@ -88,6 +88,13 @@ install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}
 install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 
+# WinSparkle — автообновление (runner/app_updater.cpp): DLL рядом с exe, её
+# подгружает update_client.cpp; заголовки и библиотека импорта — при сборке
+# (runner/CMakeLists.txt).
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/winsparkle/bin-x64/WinSparkle.dll"
+  DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+  COMPONENT Runtime)
+
 if(PLUGIN_BUNDLED_LIBRARIES)
   install(FILES "${PLUGIN_BUNDLED_LIBRARIES}"
     DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
