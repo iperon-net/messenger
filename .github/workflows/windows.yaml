@@ -88,6 +88,17 @@ jobs:
         id: runner
         run: echo "image=$ImageVersion" >> "$GITHUB_OUTPUT"
 
+      - name: Cache keys
+        # Ключи кэшей считаются один раз, на чистом дереве, и отсюда берутся
+        # шагами restore и последним шагом (Keep only the current caches).
+        # Считать их в конце job нельзя: после сборки в windows/ лежат
+        # ephemeral-файлы flutter pub get (windows/flutter/ephemeral, gitignored),
+        # и hashFiles даёт другой хэш — чистка приняла бы живой кэш за чужой.
+        id: keys
+        run: |
+          echo "cmake=windows-cmake-x64-flutter-${{ env.FLUTTER_VERSION }}-image-${{ steps.runner.outputs.image }}-${{ hashFiles('pubspec.lock', 'windows/**') }}" >> "$GITHUB_OUTPUT"
+          echo "pub=windows-pub-flutter-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock') }}" >> "$GITHUB_OUTPUT"
+
       - name: Restore CMake tree
         # build/windows/x64 — объекты плагинов и Firebase C++ SDK (zip 913 МБ
         # и распаковка в несколько ГБ: firebase_core качает его в
@@ -101,7 +112,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/windows/x64
-          key: windows-cmake-x64-flutter-${{ env.FLUTTER_VERSION }}-image-${{ steps.runner.outputs.image }}-${{ hashFiles('pubspec.lock', 'windows/**') }}
+          key: ${{ steps.keys.outputs.cmake }}
           restore-keys: windows-cmake-x64-flutter-${{ env.FLUTTER_VERSION }}-image-${{ steps.runner.outputs.image }}-
 
       - name: Restore pub cache
@@ -110,7 +121,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~\AppData\Local\Pub\Cache
-          key: windows-pub-flutter-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock') }}
+          key: ${{ steps.keys.outputs.pub }}
           restore-keys: windows-pub-flutter-${{ env.FLUTTER_VERSION }}-
 
       - name: Setup Flutter
@@ -248,7 +259,7 @@ jobs:
         with:
           prefixes: windows-cmake-x64-flutter-${{ env.FLUTTER_VERSION }}- windows-pub-flutter-${{ env.FLUTTER_VERSION }}-
           keep: "0"
-          keep-keys: windows-cmake-x64-flutter-${{ env.FLUTTER_VERSION }}-image-${{ steps.runner.outputs.image }}-${{ hashFiles('pubspec.lock', 'windows/**') }} windows-pub-flutter-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock') }}
+          keep-keys: ${{ steps.keys.outputs.cmake }} ${{ steps.keys.outputs.pub }}
 
   # Релизный workflow целиком (шаг 18): сборка с кэшами, установщик, проверки,
   # подписи, appcast. Публикация — GitHub Release этого репо, только с publish;

@@ -123,6 +123,19 @@ jobs:
           # .env-файлы объявлены ассетами — без них flutter не соберёт конфиг.
           touch .env .env.development
 
+      - name: Cache keys
+        # Ключи кэшей считаются один раз, до сборки: отсюда их берут шаги restore
+        # и последний шаг (Keep only the current caches). После сборки hashFiles
+        # может увидеть изменённые файлы (Package.resolved переписывает xcodebuild)
+        # — чистка приняла бы живой кэш за чужой. Ключи SDK и pub — выходы
+        # flutter-action. То же в job macos и в Windows-job.
+        id: keys
+        run: |
+          echo "spm=spm-${{ runner.os }}-xcode26-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}" >> "$GITHUB_OUTPUT"
+          echo "dd=dd-${{ runner.os }}-xcode26-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}" >> "$GITHUB_OUTPUT"
+          echo "sdk=${{ steps.flutter.outputs.CACHE-KEY }}" >> "$GITHUB_OUTPUT"
+          echo "pub=${{ steps.flutter.outputs.PUB-CACHE-KEY }}-${{ hashFiles('**/pubspec.lock') }}" >> "$GITHUB_OUTPUT"
+
       - name: Cache Swift packages
         uses: actions/cache@v5
         with:
@@ -131,7 +144,7 @@ jobs:
           # macos-26), от оставшихся от образа xcode-27 (Xcode 27): смешивать
           # объектники разных мажорных Xcode нельзя. При смене образа обновить
           # токен и здесь, и в деплой-workflows.
-          key: spm-${{ runner.os }}-xcode26-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          key: ${{ steps.keys.outputs.spm }}
           restore-keys: |
             spm-${{ runner.os }}-xcode26-${{ env.FLUTTER_VERSION }}-
             spm-${{ runner.os }}-xcode26-
@@ -146,7 +159,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/Library/Developer/Xcode/DerivedData
-          key: dd-${{ runner.os }}-xcode26-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          key: ${{ steps.keys.outputs.dd }}
           restore-keys: |
             dd-${{ runner.os }}-xcode26-${{ env.FLUTTER_VERSION }}-
             dd-${{ runner.os }}-xcode26-
@@ -180,7 +193,7 @@ jobs:
         with:
           prefixes: spm-${{ runner.os }}-xcode26- dd-${{ runner.os }}-xcode26- flutter-macos-stable- flutter-pub-macos-stable-
           keep: "0"
-          keep-keys: spm-${{ runner.os }}-xcode26-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }} dd-${{ runner.os }}-xcode26-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }} ${{ steps.flutter.outputs.CACHE-KEY }} ${{ steps.flutter.outputs.PUB-CACHE-KEY }}-${{ hashFiles('**/pubspec.lock') }}
+          keep-keys: ${{ steps.keys.outputs.spm }} ${{ steps.keys.outputs.dd }} ${{ steps.keys.outputs.sdk }} ${{ steps.keys.outputs.pub }}
 
   # macOS — то же для _deploy_macos.yaml. flutter build macos задаёт
   # -derivedDataPath build/macos, поэтому артефакты лежат внутри проекта:
@@ -221,6 +234,14 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Cache keys
+        # Как в job ios: ключи — один раз, до сборки.
+        id: keys
+        run: |
+          echo "dd=dd-macos-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'macos/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}" >> "$GITHUB_OUTPUT"
+          echo "sdk=${{ steps.flutter.outputs.CACHE-KEY }}" >> "$GITHUB_OUTPUT"
+          echo "pub=${{ steps.flutter.outputs.PUB-CACHE-KEY }}-${{ hashFiles('**/pubspec.lock') }}" >> "$GITHUB_OUTPUT"
+
       - name: Cache macOS build artifacts
         # Тот же ключ, что restore в _deploy_macos.yaml.
         uses: actions/cache@v5
@@ -228,7 +249,7 @@ jobs:
           path: |
             build/macos/Build
             build/macos/SourcePackages
-          key: dd-macos-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'macos/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          key: ${{ steps.keys.outputs.dd }}
           restore-keys: |
             dd-macos-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-
             dd-macos-${{ runner.os }}-
@@ -251,7 +272,7 @@ jobs:
         with:
           prefixes: dd-macos-${{ runner.os }}- flutter-macos-stable- flutter-pub-macos-stable-
           keep: "0"
-          keep-keys: dd-macos-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'macos/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }} ${{ steps.flutter.outputs.CACHE-KEY }} ${{ steps.flutter.outputs.PUB-CACHE-KEY }}-${{ hashFiles('**/pubspec.lock') }}
+          keep-keys: ${{ steps.keys.outputs.dd }} ${{ steps.keys.outputs.sdk }} ${{ steps.keys.outputs.pub }}
 
   # Windows — то же для _deploy_windows.yaml: дерево CMake (объекты плагинов,
   # Firebase C++ SDK) и pub cache. Полный прогон релизного workflow без

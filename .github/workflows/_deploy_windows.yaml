@@ -78,20 +78,29 @@ jobs:
         id: runner
         run: echo "image=$ImageVersion" >> "$GITHUB_OUTPUT"
 
+      - name: Cache keys
+        # Как в dev-job windows.yaml: ключи считаются один раз, на чистом дереве
+        # (после сборки hashFiles по windows/** видит ephemeral-файлы flutter pub
+        # get и даёт другой хэш), отсюда берутся restore и последний шаг.
+        id: keys
+        run: |
+          echo "cmake=windows-cmake-x64-flutter-${{ inputs.flutter_version }}-image-${{ steps.runner.outputs.image }}-${{ hashFiles('pubspec.lock', 'windows/**') }}" >> "$GITHUB_OUTPUT"
+          echo "pub=windows-pub-flutter-${{ inputs.flutter_version }}-${{ hashFiles('pubspec.lock') }}" >> "$GITHUB_OUTPUT"
+
       - name: Restore CMake tree
         # Как в dev-job windows.yaml: объекты плагинов и Firebase C++ SDK. Ключи
         # должны совпадать — иначе два дерева в кэше.
         uses: actions/cache@v6
         with:
           path: build/windows/x64
-          key: windows-cmake-x64-flutter-${{ inputs.flutter_version }}-image-${{ steps.runner.outputs.image }}-${{ hashFiles('pubspec.lock', 'windows/**') }}
+          key: ${{ steps.keys.outputs.cmake }}
           restore-keys: windows-cmake-x64-flutter-${{ inputs.flutter_version }}-image-${{ steps.runner.outputs.image }}-
 
       - name: Restore pub cache
         uses: actions/cache@v6
         with:
           path: ~\AppData\Local\Pub\Cache
-          key: windows-pub-flutter-${{ inputs.flutter_version }}-${{ hashFiles('pubspec.lock') }}
+          key: ${{ steps.keys.outputs.pub }}
           restore-keys: windows-pub-flutter-${{ inputs.flutter_version }}-
 
       - name: Setup Flutter
@@ -248,4 +257,4 @@ jobs:
         with:
           prefixes: windows-cmake-x64-flutter-${{ inputs.flutter_version }}- windows-pub-flutter-${{ inputs.flutter_version }}-
           keep: "0"
-          keep-keys: windows-cmake-x64-flutter-${{ inputs.flutter_version }}-image-${{ steps.runner.outputs.image }}-${{ hashFiles('pubspec.lock', 'windows/**') }} windows-pub-flutter-${{ inputs.flutter_version }}-${{ hashFiles('pubspec.lock') }}
+          keep-keys: ${{ steps.keys.outputs.cmake }} ${{ steps.keys.outputs.pub }}
