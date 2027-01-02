@@ -8,8 +8,6 @@
 #   windows.foundation.h  — не собирается: специализация IReference<boolean>
 #                           совпадает с IReference<BYTE> (в rpcndr.h boolean —
 #                           unsigned char). Копия без специализации.
-#   winhttp.h             — поле URL_COMPONENTS называется dwStructSize, в SDK —
-#                           dwStructLength. Копия с именем SDK.
 #
 # Использование:
 #   . scripts/windows_laptop/harness/mingw_shims.sh
@@ -40,11 +38,5 @@ if removed != 1 or marker not in src:
 start = src.index(marker)
 src = src[:start] + src[src.index('\n', start) + 1:]
 open(f'{out}/windows.foundation.h', 'w').write(src)
-
-# winhttp.h: dwStructSize → dwStructLength (оба — URL_COMPONENTSA/W).
-src = open(f'{inc}/winhttp.h').read()
-if src.count('dwStructSize') != 2 or 'dwStructLength' in src:
-    sys.exit('unexpected winhttp.h: the shim was not applied')
-open(f'{out}/winhttp.h', 'w').write(src.replace('dwStructSize', 'dwStructLength'))
 EOF
 }

@@ -314,7 +314,7 @@ bool Download(const char* url, const char* user_agent, int timeout_ms,
   body->clear();
   const std::wstring wide_url = Utf16FromUtf8(url);
   URL_COMPONENTSW parts{};
-  parts.dwStructLength = sizeof(parts);
+  parts.dwStructSize = sizeof(parts);
   parts.dwSchemeLength = static_cast<DWORD>(-1);
   parts.dwHostNameLength = static_cast<DWORD>(-1);
   parts.dwUrlPathLength = static_cast<DWORD>(-1);

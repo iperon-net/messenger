@@ -20,8 +20,8 @@ if [ -z "$INC" ]; then
   echo "no Windows engine headers under $ENGINE (flutter precache --windows)" >&2
   exit 2
 fi
-# Копии заголовков mingw с правками (shobjidl_core.h, windows.foundation.h,
-# winhttp.h) — общие с харнессами ноутбука.
+# Копии заголовков mingw с правками (shobjidl_core.h, windows.foundation.h)
+# — общие с харнессами ноутбука.
 SHIM=$(mktemp -d)
 trap 'rm -rf "$SHIM"' EXIT
 . scripts/windows_laptop/harness/mingw_shims.sh

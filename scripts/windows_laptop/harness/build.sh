@@ -26,8 +26,8 @@ mkdir -p "$OUT"
 
 SHIM=$(mktemp -d)
 trap 'rm -rf "$SHIM"' EXIT
-# Копии заголовков mingw с правками (shobjidl_core.h, windows.foundation.h,
-# winhttp.h) — общие с синтаксической проверкой раннера.
+# Копии заголовков mingw с правками (shobjidl_core.h, windows.foundation.h)
+# — общие с синтаксической проверкой раннера.
 . ./mingw_shims.sh
 mingw_shims "$SHIM" || exit 1
 
