@@ -227,6 +227,28 @@ fi
 TAG="v$BUILD_NAME"
 cp "$DMG" "$OUT/Iperon.dmg"
 echo "==> GitHub Release $GITHUB_RELEASE_REPO $TAG"
+
+# release_has_asset <тег> <файл>: есть ли актив в релизе.
+release_has_asset() {
+  gh release view "$1" --repo "$GITHUB_RELEASE_REPO" --json assets --jq '.assets[].name' 2>/dev/null |
+    grep -qx "$2"
+}
+
+# wait_for_release_asset <тег> <файл>: ждать актив в релизе до
+# WINDOWS_INSTALLER_WAIT_SECONDS (20 минут); не дождался — предупреждение в лог.
+wait_for_release_asset() {
+  local deadline=$((SECONDS + ${WINDOWS_INSTALLER_WAIT_SECONDS:-1200}))
+  while ((SECONDS < deadline)); do
+    sleep 30
+    if release_has_asset "$1" "$2"; then
+      echo "    $2 в релизе"
+      return 0
+    fi
+  done
+  echo "::warning::$2 is not in release $1 after $((WINDOWS_INSTALLER_WAIT_SECONDS / 60)) min — going on without it"
+  return 1
+}
+
 # Тег должен уже существовать: иначе --verify-tag ниже умрёт с непонятной
 # ошибкой после загрузки (или упадёт upload в несуществующий релиз).
 if ! gh api "repos/$GITHUB_RELEASE_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
@@ -237,8 +259,10 @@ FLAGS=(--latest)
 if [ "$RELEASE" != 1 ]; then
   FLAGS=(--prerelease --latest=false)
 fi
-# Релиз версии общий для платформ (позже — и Windows): кто первый, тот создаёт,
-# остальные дописывают файлы. Тег должен уже быть (--verify-tag).
+# Релиз версии общий для платформ (Android и Windows — тоже: Android всегда
+# pre-release, Windows кладёт установщики и свой appcast последним и latest не
+# трогает): кто первый, тот создаёт, остальные дописывают файлы. Тег должен уже
+# быть (--verify-tag).
 if gh release view "$TAG" --repo "$GITHUB_RELEASE_REPO" >/dev/null 2>&1 ||
   ! gh release create "$TAG" --repo "$GITHUB_RELEASE_REPO" --verify-tag "${FLAGS[@]}" \
     --title "Iperon $BUILD_NAME" --notes "Iperon $BUILD_NAME" "$DMG" "$OUT/Iperon.dmg"; then
@@ -246,9 +270,22 @@ if gh release view "$TAG" --repo "$GITHUB_RELEASE_REPO" >/dev/null 2>&1 ||
 fi
 # appcast — последним: клиенты увидят версию, только когда DMG уже лежит.
 gh release upload "$TAG" --repo "$GITHUB_RELEASE_REPO" --clobber "$OUT/appcast-macos.xml"
-# Релиз мог создать Android (_deploy_android.yaml — всегда pre-release):
-# latest / pre-release выставляем здесь, когда appcast уже лежит.
+# Релиз могли создать Android или Windows (оба — pre-release): latest / pre-release
+# выставляем здесь, когда appcast уже лежит.
 if [ "$RELEASE" = 1 ]; then
+  # Выпуск по тегу: Windows-установщик в этот же релиз кладёт параллельный job
+  # (_deploy_windows.yaml — собирается дольше). Ждём актив Iperon.exe, прежде чем
+  # делать релиз latest: /windows/Iperon.exe nginx раздаёт из latest (кэш 5 минут),
+  # иначе ссылка отвечает 404, пока Windows-сборка не догнала. Не дождались за 20
+  # минут — переключаем с предупреждением: macOS-обновление не должно ждать.
+  # WAIT_FOR_WINDOWS_INSTALLER=1 ставит workflow по тегу; ручной запуск macOS
+  # без Windows его не задаёт.
+  if [ "${WAIT_FOR_WINDOWS_INSTALLER:-}" = 1 ] && ! release_has_asset "$TAG" "Iperon.exe"; then
+    echo "==> ждём Windows-установщик (Iperon.exe) в релизе $TAG — до 20 минут"
+    # Не дождались — всё равно latest: download.iperon.net/windows/Iperon.exe
+    # отвечает 404, пока Windows-job не догрузит файлы в релиз.
+    wait_for_release_asset "$TAG" "Iperon.exe" || true
+  fi
   gh release edit "$TAG" --repo "$GITHUB_RELEASE_REPO" --prerelease=false --latest
 else
   gh release edit "$TAG" --repo "$GITHUB_RELEASE_REPO" --prerelease --latest=false

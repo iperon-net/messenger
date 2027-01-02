@@ -33,6 +33,15 @@ on:
         required: false
         type: boolean
         default: true
+      # Перед финальным --latest ждать актив Iperon.exe в релизе (до 20 минут):
+      # Windows-установщик в тот же релиз кладёт параллельный job
+      # (_deploy_windows.yaml), а /windows/Iperon.exe раздаётся из latest. Ставит
+      # build_and_deploy.yaml вместе с публикацией Windows; ручной запуск macOS
+      # без Windows не ждёт.
+      wait_for_windows_installer:
+        required: false
+        type: boolean
+        default: false
     secrets:
       firebase_options_dart_base64:
         required: true
@@ -121,6 +130,7 @@ jobs:
           ASC_KEY_P8_BASE64: ${{ secrets.asc_key_p8_base64 }}
           SPARKLE_ED_PRIVATE_KEY: ${{ secrets.sparkle_ed_private_key }}
           PUBLISH: ${{ inputs.publish }}
+          WAIT_FOR_WINDOWS_INSTALLER: ${{ inputs.wait_for_windows_installer }}
         run: |
           set -euo pipefail
           if [ "$HAS_DEVELOPER_ID" = "true" ]; then
@@ -143,6 +153,9 @@ jobs:
           fi
           if [ "$PUBLISH" = "true" ]; then
             echo "GITHUB_RELEASE_REPO=$GITHUB_REPOSITORY" >> "$GITHUB_ENV"
+            if [ "$WAIT_FOR_WINDOWS_INSTALLER" = "true" ]; then
+              echo "WAIT_FOR_WINDOWS_INSTALLER=1" >> "$GITHUB_ENV"
+            fi
           fi
 
       - name: Build and publish
