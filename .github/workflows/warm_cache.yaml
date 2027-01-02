@@ -3,10 +3,15 @@ name: Warm CI cache
 # Кэш GitHub Actions привязан к ref: сохранённый в сборке по тегу v* следующему
 # тегу не виден, а сохранённый на main — виден всем. Поэтому кэши для сборки
 # TestFlight (_deploy_testflight.yaml), macOS (_deploy_macos.yaml), Windows
-# (_deploy_windows.yaml — дерево CMake и pub cache) и Android — Flutter SDK, pub,
-# гемы fastlane, чекауты Swift-пакетов, скомпилированные артефакты DerivedData —
+# (_deploy_windows.yaml — дерево CMake и pub cache) — pub cache Flutter, гемы
+# fastlane, чекауты Swift-пакетов, скомпилированные артефакты DerivedData —
 # греем здесь, на main. Ключи и версия Flutter должны совпадать с деплой-workflows
 # и build_and_deploy.yaml.
+#
+# Чего не кэшируем — решение владельца 2027-01-02 (одна запись каждого кэша
+# давала 12,2 ГБ против квоты 10 ГБ, план 39): SDK Flutter (2,1 ГБ, качается
+# за минуту) и кэши Gradle Android (dependencies и transforms — 2,9 ГБ; в
+# _deploy_android.yaml `cache-disabled: true`), поэтому job Android здесь нет.
 #
 # Квота кэша — 10 ГБ на репозиторий, вытеснение LRU. Записи с хэшем в ключе
 # (lock-файлы, windows/**) плодят копию на каждое изменение, поэтому последним
@@ -29,11 +34,6 @@ on:
       - .github/workflows/macos.yaml
       - .github/workflows/_deploy_macos.yaml
       - .github/workflows/_deploy_windows.yaml
-      - .github/workflows/_deploy_android.yaml
-      - android/gradle.properties
-      - android/settings.gradle.kts
-      - android/app/build.gradle.kts
-      - android/gradle/wrapper/gradle-wrapper.properties
   schedule:
     # Неиспользуемый 7 дней кэш GitHub удаляет. Дважды в день (раз в 12
     # часов): пуски по cron могут не получить раннер (ёмкость macos-26 arm64
@@ -50,8 +50,8 @@ concurrency:
 
 permissions:
   contents: read
-  # actions: write — чистка старых записей кэша (Keep one cache per prefix),
-  # в том числе в вызываемых отсюда _deploy_windows.yaml и _deploy_android.yaml.
+  # actions: write — чистка старых записей кэша (Keep only the current caches),
+  # в том числе в вызываемом отсюда _deploy_windows.yaml.
   actions: write
 
 env:
@@ -79,7 +79,10 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: true
+          # SDK не кэшируем (квота кэша — 10 ГБ на репозиторий; запись 2,1 ГБ,
+          # скачивается ~1 мин), pub cache — остаётся. Подробно: _test.yaml.
+          cache: false
+          pub-cache: true
 
       # Греет кэш гемов fastlane для TestFlight.
       - name: Setup Ruby (fastlane)
@@ -127,13 +130,12 @@ jobs:
         # Ключи кэшей считаются один раз, до сборки: отсюда их берут шаги restore
         # и последний шаг (Keep only the current caches). После сборки hashFiles
         # может увидеть изменённые файлы (Package.resolved переписывает xcodebuild)
-        # — чистка приняла бы живой кэш за чужой. Ключи SDK и pub — выходы
+        # — чистка приняла бы живой кэш за чужой. Ключ pub cache — выход
         # flutter-action. То же в job macos и в Windows-job.
         id: keys
         run: |
           echo "spm=spm-${{ runner.os }}-xcode26-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}" >> "$GITHUB_OUTPUT"
           echo "dd=dd-${{ runner.os }}-xcode26-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}" >> "$GITHUB_OUTPUT"
-          echo "sdk=${{ steps.flutter.outputs.CACHE-KEY }}" >> "$GITHUB_OUTPUT"
           echo "pub=${{ steps.flutter.outputs.PUB-CACHE-KEY }}-${{ hashFiles('**/pubspec.lock') }}" >> "$GITHUB_OUTPUT"
 
       - name: Cache Swift packages
@@ -191,9 +193,9 @@ jobs:
         # То же в job macos и в Windows-job (_deploy_windows.yaml).
         uses: ./.github/actions/prune-cache
         with:
-          prefixes: spm-${{ runner.os }}-xcode26- dd-${{ runner.os }}-xcode26- flutter-macos-stable- flutter-pub-macos-stable-
+          prefixes: spm-${{ runner.os }}-xcode26- dd-${{ runner.os }}-xcode26- flutter-pub-macos-stable-
           keep: "0"
-          keep-keys: ${{ steps.keys.outputs.spm }} ${{ steps.keys.outputs.dd }} ${{ steps.keys.outputs.sdk }} ${{ steps.keys.outputs.pub }}
+          keep-keys: ${{ steps.keys.outputs.spm }} ${{ steps.keys.outputs.dd }} ${{ steps.keys.outputs.pub }}
 
   # macOS — то же для _deploy_macos.yaml. flutter build macos задаёт
   # -derivedDataPath build/macos, поэтому артефакты лежат внутри проекта:
@@ -219,7 +221,10 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: true
+          # SDK не кэшируем (квота кэша — 10 ГБ на репозиторий; запись 2,1 ГБ,
+          # скачивается ~1 мин), pub cache — остаётся. Подробно: _test.yaml.
+          cache: false
+          pub-cache: true
 
       - name: Restore config files
         env:
@@ -239,7 +244,6 @@ jobs:
         id: keys
         run: |
           echo "dd=dd-macos-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'macos/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}" >> "$GITHUB_OUTPUT"
-          echo "sdk=${{ steps.flutter.outputs.CACHE-KEY }}" >> "$GITHUB_OUTPUT"
           echo "pub=${{ steps.flutter.outputs.PUB-CACHE-KEY }}-${{ hashFiles('**/pubspec.lock') }}" >> "$GITHUB_OUTPUT"
 
       - name: Cache macOS build artifacts
@@ -270,9 +274,9 @@ jobs:
         # Как в job ios — последний шаг, перед сохранением новых записей.
         uses: ./.github/actions/prune-cache
         with:
-          prefixes: dd-macos-${{ runner.os }}- flutter-macos-stable- flutter-pub-macos-stable-
+          prefixes: dd-macos-${{ runner.os }}- flutter-pub-macos-stable-
           keep: "0"
-          keep-keys: ${{ steps.keys.outputs.dd }} ${{ steps.keys.outputs.sdk }} ${{ steps.keys.outputs.pub }}
+          keep-keys: ${{ steps.keys.outputs.dd }} ${{ steps.keys.outputs.pub }}
 
   # Windows — то же для _deploy_windows.yaml: дерево CMake (объекты плагинов,
   # Firebase C++ SDK) и pub cache. Полный прогон релизного workflow без
@@ -292,23 +296,3 @@ jobs:
       winsparkle_ed_private_key: ${{ secrets.WINSPARKLE_ED_PRIVATE_KEY }}
       windows_authenticode_p12_base64: ${{ secrets.WINDOWS_AUTHENTICODE_P12_BASE64 }}
       windows_authenticode_password: ${{ secrets.WINDOWS_AUTHENTICODE_PASSWORD }}
-
-  # Кэш Gradle для Android: та же сборка, что по тегу (_deploy_android.yaml),
-  # без публикации — на main setup-gradle сохраняет кэш, сборки по тегу его читают.
-  android:
-    name: Warm Android caches
-    uses: iperon-net/messenger/.github/workflows/_deploy_android.yaml@main
-    with:
-      flutter_version: "3.50.0"
-      build_name: "0.0.0"
-      build_number: "1"
-      publish: false
-    secrets:
-      firebase_options_dart_base64: ${{ secrets.FIREBASE_OPTIONS_DART_BASE64 }}
-      android_google_services_json_base64: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
-      android_keystore_base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-      android_keystore_password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      android_key_alias: ${{ secrets.ANDROID_KEY_ALIAS }}
-      android_key_password: ${{ secrets.ANDROID_KEY_PASSWORD }}
-      vkid_android_client_id: ${{ secrets.VKID_ANDROID_CLIENT_ID }}
-      vkid_android_client_secret: ${{ secrets.VKID_ANDROID_CLIENT_SECRET }}

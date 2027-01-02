@@ -86,7 +86,10 @@ jobs:
         with:
           flutter-version: ${{ inputs.flutter_version }}
           channel: stable
-          cache: true
+          # SDK не кэшируем (квота кэша — 10 ГБ на репозиторий; запись 2,1 ГБ,
+          # скачивается ~1 мин), pub cache — остаётся. Подробно: _test.yaml.
+          cache: false
+          pub-cache: true
 
       - name: Restore config files
         env:

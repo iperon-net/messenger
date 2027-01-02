@@ -73,15 +73,18 @@ jobs:
           echo "CURRENT_TAG=$CURRENT_TAG" >> "$GITHUB_ENV"
           echo "BUILD_NAME=$BUILD_NAME" >> "$GITHUB_ENV"
 
-      # Кэши (Flutter SDK, pub, гемы, Swift-пакеты, DerivedData) греет
-      # warm_cache.yaml на main: кэш, сохранённый на теге v*, следующему тегу
-      # не виден, а с main — виден. Ключи здесь и там должны совпадать.
+      # Кэши (pub, гемы, Swift-пакеты, DerivedData) греет warm_cache.yaml на
+      # main: кэш, сохранённый на теге v*, следующему тегу не виден, а с main —
+      # виден. Ключи здесь и там должны совпадать. SDK Flutter не кэшируется
+      # (квота кэша — 10 ГБ на репозиторий; запись 2,1 ГБ, скачивается ~1 мин),
+      # pub cache — остаётся. Подробно: _test.yaml.
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ inputs.flutter_version }}
           channel: stable
-          cache: true
+          cache: false
+          pub-cache: true
 
       - name: Setup Ruby (fastlane)
         uses: ruby/setup-ruby@v1

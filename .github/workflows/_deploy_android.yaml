@@ -78,10 +78,16 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # Кэш Gradle (зависимости, wrapper, build cache). Пишется только на main
-      # (ручной android.yaml и warm_cache.yaml), сборка по тегу его только читает.
+      # Кэш Gradle отключён — решение владельца 2027-01-02 (план 39): записи
+      # dependencies и transformations занимали 2,9 ГБ из 10 ГБ квоты кэша
+      # репозитория, а набор кэшей целиком в квоту не помещался. Отдельного
+      # выключателя для этих двух записей у setup-gradle v5 нет — только
+      # cache-disabled целиком; сборка каждый раз качает зависимости и считает
+      # transformations заново (Android-сборки — только релизы и ручной запуск).
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-disabled: true
 
       # Build cache Gradle: выходы задач (компиляция плагинов, Kotlin, R8 и т. п.)
       # переиспользуются между сборками, а не только скачанные зависимости.
@@ -263,11 +269,11 @@ jobs:
             gh release upload "$TAG" --clobber "${FILES[@]}"
           fi
 
-      # Последний шаг: сразу после него setup-gradle и flutter-action сохранят в
-      # post-шагах новые записи (gradle-home ключуется коммитом и катится по
-      # restore-keys — держим самую свежую; pub cache Linux — хэшем pubspec.lock).
-      # Квота кэша — 10 ГБ на репозиторий, подробнее в warm_cache.yaml.
+      # Последний шаг: сразу после него flutter-action сохранит в post-шаге новую
+      # запись pub cache Linux (ключ — хэшем pubspec.lock, без restore-keys —
+      # держим самую свежую). Кэш Gradle отключён выше. Квота кэша — 10 ГБ на
+      # репозиторий, подробнее в warm_cache.yaml.
       - name: Keep only the current caches
         uses: ./.github/actions/prune-cache
         with:
-          prefixes: "gradle-home-v1|Linux-X64|android flutter-pub-linux-stable-"
+          prefixes: flutter-pub-linux-stable-

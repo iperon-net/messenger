@@ -61,7 +61,10 @@ jobs:
         with:
           flutter-version: "3.50.0"
           channel: stable
-          cache: true
+          # SDK не кэшируем (квота кэша — 10 ГБ на репозиторий, а качается меньше
+          # минуты), pub cache — остаётся. Подробно: _test.yaml.
+          cache: false
+          pub-cache: true
 
       - name: Pub get
         run: flutter pub get
