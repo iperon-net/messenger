@@ -5,6 +5,8 @@
 #
 #   toast_harness.cpp  — уведомления (план 39, шаг 13), toast_notifier.cpp
 #   media_harness.cpp  — доступ к микрофону и камере (шаг 14), media_access.cpp
+#   audio_harness.cpp  — динамики звонка (шаг 19), audio_output.cpp; рядом
+#                        silence.wav — проверка игры без звука
 #   video_harness.cpp  — свойства видео и кадры перед отправкой (шаг 15),
 #                        сжатие (шаг 16): video_reader.cpp, video_prepare.cpp,
 #                        video_jpeg.cpp, video_compressor.cpp
@@ -16,8 +18,8 @@
 #
 #   scripts/windows_laptop/harness/build.sh [выходной каталог]
 #   → <выходной каталог>/toast-harness.exe, media-harness.exe,
-#     video-harness.exe, updater-harness.exe, updater-target.exe,
-#     WinSparkle.dll
+#     audio-harness.exe, video-harness.exe, updater-harness.exe,
+#     updater-target.exe, WinSparkle.dll, silence.wav
 #
 set -eu
 cd "$(dirname "$0")"
@@ -83,7 +85,26 @@ x86_64-w64-mingw32-g++ -std=c++17 -O1 -Wall -Wextra -Wno-unused-parameter \
 cp ../../../windows/winsparkle/bin-x64/WinSparkle.dll "$OUT/WinSparkle.dll"
 # Без отладочной информации (13 МБ → 1 МБ) — быстрее перекачать на ноутбук.
 # updater-target.exe подписывают после этого — подпись снимет любой байт.
-x86_64-w64-mingw32-strip "$OUT/toast-harness.exe" "$OUT/media-harness.exe" "$OUT/video-harness.exe" \
-  "$OUT/updater-harness.exe" "$OUT/updater-target.exe"
-ls -l "$OUT/toast-harness.exe" "$OUT/media-harness.exe" "$OUT/video-harness.exe" \
-  "$OUT/updater-harness.exe" "$OUT/updater-target.exe" "$OUT/WinSparkle.dll"
+# Харнесс динамиков звонка (шаг 19): WASAPI и Media Foundation того же
+# audio_output.cpp, что в раннере. GUID и ключ свойства имени файл определяет
+# сам (initguid.h) — uuid не нужен.
+x86_64-w64-mingw32-g++ -std=c++17 -O1 -Wall -Wextra -Wno-unused-parameter \
+  -static -DUNICODE -D_UNICODE -DNOMINMAX -D_WIN32_WINNT=0x0A00 \
+  -I../../../windows/runner \
+  audio_harness.cpp ../../../windows/runner/audio_output.cpp \
+  -o "$OUT/audio-harness.exe" \
+  -lmfplat -lmfreadwrite -lmfuuid -lole32
+# Тишина в формате рингтона (assets/audio/ringtone.wav: моно, 16 бит,
+# 44,1 кГц) — 1 с: харнесс на общем ноутбуке играет её, а не звук.
+python3 - "$OUT/silence.wav" <<'WAV'
+import sys, wave
+with wave.open(sys.argv[1], 'wb') as w:
+    w.setnchannels(1)
+    w.setsampwidth(2)
+    w.setframerate(44100)
+    w.writeframes(bytes(2 * 44100))
+WAV
+x86_64-w64-mingw32-strip "$OUT/toast-harness.exe" "$OUT/media-harness.exe" "$OUT/audio-harness.exe" \
+  "$OUT/video-harness.exe" "$OUT/updater-harness.exe" "$OUT/updater-target.exe"
+ls -l "$OUT/toast-harness.exe" "$OUT/media-harness.exe" "$OUT/audio-harness.exe" "$OUT/video-harness.exe" \
+  "$OUT/updater-harness.exe" "$OUT/updater-target.exe" "$OUT/WinSparkle.dll" "$OUT/silence.wav"
