@@ -248,7 +248,7 @@ wait_for_release_asset() {
       return 0
     fi
   done
-  echo "::warning::$2 is not in release $1 after $((WINDOWS_INSTALLER_WAIT_SECONDS / 60)) min — going on without it"
+  echo "::warning::$2 is not in release $1 after $(( ${WINDOWS_INSTALLER_WAIT_SECONDS:-1200} / 60 )) min — going on without it"
   return 1
 }
 
@@ -258,10 +258,11 @@ if ! gh api "repos/$GITHUB_RELEASE_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
   echo "==> тега $TAG нет в $GITHUB_RELEASE_REPO — сначала запушь тег (git push origin $TAG)" >&2
   exit 1
 fi
-FLAGS=(--latest)
-if [ "$RELEASE" != 1 ]; then
-  FLAGS=(--prerelease --latest=false)
-fi
+# Релиз создаётся только pre-release, и для выпуска для всех тоже: latest
+# переключается одним местом — в конце, когда appcast уже лежит и (по флагу)
+# Windows-установщик догрузился. Созданный сразу latest, он отдаёт
+# download.iperon.net/windows/Iperon.exe 404, пока Windows-job не догнал.
+FLAGS=(--prerelease --latest=false)
 # Релиз версии общий для платформ (Android и Windows — тоже: Android всегда
 # pre-release, Windows кладёт установщики и свой appcast последним и latest не
 # трогает): кто первый, тот создаёт, остальные дописывают файлы. Тег должен уже
@@ -283,11 +284,11 @@ if [ "$RELEASE" = 1 ]; then
   # минут — переключаем с предупреждением: macOS-обновление не должно ждать.
   # WAIT_FOR_WINDOWS_INSTALLER=1 ставит workflow по тегу; ручной запуск macOS
   # без Windows его не задаёт.
-  if [ "${WAIT_FOR_WINDOWS_INSTALLER:-}" = 1 ] && ! release_has_asset "$TAG" "Iperon.exe"; then
-    echo "==> ждём Windows-установщик (Iperon.exe) в релизе $TAG — до 20 минут"
+  if [ "${WAIT_FOR_WINDOWS_INSTALLER:-}" = 1 ] && ! release_has_asset "$TAG" "appcast-windows.xml"; then
+    echo "==> ждём Windows-установщик (appcast-windows.xml в релизе — установщики Windows кладёт раньше него) $TAG — до 20 минут"
     # Не дождались — всё равно latest: download.iperon.net/windows/Iperon.exe
     # отвечает 404, пока Windows-job не догрузит файлы в релиз.
-    wait_for_release_asset "$TAG" "Iperon.exe" || true
+    wait_for_release_asset "$TAG" "appcast-windows.xml" || true
   fi
   gh release edit "$TAG" --repo "$GITHUB_RELEASE_REPO" --prerelease=false --latest
 else

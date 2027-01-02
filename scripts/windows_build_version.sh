@@ -16,8 +16,10 @@ ATTEMPT="${3:-${GITHUB_RUN_ATTEMPT:-1}}"
 
 if [ -z "$BUILD_NAME" ]; then
   # Последний тег по версии, не git describe: у checkout глубиной 1 истории
-  # между HEAD и тегом может не быть (теги приезжают с fetch-tags).
-  BUILD_NAME="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
+  # между HEAD и тегом может не быть (теги приезжают с fetch-tags). Без
+  # конвейера: git tag | head при сотнях тегов мог получить SIGPIPE, а с
+  # pipefail это сбой скрипта.
+  BUILD_NAME="$(git for-each-ref --count=1 --sort=-v:refname --format='%(refname:short)' 'refs/tags/v*')"
   BUILD_NAME="${BUILD_NAME#v}"
   if [ -z "$BUILD_NAME" ]; then
     echo "windows_build_version.sh: no v* tags in the checkout (fetch-tags: true)" >&2

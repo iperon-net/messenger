@@ -162,7 +162,9 @@ jobs:
           BUILD_NUMBER: ${{ inputs.build_number }}
         run: |
           set -euo pipefail
-          read -r name number <<< "$(scripts/windows_build_version.sh "$BUILD_NAME" "$BUILD_NUMBER")"
+          # Сначала целиком, потом разбор: сбой скрипта не прячется за read.
+          version="$(scripts/windows_build_version.sh "$BUILD_NAME" "$BUILD_NUMBER")"
+          read -r name number <<< "$version"
           echo "version: $name+$number"
           echo "BUILD_NAME=$name" >> "$GITHUB_ENV"
           echo "BUILD_NUMBER=$number" >> "$GITHUB_ENV"

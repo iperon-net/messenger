@@ -161,20 +161,64 @@ if ! gh api "repos/$GITHUB_RELEASE_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
   echo "==> тега $TAG нет в $GITHUB_RELEASE_REPO — сначала запушь тег (git push origin $TAG)" >&2
   exit 1
 fi
-assets="$(gh release view "$TAG" --repo "$GITHUB_RELEASE_REPO" --json assets --jq '.assets[].name' 2>/dev/null || true)"
-if grep -qx "Iperon-$BUILD_NAME.exe" <<<"$assets"; then
-  # Перезапуск job по тому же тегу: номер сборки другой, файл под прежним именем
-  # заменяется. Другая (исправленная) сборка для пользователей — новый тег:
-  # версионный файл кэшируется nginx на 30 дней, а appcast подписывает байты.
-  echo "::warning::Iperon-$BUILD_NAME.exe is already in release $TAG — replacing it (re-run of the tag); a fixed build for users is a new tag"
-fi
+
+# release_assets: имена активов релиза, по одному в строке. Код 1 — релиза нет;
+# иная ошибка (сеть, токен) — стоп: «релиза нет» при сбое сети выглядело бы
+# как первый запуск и заменяло бы уже опубликованные файлы.
+release_assets() {
+  local errors out
+  errors="$(mktemp)"
+  if ! out="$(gh api "repos/$GITHUB_RELEASE_REPO/releases/tags/$TAG" --jq '.assets[].name' 2>"$errors")"; then
+    if grep -q '404' "$errors"; then
+      rm -f "$errors"
+      return 1
+    fi
+    cat "$errors" >&2
+    rm -f "$errors"
+    exit 1
+  fi
+  rm -f "$errors"
+  printf '%s\n' "$out"
+}
+
 # Релиз версии общий для платформ: кто первый, тот создаёт — pre-release, latest
 # не трогаем (его переключает macOS-скрипт, когда оба appcast уже лежат).
 # Остальные дописывают файлы. Тег должен уже быть (--verify-tag).
-if gh release view "$TAG" --repo "$GITHUB_RELEASE_REPO" >/dev/null 2>&1 ||
-  ! gh release create "$TAG" --repo "$GITHUB_RELEASE_REPO" --verify-tag --prerelease --latest=false \
+VERSIONED="Iperon-$BUILD_NAME.exe"
+versioned_uploaded=0
+if ! assets="$(release_assets)"; then
+  if gh release create "$TAG" --repo "$GITHUB_RELEASE_REPO" --verify-tag --prerelease --latest=false \
     --title "Iperon $BUILD_NAME" --notes "Iperon $BUILD_NAME" "$INSTALLER" "$OUT/Iperon.exe"; then
-  gh release upload "$TAG" --repo "$GITHUB_RELEASE_REPO" --clobber "$INSTALLER" "$OUT/Iperon.exe"
+    versioned_uploaded=1
+  elif assets="$(release_assets)"; then
+    # Не создался — успела параллельная платформа: дальше как с существующим.
+    :
+  else
+    echo "==> релиз $TAG в $GITHUB_RELEASE_REPO не создаётся" >&2
+    exit 1
+  fi
+fi
+if [ "$versioned_uploaded" = 0 ]; then
+  if grep -qx "$VERSIONED" <<<"$assets"; then
+    # Версионный установщик неизменяем: nginx кэширует его на 30 дней, а appcast
+    # подписывает байты — по этому адресу всегда лежит один и тот же файл.
+    # Повтор job по тому же тегу с тем же файлом — оставляем опубликованный;
+    # другой файл (номер сборки несёт попытку: N×100+попытка) — исправленная
+    # сборка, ей нужен новый тег. Недописанный релиз чинят удалением активов.
+    published="$(mktemp -d)"
+    gh release download "$TAG" --repo "$GITHUB_RELEASE_REPO" --pattern "$VERSIONED" --dir "$published"
+    if [ "$(sha256sum <"$published/$VERSIONED")" = "$(sha256sum <"$INSTALLER")" ]; then
+      echo "==> $VERSIONED уже в релизе $TAG тем же файлом — не трогаем"
+    else
+      echo "::error::$VERSIONED is already published in release $TAG with other bytes. A versioned installer is immutable (nginx caches it for 30 days, the appcast signs its bytes): a fixed build for users is a new tag; a half-published release is repaired by deleting its Windows assets (gh release delete-asset $TAG <name> -R $GITHUB_RELEASE_REPO) and re-running the job"
+      exit 1
+    fi
+    rm -rf "$published"
+  else
+    gh release upload "$TAG" --repo "$GITHUB_RELEASE_REPO" "$INSTALLER"
+  fi
+  # Постоянное имя — указатель на «текущую» сборку версии (кэш nginx 5 минут).
+  gh release upload "$TAG" --repo "$GITHUB_RELEASE_REPO" --clobber "$OUT/Iperon.exe"
 fi
 # appcast — последним: клиенты увидят версию, только когда установщик уже лежит.
 gh release upload "$TAG" --repo "$GITHUB_RELEASE_REPO" --clobber "$OUT/appcast-windows.xml"
