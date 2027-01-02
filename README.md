@@ -58,7 +58,11 @@ The `Windows build` workflow (`.github/workflows/windows.yaml`) has two jobs:
   `Iperon-windows-x64-dev` ZIP. The CMake tree and the pub cache come from
   caches; the whole warm job takes about 8 minutes. The version is the last
   tag with a release-style build number (`scripts/windows_build_version.sh`),
-  so that WinSparkle does not offer a dev build the shipped release.
+  so that WinSparkle does not offer a dev build the shipped release. The
+  repository cache quota is 10 GB: the job's last step (`prune-cache`) deletes
+  the cache entries that its post-step saves will replace, and a release run
+  deletes whatever it saved on its tag (`Cleanup` in `build_and_deploy.yaml`) —
+  see the header of `warm_cache.yaml`.
 - `installer` — by hand only (`-f job=installer`): the reusable `Windows`
   workflow (`_deploy_windows.yaml`, `scripts/windows_release.sh`) — the
   installer, the WinSparkle appcast and the release files, artifact
