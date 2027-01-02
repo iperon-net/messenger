@@ -28,7 +28,9 @@ abstract final class MediaDevices {
   static InputDevice? microphone(List<InputDevice> devices, models.SettingsDeviceModel settings) =>
       _match(devices, settings.microphoneId, settings.microphoneName, (d) => d.id, (d) => d.label);
 
-  /// Динамики (UID CoreAudio и имя; macOS).
+  /// Динамики: id устройства и имя — те же, что WebRTC отдаёт в `deviceId` и
+  /// `label` (macOS — UID CoreAudio, Windows — строка конечной точки WASAPI),
+  /// поэтому id отсюда идёт в `Room.setAudioOutputDevice` как есть.
   static Future<List<({String id, String name})>> speakers() => Desktop.audioOutputs();
 
   /// Выбранный динамик среди подключённых; `null` — системный.

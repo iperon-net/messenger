@@ -129,4 +129,60 @@ void main() {
       expect(line, contains('BluetoothA2DP:Headphones of ${'x' * 12}…'));
     });
   });
+
+  group('CallAudioDiagnostics.formatWindowsSession', () {
+    test('communication output, volumes and the device list', () {
+      final line = CallAudioDiagnostics.formatWindowsSession({
+        'output': 'Speakers (Realtek(R) Audio)',
+        'consoleOutput': 'Speakers (Realtek(R) Audio)',
+        'volume': 0.625,
+        'muted': false,
+        'appVolume': 1.0,
+        'appMuted': false,
+        'outputs': ['Headset (Jabra Link 380)', 'Speakers (Realtek(R) Audio)'],
+      });
+      // media= не пишется: общесистемное устройство то же.
+      expect(
+        line,
+        'out=Speakers (Realtek(R) Audio) vol=0.63 mute=off app=1.00 appMute=off '
+        'outputs=[Headset (Jabra Link 380), Speakers (Realtek(R) Audio)]',
+      );
+    });
+
+    test('a different media output is printed after the communication one', () {
+      final line = CallAudioDiagnostics.formatWindowsSession({
+        'output': 'Headset (Jabra Link 380)',
+        'consoleOutput': 'Speakers (Realtek(R) Audio)',
+      });
+      expect(line, startsWith('out=Headset (Jabra Link 380) media=Speakers (Realtek(R) Audio) '));
+    });
+
+    test('values the runner could not read are marked, not reported as off', () {
+      final line = CallAudioDiagnostics.formatWindowsSession({'output': ''});
+      expect(line, 'out=? vol=? mute=? app=? appMute=? outputs=[]');
+    });
+
+    test('a muted app in the mixer is distinguishable from a muted device', () {
+      final line = CallAudioDiagnostics.formatWindowsSession({
+        'output': 'Speakers',
+        'volume': 0.8,
+        'muted': false,
+        'appVolume': 0.8,
+        'appMuted': true,
+      });
+      expect(line, 'out=Speakers vol=0.80 mute=off app=0.80 appMute=on outputs=[]');
+    });
+
+    test('why the last file did not play is printed only when there was an error', () {
+      const state = {'output': 'Speakers', 'lastError': 'IMFCreateSourceReaderFromURL failed (0xC00D36C4)'};
+      expect(
+        CallAudioDiagnostics.formatWindowsSession(state),
+        'out=Speakers vol=? mute=? app=? appMute=? outputs=[] last=IMFCreateSourceReaderFromURL failed (0xC00D36C4)',
+      );
+      expect(
+        CallAudioDiagnostics.formatWindowsSession({...state, 'lastError': ''}),
+        'out=Speakers vol=? mute=? app=? appMute=? outputs=[]',
+      );
+    });
+  });
 }

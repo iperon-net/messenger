@@ -30,8 +30,10 @@ import 'logger.dart';
 ///    стоит на нуле — микрофон не захватывается. После `|` — как наш поток видит
 ///    SFU (`remote-inbound-rtp`).
 ///  • `session` — категория/режим/опции AVAudioSession и текущие входы/выходы
-///    (iOS; на Android — выходы audioswitch, `*` — активный). В периодических
-///    выборках пишется только при изменении.
+///    (iOS; на Android — выходы audioswitch, `*` — активный; на Windows —
+///    устройство вывода по умолчанию, громкость и mute устройства и приложения
+///    в микшере, см. [CallAudioDiagnostics.formatWindowsSession]). В
+///    периодических выборках пишется только при изменении.
 ///  • `processing` — какая реализация эхоподавления/шумодава работает.
 ///
 /// Первые секунды звонка (установление сессии, первые кадры) опрашиваются часто,
@@ -218,6 +220,11 @@ class CallAudioDiagnostics {
       if (Platform.isIOS) {
         final state = await _channel.invokeMapMethod<dynamic, dynamic>('sessionState');
         if (state != null) return formatSession(state);
+      } else if (Platform.isWindows) {
+        // Снимок раннера: устройство вывода по умолчанию, громкость, mute —
+        // см. [formatWindowsSession].
+        final state = await _channel.invokeMapMethod<dynamic, dynamic>('sessionState');
+        if (state != null) return formatWindowsSession(state);
       } else if (Platform.isAndroid) {
         final routes = await AudioRoutes.instance.list();
         final outputs = routes.map(
@@ -309,6 +316,38 @@ class CallAudioDiagnostics {
       'otherAudio=${state['otherAudioPlaying'] == true ? 'yes' : 'no'}',
       'in=${_list(state['inputs'])}',
       'out=${_list(state['outputs'])}',
+    ];
+    return parts.join(' ');
+  }
+
+  /// Снимок аудиовыхода Windows с нативной стороны раннера (`sessionState`
+  /// канала `call_audio`, windows/runner/audio_output.cpp): `out` — устройство
+  /// по умолчанию для связи (в него играет WebRTC, пока не выбран динамик),
+  /// `media` — общесистемное по умолчанию (в него играют гудки audioplayers;
+  /// пишется, когда оно другое), `vol`/`mute` — громкость и mute устройства,
+  /// `app`/`appMute` — приложения в микшере, `outputs` — активные устройства,
+  /// `last` — почему не открылся последний файл рингтона или проверки
+  /// динамика (когда такое было). `?` — прочитать не удалось.
+  @visibleForTesting
+  static String formatWindowsSession(Map<dynamic, dynamic> state) {
+    final output = state['output'];
+    final console = state['consoleOutput'];
+    // null — значения нет (натив не смог спросить): не путать с «выключено».
+    String flag(String key) => switch (state[key]) {
+      null => '?',
+      true => 'on',
+      _ => 'off',
+    };
+    final parts = <String>[
+      output is String && output.isNotEmpty ? 'out=${_short(output)}' : 'out=?',
+      if (console is String && console.isNotEmpty && console != output) 'media=${_short(console)}',
+      _fixedOne(state, 'volume', 'vol', 2),
+      'mute=${flag('muted')}',
+      _fixedOne(state, 'appVolume', 'app', 2),
+      'appMute=${flag('appMuted')}',
+      'outputs=${_list(state['outputs'])}',
+      // Текст ошибки короткий и целиком важен (код в конце) — не режем.
+      if (state['lastError'] case final String last when last.isNotEmpty) 'last=$last',
     ];
     return parts.join(' ');
   }

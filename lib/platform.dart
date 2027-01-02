@@ -5,8 +5,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// Возможности текущей платформы (docs/plans/desktop-client.md, §3.1): вместо
 /// разбросанных `Platform.isIOS / isAndroid` там, где важна не ОС, а наличие
-/// сервиса. Десктоп (macOS / Windows) — без Firebase, пушей, звонков и
-/// секретных чатов в первом релизе.
+/// сервиса. Десктоп (macOS / Windows) — без Firebase, пушей и секретных
+/// чатов; звонки и демонстрация экрана — свои гейты ([hasCalls],
+/// [hasScreenShare]).
 abstract final class AppPlatform {
   static bool get isMobile => Platform.isIOS || Platform.isAndroid;
   static bool get isDesktop => Platform.isMacOS || Platform.isWindows || Platform.isLinux;
@@ -34,15 +35,27 @@ abstract final class AppPlatform {
   /// Пуши (APNs / FCM) и нативный показ уведомлений.
   static bool get hasPush => isMobile;
 
-  /// Звонки (LiveKit): мобильные и macOS (§7 плана, шаг 1); Windows — позже.
-  static bool get hasCalls => hasCallsForTest ?? (isMobile || Platform.isMacOS);
+  /// Звонки (LiveKit): мобильные, macOS (§7 плана, шаг 1) и Windows (план 39,
+  /// шаг 19). Платформы считает [callsOn] — без чтения ОС хоста, чтобы таблицу
+  /// можно было проверить тестом.
+  static bool get hasCalls => hasCallsForTest ?? callsOn(mobile: isMobile, macos: Platform.isMacOS, windows: Platform.isWindows);
+
+  /// Из каких платформ есть звонки (см. [hasCalls]).
+  @visibleForTesting
+  static bool callsOn({required bool mobile, required bool macos, required bool windows}) => mobile || macos || windows;
 
   /// Подмена [hasCalls] в тестах: гейт зависит от ОС хоста.
   @visibleForTesting
   static bool? hasCallsForTest;
 
-  /// Демонстрация экрана в звонке (план 27): там же, где звонки.
-  static bool get hasScreenShare => hasCalls;
+  /// Демонстрация экрана в звонке (план 27): мобильные и macOS; Windows — своим
+  /// шагом (план 39, шаг 20), поэтому гейт не следует за [hasCalls]. Платформы
+  /// считает [screenShareOn] — как [callsOn].
+  static bool get hasScreenShare => screenShareOn(mobile: isMobile, macos: Platform.isMacOS, windows: Platform.isWindows);
+
+  /// Из каких платформ есть демонстрация экрана (см. [hasScreenShare]).
+  @visibleForTesting
+  static bool screenShareOn({required bool mobile, required bool macos, required bool windows}) => mobile || macos;
 
   /// Системный экран звонка (CallKit / ConnectionService) и call-пуши. На
   /// десктопе входящий — свой экран `/call` + рингтон, пока приложение запущено.
