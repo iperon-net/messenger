@@ -1996,6 +1996,8 @@ class _Translations$screenCall$ru extends Translations$screenCall$en {
 	@override String get sharingPermissionHint => 'Разрешите запись экрана в Системных настройках → Конфиденциальность и защита → Запись экрана. После разрешения macOS попросит перезапустить Iperon.';
 	@override String get sharingPermissionSettings => 'Открыть настройки';
 	@override String get sharingRestartHint => 'Разрешение на запись экрана получено. Перезапустите Iperon, чтобы показывать экран в звонке.';
+	@override String get sharingNoSourcesTitle => 'Не удалось получить список экранов и окон';
+	@override String get sharingNoSourcesHint => 'Попробуйте ещё раз. Не поможет — перезапустите Iperon.';
 	@override String get sharingFailed => 'Не удалось начать демонстрацию экрана';
 	@override String get sharingScreenTitle => 'Демонстрация экрана';
 	@override String get more => 'Ещё';
@@ -4209,6 +4211,8 @@ extension on TranslationsRu {
 			'screenCall.sharingPermissionHint' => 'Разрешите запись экрана в Системных настройках → Конфиденциальность и защита → Запись экрана. После разрешения macOS попросит перезапустить Iperon.',
 			'screenCall.sharingPermissionSettings' => 'Открыть настройки',
 			'screenCall.sharingRestartHint' => 'Разрешение на запись экрана получено. Перезапустите Iperon, чтобы показывать экран в звонке.',
+			'screenCall.sharingNoSourcesTitle' => 'Не удалось получить список экранов и окон',
+			'screenCall.sharingNoSourcesHint' => 'Попробуйте ещё раз. Не поможет — перезапустите Iperon.',
 			'screenCall.sharingFailed' => 'Не удалось начать демонстрацию экрана',
 			'screenCall.sharingScreenTitle' => 'Демонстрация экрана',
 			'screenCall.more' => 'Ещё',
@@ -4218,10 +4222,10 @@ extension on TranslationsRu {
 			'screenCall.sharingScreen' => 'Вы демонстрируете экран',
 			'screenCall.peerSharingScreen' => ({required Object name}) => '${name} демонстрирует экран',
 			'passkey.title' => 'Ключи доступа',
-			'passkey.description' => 'Ключи доступа надёжно хранятся в вашем менеджере паролей.',
-			'passkey.add' => 'Добавить ключ',
 			_ => null,
 		} ?? switch (path) {
+			'passkey.description' => 'Ключи доступа надёжно хранятся в вашем менеджере паролей.',
+			'passkey.add' => 'Добавить ключ',
 			'passkey.genericName' => 'Ключ доступа',
 			'passkey.created' => ({required Object date}) => 'Добавлен ${date}',
 			'passkey.lastUsed' => ({required Object date}) => 'Вход ${date}',

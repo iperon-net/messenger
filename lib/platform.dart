@@ -48,14 +48,14 @@ abstract final class AppPlatform {
   @visibleForTesting
   static bool? hasCallsForTest;
 
-  /// Демонстрация экрана в звонке (план 27): мобильные и macOS; Windows — своим
-  /// шагом (план 39, шаг 20), поэтому гейт не следует за [hasCalls]. Платформы
-  /// считает [screenShareOn] — как [callsOn].
+  /// Демонстрация экрана в звонке (план 27): мобильные, macOS и Windows (план 39,
+  /// шаг 20). Гейт отдельный от [hasCalls]: список платформ у своей возможности
+  /// свой. Платформы считает [screenShareOn] — как [callsOn].
   static bool get hasScreenShare => screenShareOn(mobile: isMobile, macos: Platform.isMacOS, windows: Platform.isWindows);
 
   /// Из каких платформ есть демонстрация экрана (см. [hasScreenShare]).
   @visibleForTesting
-  static bool screenShareOn({required bool mobile, required bool macos, required bool windows}) => mobile || macos;
+  static bool screenShareOn({required bool mobile, required bool macos, required bool windows}) => mobile || macos || windows;
 
   /// Системный экран звонка (CallKit / ConnectionService) и call-пуши. На
   /// десктопе входящий — свой экран `/call` + рингтон, пока приложение запущено.

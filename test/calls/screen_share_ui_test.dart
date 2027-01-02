@@ -119,6 +119,14 @@ void main() {
       expect(failed.title, 'Не удалось начать демонстрацию экрана');
       expect(failed.hint, isNull);
 
+      // Windows: разрешения на захват нет, список пуст — не «дайте доступ» и не «перезапустите
+      // приложение» (это macOS), а своя плашка с советом повторить; кнопки настроек нет.
+      final noSources = screenShareMessage(CallScreenShareResult.noSources, t, desktop: true)!;
+      expect(noSources.title, 'Не удалось получить список экранов и окон');
+      expect(noSources.hint, contains('Попробуйте ещё раз'));
+      expect(noSources.settings, isFalse);
+      expect(screenShareMessage(CallScreenShareResult.noSources, t, desktop: false), isNotNull);
+
       for (final result in [
         CallScreenShareResult.started,
         CallScreenShareResult.stopped,
@@ -156,6 +164,29 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
       expect(find.text('Открыть настройки'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('нет источников на Windows — плашка с советом повторить, без кнопки настроек', (tester) async {
+      await tester.pumpWidget(
+        app(
+          m.Scaffold(
+            body: Builder(
+              builder: (context) => m.TextButton(
+                onPressed: () => showScreenShareResult(context, CallScreenShareResult.noSources),
+                child: const Text('share'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('share'));
+      await tester.pumpAndSettle();
+      expect(find.text('Не удалось получить список экранов и окон'), findsOneWidget);
+      expect(find.text('Попробуйте ещё раз. Не поможет — перезапустите Iperon.'), findsOneWidget);
+      expect(find.text('Открыть настройки'), findsNothing);
+      expect(find.text('Нет разрешения на запись экрана'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     });
   });

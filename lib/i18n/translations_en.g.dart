@@ -4853,6 +4853,12 @@ class Translations$screenCall$en {
 	/// en: 'Screen recording permission granted. Restart Iperon to share your screen in a call.'
 	String get sharingRestartHint => 'Screen recording permission granted. Restart Iperon to share your screen in a call.';
 
+	/// en: 'Couldn’t list screens and windows'
+	String get sharingNoSourcesTitle => 'Couldn’t list screens and windows';
+
+	/// en: 'Try again. If it keeps failing, restart Iperon.'
+	String get sharingNoSourcesHint => 'Try again. If it keeps failing, restart Iperon.';
+
 	/// en: 'Couldn’t start screen sharing'
 	String get sharingFailed => 'Couldn’t start screen sharing';
 
@@ -7787,6 +7793,8 @@ extension on Translations {
 			'screenCall.sharingPermissionHint' => 'Allow screen recording in System Settings → Privacy & Security → Screen Recording. macOS will then ask you to reopen Iperon.',
 			'screenCall.sharingPermissionSettings' => 'Open settings',
 			'screenCall.sharingRestartHint' => 'Screen recording permission granted. Restart Iperon to share your screen in a call.',
+			'screenCall.sharingNoSourcesTitle' => 'Couldn’t list screens and windows',
+			'screenCall.sharingNoSourcesHint' => 'Try again. If it keeps failing, restart Iperon.',
 			'screenCall.sharingFailed' => 'Couldn’t start screen sharing',
 			'screenCall.sharingScreenTitle' => 'Screen sharing',
 			'screenCall.more' => 'More',
@@ -7796,10 +7804,10 @@ extension on Translations {
 			'screenCall.sharingScreen' => 'You’re sharing your screen',
 			'screenCall.peerSharingScreen' => ({required Object name}) => '${name} is sharing their screen',
 			'passkey.title' => 'Passkeys',
-			'passkey.description' => 'Passkeys are stored securely in your password manager.',
-			'passkey.add' => 'Add a passkey',
 			_ => null,
 		} ?? switch (path) {
+			'passkey.description' => 'Passkeys are stored securely in your password manager.',
+			'passkey.add' => 'Add a passkey',
 			'passkey.genericName' => 'Passkey',
 			'passkey.created' => ({required Object date}) => 'Added ${date}',
 			'passkey.lastUsed' => ({required Object date}) => 'Signed in ${date}',

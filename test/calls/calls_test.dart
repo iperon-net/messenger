@@ -369,6 +369,7 @@ void main() {
       var granted = false;
       var sources = <DesktopCapturerSource>[];
       calls
+        ..screenCapturePermissionRequired = true
         ..requestScreenCapturePermission = () async {
           permissionRequests++;
           return granted;
@@ -402,6 +403,32 @@ void main() {
       expect((await calls.desktopScreenSources()).failure, CallScreenShareResult.restartRequired);
     },
   );
+
+  test('источники демонстрации на Windows: разрешения нет — пустой список сразу своя ошибка, без системного запроса', () async {
+    var permissionRequests = 0;
+    var listings = 0;
+    calls
+      ..screenCapturePermissionRequired = false
+      ..requestScreenCapturePermission = () async {
+        permissionRequests++;
+        return true;
+      }
+      ..screenShareSources = () async =>
+          ++listings == 1 ? const [] : [FakeScreenSource('screen:0'), FakeScreenSource('window:1', type: SourceType.Window)];
+
+    // Пустой список: не «дайте разрешение», не «перезапустите» — своя ошибка, без запроса.
+    final empty = await calls.desktopScreenSources();
+    expect(empty.failure, CallScreenShareResult.noSources);
+    expect(empty.sources, isEmpty);
+    expect(permissionRequests, 0);
+    expect(listings, 1);
+
+    // Нашлись — как на macOS.
+    final found = await calls.desktopScreenSources();
+    expect(found.failure, isNull);
+    expect(found.sources.map((source) => source.id), ['screen:0', 'window:1']);
+    expect(permissionRequests, 0);
+  });
 
   test('запуск демонстрации без комнаты или с выключенным флагом недоступен и снимок не меняет', () async {
     final settings = getIt.get<Settings>() as FakeSettings;
@@ -479,6 +506,7 @@ void main() {
     calls.screenShareSources = () async => throw StateError('no native capturer');
     await expectLater(calls.desktopScreenSources(), throwsStateError);
 
+    calls.screenCapturePermissionRequired = true;
     calls.screenShareSources = () async => const [];
     calls.requestScreenCapturePermission = () async => throw StateError('no permission channel');
     await expectLater(calls.desktopScreenSources(), throwsStateError);

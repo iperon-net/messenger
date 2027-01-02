@@ -13,9 +13,9 @@ import '../../logger.dart';
 import '../../platform.dart';
 
 /// Показывает результат запуска демонстрации экрана (план 27), если он требует
-/// внимания: отказ в разрешении и «нужно перезапустить» — с пояснением, сбой
-/// публикации — коротко. Остальное (отмена, ожидание, недоступно) не поясняем.
-/// iOS — диалог, Android и macOS — `SnackBar`.
+/// внимания: отказ в разрешении, «нужно перезапустить» и «нет источников» — с
+/// пояснением, сбой публикации — коротко. Остальное (отмена, ожидание,
+/// недоступно) не поясняем. iOS — диалог, Android и десктоп — `SnackBar`.
 void showScreenShareResult(BuildContext context, CallScreenShareResult result) {
   final message = screenShareMessage(result, context.t, desktop: AppPlatform.isDesktop);
   if (message == null) return;
@@ -47,6 +47,8 @@ void showScreenShareResult(BuildContext context, CallScreenShareResult result) {
 /// «Открыть настройки»; `null` — ничего не показываем. [desktop] — macOS: там
 /// отказ в разрешении лечится только Системными настройками. На Android отказ в
 /// согласии на трансляцию — обычное «передумал», сообщения не нужно.
+/// [CallScreenShareResult.noSources] приходит только с Windows — там нет ни
+/// разрешения, ни перезапуска, один совет: повторить.
 ({String title, String? hint, bool settings})? screenShareMessage(CallScreenShareResult result, Translations t, {required bool desktop}) {
   final strings = t.screenCall;
   return switch (result) {
@@ -56,6 +58,7 @@ void showScreenShareResult(BuildContext context, CallScreenShareResult result) {
       settings: true,
     ),
     CallScreenShareResult.restartRequired => (title: strings.sharingPermissionTitle, hint: strings.sharingRestartHint, settings: false),
+    CallScreenShareResult.noSources => (title: strings.sharingNoSourcesTitle, hint: strings.sharingNoSourcesHint, settings: false),
     CallScreenShareResult.failed => (title: strings.sharingFailed, hint: null, settings: false),
     CallScreenShareResult.started ||
     CallScreenShareResult.stopped ||

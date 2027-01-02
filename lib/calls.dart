@@ -139,9 +139,11 @@ enum CallInviteResult { sent, already, full, notAllowed, noConnection, failed }
 ///   трансляцию (Android);
 /// - [restartRequired] — разрешение на запись экрана только что выдано, но macOS
 ///   применит его лишь после перезапуска приложения (см. [Calls.desktopScreenSources]);
+/// - [noSources] — на десктопе не нашлось ни экрана, ни окна. На Windows, где
+///   разрешения на захват нет, пустой список — сбой натива, а не «дайте доступ»;
 /// - [cancelled] — пользователь закрыл выбор источника, ничего не выбрав;
 /// - [failed] — опубликовать дорожку не удалось.
-enum CallScreenShareResult { started, stopped, pending, unavailable, permissionDenied, restartRequired, cancelled, failed }
+enum CallScreenShareResult { started, stopped, pending, unavailable, permissionDenied, restartRequired, noSources, cancelled, failed }
 
 /// Выбор источника демонстрации на десктопе (план 27): получает экраны и окна,
 /// возвращает id выбранного или `null` — пользователь закрыл выбор.
@@ -671,6 +673,13 @@ class Calls {
   /// Поле ради тестов — как у [requestScreenCapturePermission].
   @visibleForTesting
   late Future<List<DesktopCapturerSource>> Function() screenShareSources = _desktopScreenSources;
+
+  /// Спрашивать ли разрешение на захват, когда список источников пуст: macOS —
+  /// «Запись экрана». На Windows разрешения нет — там пустой список означает
+  /// сбой натива, и `Helper.requestCapturePermission` к тому же бросает вне
+  /// Android/macOS. Поле ради тестов, как соседи.
+  @visibleForTesting
+  bool screenCapturePermissionRequired = !Platform.isWindows;
 
   // iOS: показ ведёт расширение трансляции (Broadcast Upload Extension). Снятие
   // публикации его не останавливает — расширение просят об этом отдельно
@@ -1796,6 +1805,8 @@ class Calls {
   /// - macOS: экраны и окна для выбора — [desktopScreenSources] (заодно
   ///   разрешение «Запись экрана»); [pickSource] получает список источников и
   ///   возвращает id выбранного, `null` — отмена. Без [pickSource] — первый экран;
+  /// - Windows: тот же выбор источника, но без разрешения — захват по `sourceId`,
+  ///   пустой список — [CallScreenShareResult.noSources];
   /// - Android: согласие на трансляцию (одноразовое — перед каждым запуском),
   ///   затем публикация;
   /// - iOS: SDK показывает системный пикер трансляции и отвечает сразу
@@ -1901,11 +1912,14 @@ class Calls {
   /// разрешения «Запись экрана»: без него (и пока выданное не вступило в силу —
   /// macOS применяет его после перезапуска приложения) список пуст. Не дали
   /// разрешение — [CallScreenShareResult.permissionDenied]; дали, но список
-  /// всё ещё пуст — [CallScreenShareResult.restartRequired].
+  /// всё ещё пуст — [CallScreenShareResult.restartRequired]. На Windows
+  /// разрешения на захват нет ([screenCapturePermissionRequired] выключен):
+  /// пустой список — [CallScreenShareResult.noSources], без системного запроса.
   @visibleForTesting
   Future<({CallScreenShareResult? failure, List<DesktopCapturerSource> sources})> desktopScreenSources() async {
     var sources = await screenShareSources();
     if (sources.isNotEmpty) return (failure: null, sources: sources);
+    if (!screenCapturePermissionRequired) return (failure: CallScreenShareResult.noSources, sources: const <DesktopCapturerSource>[]);
     final permitted = await requestScreenCapturePermission();
     if (!permitted) return (failure: CallScreenShareResult.permissionDenied, sources: const <DesktopCapturerSource>[]);
     sources = await screenShareSources();

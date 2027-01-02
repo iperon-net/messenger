@@ -1654,6 +1654,8 @@ dateTime:
   "sharingPermissionHint": "Allow screen recording in System Settings → Privacy & Security → Screen Recording. macOS will then ask you to reopen Iperon."
   "sharingPermissionSettings": "Open settings"
   "sharingRestartHint": "Screen recording permission granted. Restart Iperon to share your screen in a call."
+  "sharingNoSourcesTitle": "Couldn’t list screens and windows"
+  "sharingNoSourcesHint": "Try again. If it keeps failing, restart Iperon."
   "sharingFailed": "Couldn’t start screen sharing"
   "sharingScreenTitle": "Screen sharing"
   "more": "More"
