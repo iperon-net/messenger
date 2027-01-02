@@ -32,6 +32,7 @@ using flutter::EncodableValue;
 using Result = flutter::MethodResult<EncodableValue>;
 
 constexpr char kChannelName[] = "net.iperon.messenger/desktop";
+constexpr char kCallAudioChannelName[] = "net.iperon.messenger/call_audio";
 
 // Ширина списка чатов — как splitListWidth в UserDefaults на macOS.
 constexpr wchar_t kListWidthName[] = L"SplitListWidth";
@@ -155,12 +156,19 @@ DesktopChannel::DesktopChannel(flutter::BinaryMessenger* messenger,
     : channel_(messenger,
                kChannelName,
                &flutter::StandardMethodCodec::GetInstance()),
+      call_audio_channel_(messenger,
+                           kCallAudioChannelName,
+                           &flutter::StandardMethodCodec::GetInstance()),
       window_(window),
       tray_(tray) {
   channel_.SetMethodCallHandler(
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
                  result) { Handle(call, std::move(result)); });
+  call_audio_channel_.SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) { HandleCallAudio(call, std::move(result)); });
   // Сборка без установщика (ярлыка «Пуска» с AUMID нет): без записи в реестре
   // система молча не показывает уведомления.
   toast::ToastNotifier::EnsureRegistered(kAppUserModelId, L"Iperon");
@@ -405,17 +413,39 @@ void DesktopChannel::Handle(
 
     // ---- Заглушки до своих шагов плана 39: не молчим, отвечаем тем, что для
     // Dart значит «функции в этой сборке нет». ----
-  } else if (method == "playTestSound" || method == "stopSound") {
-    // Звук — шаг 19.
-    result->Success();
   } else if (method == "showTextMenu") {
     // Нативного меню текста нет («позже»): Dart на Windows показывает своё.
     result->Success();
   } else if (method == "updatesEnabled") {
     result->Success(EncodableValue(app_updater::enabled()));
   } else if (method == "audioOutputs") {
-    // Динамики (WASAPI) — шаг 19: список пуст.
-    result->Success(EncodableValue(EncodableList()));
+    // Динамики: id конечной точки и имя — те же, что у WebRTC (audio_output.h).
+    EncodableList outputs;
+    for (const audio_output::Device& device : audio_output::Outputs()) {
+      EncodableMap entry;
+      entry[EncodableValue("id")] =
+          EncodableValue(Utf8FromUtf16(device.id.c_str()));
+      entry[EncodableValue("name")] =
+          EncodableValue(Utf8FromUtf16(device.name.c_str()));
+      outputs.push_back(EncodableValue(std::move(entry)));
+    }
+    result->Success(EncodableValue(std::move(outputs)));
+  } else if (method == "playTestSound") {
+    // Проверка динамика и рингтон входящего: файл (path) через устройство
+    // (device — id конечной точки; пусто — устройство для связи) один раз или
+    // по кругу (loop); останавливает stopSound. Файл открывает рабочий поток:
+    // ошибка открытия придёт не сюда, а в sessionState (lastError).
+    const std::string* path = Arg<std::string>(args, "path");
+    if (path == nullptr) {
+      result->Error("playTestSound", "no path");
+    } else {
+      player_.Play(Utf16FromUtf8(*path), TextArg(args, "device"),
+                   Flag(args, "loop"));
+      result->Success();
+    }
+  } else if (method == "stopSound") {
+    player_.Stop();
+    result->Success();
   } else if (method == "mediaAccess") {
     // granted | notDetermined (система спросит при первом обращении) | denied.
     // Спросить не удалось (Windows без AppCapability, сбой) и «право не
@@ -444,4 +474,43 @@ void DesktopChannel::Handle(
   } else {
     result->NotImplemented();
   }
+}
+
+void DesktopChannel::HandleCallAudio(
+    const flutter::MethodCall<flutter::EncodableValue>& call,
+    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+  if (call.method_name() != "sessionState") {
+    result->NotImplemented();
+    return;
+  }
+  // Устройства по умолчанию, громкость и mute — строка CALLAUDIO session
+  // (lib/call_audio_diagnostics.dart, formatWindowsSession). Чего прочитать не
+  // удалось, того и нет в карте: Dart пишет «?».
+  const audio_output::State state = audio_output::Snapshot();
+  EncodableList outputs;
+  for (const std::wstring& name : state.outputs) {
+    outputs.push_back(EncodableValue(Utf8FromUtf16(name.c_str())));
+  }
+  EncodableMap map;
+  map[EncodableValue("output")] =
+      EncodableValue(Utf8FromUtf16(state.output.c_str()));
+  map[EncodableValue("consoleOutput")] =
+      EncodableValue(Utf8FromUtf16(state.console_output.c_str()));
+  map[EncodableValue("outputs")] = EncodableValue(std::move(outputs));
+  if (state.has_volume) {
+    map[EncodableValue("volume")] = EncodableValue(static_cast<double>(state.volume));
+  }
+  if (state.has_muted) {
+    map[EncodableValue("muted")] = EncodableValue(state.muted);
+  }
+  if (state.has_app_volume) {
+    map[EncodableValue("appVolume")] =
+        EncodableValue(static_cast<double>(state.app_volume));
+  }
+  if (state.has_app_muted) {
+    map[EncodableValue("appMuted")] = EncodableValue(state.app_muted);
+  }
+  map[EncodableValue("lastError")] =
+      EncodableValue(Utf8FromUtf16(player_.last_error().c_str()));
+  result->Success(EncodableValue(std::move(map)));
 }

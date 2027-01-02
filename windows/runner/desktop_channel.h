@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 
+#include "audio_output.h"
 #include "toast_notifier.h"
 
 class FlutterWindow;
@@ -18,12 +19,17 @@ struct DesktopTaskQueue;
 
 // Канал `net.iperon.messenger/desktop` (lib/desktop.dart) — окно и система:
 // ширина списка чатов, бездействие пользователя, окно вперёд, тема рамки,
-// системные настройки. Зеркало — macos/Runner/MainFlutterWindow.swift.
+// системные настройки, устройства вывода звука и проигрывание файла через
+// выбранное (audio_output). Зеркало — macos/Runner/MainFlutterWindow.swift.
 //
-// Отвечает на каждый метод контракта. То, чего в раннере ещё нет (звук — шаг 19
-// плана 39), отвечает честной заглушкой — значением, которое для Dart значит
-// «функции нет»: `Desktop._invoke` молчит при ошибке, а неответ повис бы
-// навсегда.
+// Отвечает на каждый метод контракта. То, чего в раннере ещё нет (нативное
+// меню текста), отвечает честной заглушкой — значением, которое для Dart
+// значит «функции нет»: `Desktop._invoke` молчит при ошибке, а неответ повис
+// бы навсегда.
+//
+// Здесь же канал `net.iperon.messenger/call_audio` (lib/calls.dart,
+// lib/call_audio_diagnostics.dart): на Windows по нему только диагностика
+// звука звонка (`sessionState`), аудиосессии, как на iOS и Android, нет.
 class DesktopChannel {
  public:
   DesktopChannel(flutter::BinaryMessenger* messenger, FlutterWindow* window,
@@ -43,6 +49,11 @@ class DesktopChannel {
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
+  // `call_audio`: снимок устройств вывода и громкости (CALLAUDIO session).
+  void HandleCallAudio(
+      const flutter::MethodCall<flutter::EncodableValue>& call,
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+
   // Тап, «Ответить», … — на потоке окна ([HandleMessage]).
   void OnToastEvent(const toast::Event& event);
 
@@ -52,6 +63,8 @@ class DesktopChannel {
   struct ToastQueue;
 
   flutter::MethodChannel<flutter::EncodableValue> channel_;
+  // `call_audio` — диагностика звука звонка (HandleCallAudio).
+  flutter::MethodChannel<flutter::EncodableValue> call_audio_channel_;
   FlutterWindow* window_;
   TrayIcon* tray_;
   std::unique_ptr<toast::ToastNotifier> toasts_;
@@ -61,6 +74,9 @@ class DesktopChannel {
   // схема: очередь, окну — только сигнал.
   UINT task_message_ = 0;
   std::shared_ptr<DesktopTaskQueue> task_queue_;
+  // Проигрыватель рингтона и проверки динамика — один на приложение: новая
+  // игра останавливает предыдущую.
+  audio_output::Player player_;
 };
 
 #endif  // RUNNER_DESKTOP_CHANNEL_H_

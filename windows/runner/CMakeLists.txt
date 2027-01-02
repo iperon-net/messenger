@@ -8,6 +8,7 @@ project(runner LANGUAGES CXX)
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
   "app_updater.cpp"
+  "audio_output.cpp"
   "badge_icon.cpp"
   "desktop_channel.cpp"
   "flutter_window.cpp"
@@ -80,6 +81,10 @@ target_link_libraries(${BINARY_NAME} PRIVATE "mfuuid.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "windowscodecs.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "ole32.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "oleaut32.lib")
+# Динамики звонка (audio_output.cpp): Media Foundation читает WAV рингтона,
+# WASAPI перечисляет устройства и играет через выбранное. GUID интерфейсов и
+# ключ свойства имени — определениями в самом файле (initguid.h), библиотека
+# устройств не нужна.
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 # Автообновление (app_updater.cpp, update_client.cpp, update_appcast.cpp):
 # WinSparkle из windows/winsparkle — готовая DLL официального релиза, заголовки
