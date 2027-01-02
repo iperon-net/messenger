@@ -282,8 +282,10 @@ jobs:
     uses: iperon-net/messenger/.github/workflows/_deploy_windows.yaml@main
     with:
       flutter_version: "3.50.0"
-      build_name: "0.0.0"
-      build_number: "1"
+      # Версия и номер — из последнего тега, как у dev-job windows.yaml (входы
+      # пустые): сборка 0.0.0+1 после включения публикации получала от WinSparkle
+      # окно «Software Update» при старте, и смоук падал (02.01.2027: «window
+      # 'Software Update' after 1 s, expected 'Iperon'»).
       publish: false
     secrets:
       firebase_options_dart_base64: ${{ secrets.FIREBASE_OPTIONS_DART_BASE64 }}
