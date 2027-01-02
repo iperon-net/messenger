@@ -387,26 +387,42 @@ void main() {
 
     // Десктоп (Windows): доступ к микрофону отозвали в «Параметрах» уже после
     // проверки перед записью — плагин записи падает на старте. Канал desktop
-    // на каждый mediaAccess отвечает по счёту: 1 — granted, дальше — [later].
+    // на каждый mediaAccess отвечает по счёту: 1 — granted, дальше — [later]
+    // (или [onCheck] — по номеру запроса).
     Future<(VoiceRecorder, FakeCapture)> revokedRig(
       String later, {
       Future<void> Function(bool permanently)? onDenied,
       void Function()? onRecordFailed,
+      FutureOr<String?> Function(int check)? onCheck,
+      bool autoDispose = true,
     }) async {
       var checks = 0;
       const desktop = MethodChannel('net.iperon.messenger/desktop');
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(desktop, (call) async {
-        if (call.method == 'mediaAccess') return ++checks == 1 ? 'granted' : later;
+        if (call.method == 'mediaAccess') {
+          final check = ++checks;
+          return onCheck != null ? onCheck(check) : (check == 1 ? 'granted' : later);
+        }
         return null;
       });
       addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(desktop, null));
       // Классическая запись (на Windows диктовки нет): хост теста — десктоп,
       // ветка без DeviceRepositories оканчивается сбоем старта.
       final rig = await transcribingRig(onDenied: onDenied ?? (_) async {}, onRecordFailed: onRecordFailed, dictationEnabled: () => false);
-      addTearDown(rig.$1.dispose);
+      if (autoDispose) addTearDown(rig.$1.dispose);
       VoiceRecorder.debugMicrophoneGranted = false;
       addTearDown(() => VoiceRecorder.debugMicrophoneGranted = true);
       return (rig.$1, rig.$2);
+    }
+
+    // Проверка после сбоя старта висит, пока тест не ответит: запрос 2 —
+    // проверка первого нажатия, 3 и 4 — второе нажатие (право и проверка).
+    FutureOr<String?> hangingCheck(int check, Completer<void> asked, Completer<String?> answer) {
+      if (check == 2) {
+        asked.complete();
+        return answer.future;
+      }
+      return 'granted';
     }
 
     test('старт сорвался, а система уже не даёт микрофон — диалог доступа, а не «не записалось»', () async {
@@ -443,6 +459,55 @@ void main() {
 
       await recorder.press();
       expect(failed, 1);
+    });
+
+    test('пока проверяли микрофон, нажали снова — ответ прошлого нажатия ничего не показывает', () async {
+      var failed = 0;
+      var denied = 0;
+      final asked = Completer<void>();
+      final answer = Completer<String?>();
+      final (recorder, _) = await revokedRig(
+        'granted',
+        onCheck: (check) => hangingCheck(check, asked, answer),
+        onDenied: (_) async => denied++,
+        onRecordFailed: () => failed++,
+      );
+
+      final first = recorder.press();
+      await asked.future;
+      // Блокировка нажатия снята — второе нажатие дошло до своего ответа
+      // («не записалось»: микрофон доступен, старт на хосте теста срывается).
+      await recorder.press();
+      expect(failed, 1);
+      expect(denied, 0);
+
+      // Проверка первого нажатия ответила «отозван» — уже не про текущую запись.
+      answer.complete('denied');
+      await first;
+      expect(denied, 0);
+      expect(failed, 1);
+    });
+
+    test('чат закрыли, пока проверяли микрофон, — ни диалога, ни «не записалось»', () async {
+      var failed = 0;
+      var denied = 0;
+      final asked = Completer<void>();
+      final answer = Completer<String?>();
+      final (recorder, _) = await revokedRig(
+        'denied',
+        onCheck: (check) => hangingCheck(check, asked, answer),
+        onDenied: (_) async => denied++,
+        onRecordFailed: () => failed++,
+        autoDispose: false,
+      );
+
+      final press = recorder.press();
+      await asked.future;
+      recorder.dispose();
+      answer.complete('denied');
+      await press;
+      expect(denied, 0);
+      expect(failed, 0);
     });
   });
 

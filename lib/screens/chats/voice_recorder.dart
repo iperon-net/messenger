@@ -202,6 +202,11 @@ class VoiceRecorder extends ChangeNotifier {
   bool _starting = false;
   bool _releasedWhileStarting = false;
 
+  /// Номер нажатия. Проверка «микрофон отозвали» после сбоя старта идёт уже
+  /// без блокировки нажатия — её ответ относится к тому нажатию, при котором
+  /// её спросили, а не к новому (которое могло уже записывать).
+  int _pressSeq = 0;
+
   /// Жест отменила система (звонок, шторка), пока натив запускал запись:
   /// начавшуюся запись сразу выбросить — палец на кнопке уже нет.
   bool _cancelledWhileStarting = false;
@@ -362,6 +367,7 @@ class VoiceRecorder extends ChangeNotifier {
     // Синхронно, до первого await: проверка разрешения асинхронная, и вторым
     // пальцем по микрофону стартовали бы две записи.
     _starting = true;
+    _pressSeq++;
     _releasedWhileStarting = false;
     _cancelledWhileStarting = false;
     final video = this.video;
@@ -496,7 +502,13 @@ class VoiceRecorder extends ChangeNotifier {
       // микрофон и работающему приложению («Параметры → Конфиденциальность»),
       // плагин записи тогда падает на старте. Это отказ в микрофоне — явный
       // диалог с настройками, а не «не записалось» без причины.
-      if (!_disposed && await _microphoneRevoked()) {
+      final seq = _pressSeq;
+      final revoked = !_disposed && await _microphoneRevoked();
+      // Пока спрашивали, нажали снова или закрыли чат: ответ не про текущую
+      // запись — диалог поверх новой записи или «не записалось» по закрытому
+      // чату не нужны.
+      if (_disposed || _pressSeq != seq) return;
+      if (revoked) {
         try {
           await onDenied(true);
           return;
