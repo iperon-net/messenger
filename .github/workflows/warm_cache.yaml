@@ -2,10 +2,11 @@ name: Warm CI cache
 
 # Кэш GitHub Actions привязан к ref: сохранённый в сборке по тегу v* следующему
 # тегу не виден, а сохранённый на main — виден всем. Поэтому кэши для сборки
-# TestFlight (_deploy_testflight.yaml) и macOS (_deploy_macos.yaml) — Flutter SDK,
-# pub, гемы fastlane, чекауты Swift-пакетов, скомпилированные артефакты
-# DerivedData — греем здесь, на main. Ключи и версия Flutter должны совпадать с
-# _deploy_testflight.yaml / _deploy_macos.yaml / build_and_deploy.yaml.
+# TestFlight (_deploy_testflight.yaml), macOS (_deploy_macos.yaml), Windows
+# (_deploy_windows.yaml — дерево CMake и pub cache) и Android — Flutter SDK, pub,
+# гемы fastlane, чекауты Swift-пакетов, скомпилированные артефакты DerivedData —
+# греем здесь, на main. Ключи и версия Flutter должны совпадать с деплой-workflows
+# и build_and_deploy.yaml.
 
 on:
   push:
@@ -21,6 +22,7 @@ on:
       - .github/workflows/build_and_deploy.yaml
       - .github/workflows/macos.yaml
       - .github/workflows/_deploy_macos.yaml
+      - .github/workflows/_deploy_windows.yaml
       - .github/workflows/_deploy_android.yaml
       - android/gradle.properties
       - android/settings.gradle.kts
@@ -215,6 +217,23 @@ jobs:
         run: |
           set -euo pipefail
           flutter build macos --release
+
+  # Windows — то же для _deploy_windows.yaml: дерево CMake (объекты плагинов,
+  # Firebase C++ SDK) и pub cache. Полный прогон релизного workflow без
+  # публикации — заодно проверяет его на каждом изменении зависимостей.
+  windows:
+    name: Warm caches (Windows)
+    uses: iperon-net/messenger/.github/workflows/_deploy_windows.yaml@main
+    with:
+      flutter_version: "3.50.0"
+      build_name: "0.0.0"
+      build_number: "1"
+      publish: false
+    secrets:
+      firebase_options_dart_base64: ${{ secrets.FIREBASE_OPTIONS_DART_BASE64 }}
+      winsparkle_ed_private_key: ${{ secrets.WINSPARKLE_ED_PRIVATE_KEY }}
+      windows_authenticode_p12_base64: ${{ secrets.WINDOWS_AUTHENTICODE_P12_BASE64 }}
+      windows_authenticode_password: ${{ secrets.WINDOWS_AUTHENTICODE_PASSWORD }}
 
   # Кэш Gradle для Android: та же сборка, что по тегу (_deploy_android.yaml),
   # без публикации — на main setup-gradle сохраняет кэш, сборки по тегу его читают.

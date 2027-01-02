@@ -1,6 +1,6 @@
 name: Windows build
 
-# Windows-клиент x64 (docs/plans/39-windows-client.md, шаг 4). Два job'а:
+# Windows-клиент x64 (docs/plans/39-windows-client.md, шаги 4 и 18). Два job'а:
 #
 #   dev        — сборка на время разработки: release-сборка, смоук, ZIP без
 #                установщика. Дерево CMake (build/windows/x64 — объекты
@@ -12,9 +12,11 @@ name: Windows build
 #                сборки — как у релиза (scripts/windows_build_version.sh):
 #                иначе WinSparkle (шаг 17) предлагает каждой dev-сборке
 #                поставленный релиз.
-#   installer  — полная проверка: холодная сборка, установщик Inno Setup
-#                (шаг 6), тихая установка, второй смоук, удаление. Только
-#                вручную (job = installer). Общий релиз — этап 18 плана.
+#   installer  — общий релизный workflow _deploy_windows.yaml (шаг 18): та же
+#                сборка, установщик Inno Setup (шаг 6), подпись кода и EdDSA
+#                WinSparkle, appcast — артефактами; publish — ещё и в GitHub
+#                Release v<версия> (тег должен быть; latest не переключается —
+#                его ставит сборка macOS по тегу). Только вручную (job = installer).
 #
 # Шаги shell — bash (Git Bash на раннере), как в macOS-workflow; смоук и
 # работа с процессами — pwsh.
@@ -34,6 +36,10 @@ on:
         description: "Версия (X.Y.Z) — в ресурсы PE; пусто — как у релиза, из последнего тега"
       build_number:
         description: "Номер сборки: строковая версия PE X.Y.Z+N целиком, числовая — N % 100 в четвёртой части; пусто — из версии"
+      publish:
+        description: "Job installer: опубликовать в GitHub Release v<версия> (тег должен быть; latest не переключается)"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -224,202 +230,23 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # Релизный workflow целиком (шаг 18): сборка с кэшами, установщик, проверки,
+  # подписи, appcast. Публикация — GitHub Release этого репо, только с publish;
+  # версия и номер — из вводных ручного запуска, без них — из последнего тега.
   installer:
-    name: Build (x64), installer and smoke tests
+    name: Build (x64), installer and release files
     if: github.event_name == 'workflow_dispatch' && inputs.job == 'installer'
-    runs-on: windows-latest
-    timeout-minutes: 90
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-tags: true
-
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-
-      - name: Enable Developer Mode
-        shell: pwsh
-        run: |
-          $key = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock"
-          New-Item -Path $key -Force | Out-Null
-          New-ItemProperty -Path $key -Name AllowDevelopmentWithoutDevLicense -PropertyType DWord -Value 1 -Force | Out-Null
-
-      - name: Restore config files
-        env:
-          FIREBASE_OPTIONS_DART_BASE64: ${{ secrets.FIREBASE_OPTIONS_DART_BASE64 }}
-        run: |
-          set -euo pipefail
-          echo "$FIREBASE_OPTIONS_DART_BASE64" | base64 --decode > lib/firebase_options.dart
-          dart format lib/firebase_options.dart >/dev/null
-          touch .env .env.development
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Build version
-        # Версия и номер — из вводных ручного запуска, а без них — как у
-        # релиза, из последнего тега (scripts/windows_build_version.sh).
-        env:
-          BUILD_NAME: ${{ inputs.build_name }}
-          BUILD_NUMBER: ${{ inputs.build_number }}
-        run: |
-          set -euo pipefail
-          read -r name number <<< "$(scripts/windows_build_version.sh "$BUILD_NAME" "$BUILD_NUMBER")"
-          echo "version: $name+$number"
-          echo "BUILD_NAME=$name" >> "$GITHUB_ENV"
-          echo "BUILD_NUMBER=$number" >> "$GITHUB_ENV"
-
-      - name: Build Windows app
-        run: |
-          set -euo pipefail
-          # Секунды — в лог: время холодной сборки (без кэшей плагинов) —
-          # в итоги спайка плана 39.
-          start=$(date +%s)
-          flutter build windows --release --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
-          echo "build: $(( $(date +%s) - start )) s"
-
-      - name: Copy VC++ runtime next to the exe
-        shell: pwsh
-        run: ./scripts/windows_copy_crt.ps1
-
-      - name: Smoke test (unpacked build)
-        # Инвентаризация сборки, затем запуск, первый кадр, 20 с жизни,
-        # завершение (scripts/windows_smoke.ps1).
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $dir = (Resolve-Path "build\windows\x64\runner\Release").Path
-
-          # Плагины и нативные ассеты лежат рядом с exe — каталога plugins/ нет.
-          $files = Get-ChildItem $dir -File
-          "{0} files, {1:N1} MB next to the exe" -f $files.Count, (($files | Measure-Object Length -Sum).Sum / 1MB)
-          Get-ChildItem $dir -Filter *.dll | Sort-Object Name | ForEach-Object { "{0,-42} {1,9:N1} MB" -f $_.Name, ($_.Length / 1MB) }
-          foreach ($required in "flutter_windows.dll", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
-            if (-not (Test-Path (Join-Path $dir $required))) { throw "missing $required" }
-          }
-          # Крупнейшие файлы сборки — объём того, что скачивается при конфигурации
-          # (libwebrtc, Firebase C++ SDK, sqlite3mc, livekit_ffi, libsodium).
-          Get-ChildItem build -Recurse -File | Sort-Object Length -Descending | Select-Object -First 15 |
-            ForEach-Object { "{0,9:N1} MB  {1}" -f ($_.Length / 1MB), $_.FullName.Substring($PWD.Path.Length + 1) }
-
-          & ./scripts/windows_smoke.ps1 -Exe (Join-Path $dir "Iperon.exe")
-
-      - name: Install Inno Setup
-        # Inno Setup 6.7.4 — последний 6.x, под него написан Iperon.iss. Официальная
-        # загрузка jrsoftware.org/download.php/is.exe больше не существует (404):
-        # релизы выложены на GitHub (jrsoftware/issrc). SHA256 закреплён, чтобы в CI
-        # не приехала незаметная замена файла.
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          curl.exe -fsSL -o innosetup.exe https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup download failed with code $LASTEXITCODE" }
-          $hash = (Get-FileHash innosetup.exe -Algorithm SHA256).Hash.ToLower()
-          if ($hash -ne "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c") { throw "Inno Setup SHA256 mismatch: $hash" }
-          $setup = Start-Process -FilePath "$PWD\innosetup.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-" -Wait -PassThru
-          if ($setup.ExitCode -ne 0) { throw "Inno Setup install failed with code $($setup.ExitCode)" }
-
-      - name: Build installer
-        # Версии — как в ресурсах PE приложения: строка X.Y.Z+N, числовая —
-        # N % 100 четвёртой частью (windows/runner/CMakeLists.txt).
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}", "$env:ProgramFiles" -Directory -Filter "Inno Setup*" |
-            ForEach-Object { Join-Path $_.FullName "ISCC.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $iscc) { throw "ISCC.exe not found" }
-          $appVersion = "$env:BUILD_NAME+$env:BUILD_NUMBER"
-          $appVersionNumber = "$env:BUILD_NAME.$(([int]$env:BUILD_NUMBER) % 100)"
-          "installer version: $appVersion ($appVersionNumber)"
-          & $iscc "/Qp" "/DMyAppVersion=$appVersion" "/DMyAppVersionNumber=$appVersionNumber" "windows\installer\Iperon.iss"
-          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with code $LASTEXITCODE" }
-          Get-ChildItem "build\windows\installer" -File | ForEach-Object { "{0,-42} {1,9:N1} MB" -f $_.Name, ($_.Length / 1MB) }
-
-      - name: Install silently, smoke test the installed copy, uninstall
-        # Per-user установка без UAC (PrivilegesRequired=lowest): каталог
-        # установки читаем из HKCU, проверяем, что *.lib/*.exp не поставились и
-        # ярлык «Пуска» на месте; установленная копия проходит тот же смоук.
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $installer = (Resolve-Path "build\windows\installer\IperonSetup.exe").Path
-          $log = "$PWD\install.log"
-          $setup = Start-Process -FilePath $installer -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-","/LOG=$log" -Wait -PassThru
-          if ($setup.ExitCode -ne 0) { throw "installer exit code $($setup.ExitCode)" }
-
-          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{50B57EC7-4489-4D32-8921-8EF8620B2594}_is1"
-          $install = Get-ItemProperty $key
-          "installed to: $($install.InstallLocation), version $($install.DisplayVersion)"
-          $installed = Join-Path $install.InstallLocation "Iperon.exe"
-          if (-not (Test-Path $installed)) { throw "Iperon.exe not found in $($install.InstallLocation)" }
-          $dev = Get-ChildItem $install.InstallLocation -Recurse -File -Include *.lib, *.exp
-          if ($dev) { throw "development files installed: $(($dev.FullName | Select-Object -First 5) -join ', ')" }
-          $shortcut = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Iperon.lnk"
-          if (-not (Test-Path $shortcut)) { throw "Start Menu shortcut missing: $shortcut" }
-
-          try {
-            & ./scripts/windows_smoke.ps1 -Exe $installed -Stdout installed-stdout.txt -Stderr installed-stderr.txt
-          } finally {
-            # Inno кладёт деинсталлятор в {app}\unins000.exe (UninstallFilesDir по
-            # умолчанию); при удалении он копирует себя в %TEMP% и выходит — ждём,
-            # пока приложение действительно исчезнет.
-            $uninstaller = Join-Path $install.InstallLocation "unins000.exe"
-            if (Test-Path $uninstaller) {
-              Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
-            }
-            $deadline = (Get-Date).AddSeconds(60)
-            while ((Test-Path $installed) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 500 }
-            if (Test-Path $installed) { throw "uninstall left $installed" }
-            "uninstalled"
-          }
-
-      - name: Collect app logs
-        shell: pwsh
-        if: always()
-        run: |
-          $logs = "$env:APPDATA\net.iperon\Iperon\logs"
-          if (Test-Path $logs) {
-            New-Item -ItemType Directory -Path "smoke-logs" -Force | Out-Null
-            Copy-Item $logs "smoke-logs\" -Recurse
-            Get-ChildItem "smoke-logs" -Recurse -File | ForEach-Object { $_.FullName }
-          } else {
-            "no app logs at $logs"
-          }
-
-      - name: Package
-        shell: pwsh
-        run: Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "Iperon-windows-x64.zip"
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: Iperon-windows-x64
-          path: |
-            Iperon-windows-x64.zip
-            build/windows/installer/IperonSetup.exe
-            install.log
-          retention-days: 14
-
-      - name: Upload smoke diagnostics
-        # И при красном смоуке — лог приложения и потоки процессов нужны именно
-        # тогда; без условия шаг пропускался вместе с упаковкой.
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: Iperon-windows-x64-smoke
-          path: |
-            smoke-logs/
-            smoke-stdout.txt
-            smoke-stderr.txt
-            installed-stdout.txt
-            installed-stderr.txt
-          if-no-files-found: ignore
-          retention-days: 14
+    # @main: в `uses:` reusable-воркфлоу выражения не разрешены вовсе.
+    uses: iperon-net/messenger/.github/workflows/_deploy_windows.yaml@main
+    permissions:
+      contents: write
+    with:
+      flutter_version: "3.50.0"
+      build_name: ${{ inputs.build_name }}
+      build_number: ${{ inputs.build_number }}
+      publish: ${{ inputs.publish }}
+    secrets:
+      firebase_options_dart_base64: ${{ secrets.FIREBASE_OPTIONS_DART_BASE64 }}
+      winsparkle_ed_private_key: ${{ secrets.WINSPARKLE_ED_PRIVATE_KEY }}
+      windows_authenticode_p12_base64: ${{ secrets.WINDOWS_AUTHENTICODE_P12_BASE64 }}
+      windows_authenticode_password: ${{ secrets.WINDOWS_AUTHENTICODE_PASSWORD }}

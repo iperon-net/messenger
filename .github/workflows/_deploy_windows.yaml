@@ -1,0 +1,234 @@
+name: Windows
+
+# Сборка и выпуск Windows-клиента x64 (docs/plans/39-windows-client.md, шаг 18):
+# scripts/windows_release.sh в Git Bash на раннере — release-сборка, VC++ runtime,
+# проверка PE, установщик Inno Setup, подпись кода, EdDSA-подпись WinSparkle,
+# appcast → GitHub Release v<версия> этого репо; наружу раздаёт nginx на
+# download.iperon.net (приложение читает /windows/appcast.xml).
+#
+# Секреты необязательные, кроме Firebase-конфига: Authenticode без сертификата
+# пропускается (установщик не подписан); без ключа WinSparkle appcast не собрать —
+# публикуемая сборка падает, непубликуемая даёт установщик артефактом.
+#
+# Windows-файлы уходят в общий с macOS и Android релиз как pre-release: latest
+# переключает scripts/macos_release.sh, когда его appcast уже лежит и в релизе
+# есть Iperon.exe. Вызывающему job нужен `permissions: contents: write`.
+#
+# Дерево CMake (build/windows/x64 — объекты плагинов, Firebase C++ SDK) и pub
+# cache — в кэше, ключи как в dev-job windows.yaml. Пишется на main
+# (warm_cache.yaml), сборка по тегу читает: кэш, сохранённый на теге, следующим
+# тегам не виден.
+
+on:
+  workflow_call:
+    inputs:
+      flutter_version:
+        required: true
+        type: string
+      # Версия (X.Y.Z в ресурсах PE); пусто — из тега (v0.0.N → 0.0.N).
+      build_name:
+        required: false
+        type: string
+        default: ""
+      # Номер сборки (sparkle:version), общий для всех платформ — считает job
+      # Version вызывающего workflow; пусто — из версии (scripts/build_number.sh).
+      build_number:
+        required: false
+        type: string
+        default: ""
+      # Опубликовать в GitHub Release (иначе — только артефакт).
+      publish:
+        required: false
+        type: boolean
+        default: true
+    secrets:
+      firebase_options_dart_base64:
+        required: true
+      # Приватный EdDSA-ключ WinSparkle (32-байтовый seed в base64); публичный —
+      # kEdPublicKey в windows/runner/app_updater.cpp.
+      winsparkle_ed_private_key:
+        required: false
+      # Сертификат подписи кода (.pfx) и пароль к нему; пока сертификата нет —
+      # установщик без подписи.
+      windows_authenticode_p12_base64:
+        required: false
+      windows_authenticode_password:
+        required: false
+
+jobs:
+  windows:
+    name: Build, installer and publish
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # Версия из последнего тега, когда build_name пуст (Build version).
+          fetch-tags: true
+
+      - name: Runner image version
+        # Нужна в ключе кэша дерева CMake: путь к компилятору зашит в
+        # CMakeCache.txt, дерево другой версии образа не переиспользуем.
+        id: runner
+        run: echo "image=$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      - name: Restore CMake tree
+        # Как в dev-job windows.yaml: объекты плагинов и Firebase C++ SDK. Ключи
+        # должны совпадать — иначе два дерева в кэше.
+        uses: actions/cache@v6
+        with:
+          path: build/windows/x64
+          key: windows-cmake-x64-flutter-${{ inputs.flutter_version }}-image-${{ steps.runner.outputs.image }}-${{ hashFiles('pubspec.lock', 'windows/**') }}
+          restore-keys: windows-cmake-x64-flutter-${{ inputs.flutter_version }}-image-${{ steps.runner.outputs.image }}-
+
+      - name: Restore pub cache
+        uses: actions/cache@v6
+        with:
+          path: ~\AppData\Local\Pub\Cache
+          key: windows-pub-flutter-${{ inputs.flutter_version }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: windows-pub-flutter-${{ inputs.flutter_version }}-
+
+      - name: Setup Flutter
+        # SDK не кэшируем: скачивается и распаковывается за минуту, а сохранение
+        # кэша в post-шаге стоило 4 минуты в спайке.
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ inputs.flutter_version }}
+          channel: stable
+
+      - name: Enable Developer Mode
+        # Плагины подключаются симлинками (flutter_plugins.dart): без права на
+        # симлинки сборка падает с «Building with plugins requires symlink
+        # support». Раннер и так работает с повышенными правами — шаг на всякий
+        # случай, идемпотентный.
+        shell: pwsh
+        run: |
+          $key = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock"
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name AllowDevelopmentWithoutDevLicense -PropertyType DWord -Value 1 -Force | Out-Null
+
+      - name: Restore config files
+        env:
+          FIREBASE_OPTIONS_DART_BASE64: ${{ secrets.firebase_options_dart_base64 }}
+        run: |
+          set -euo pipefail
+          # На Windows Firebase нет, но firebase_options.dart импортируется
+          # общим кодом. .env-файлы объявлены ассетами — без них сборка падает.
+          echo "$FIREBASE_OPTIONS_DART_BASE64" | base64 --decode > lib/firebase_options.dart
+          # Сгенерированный файл не отформатирован — линтер падает на нём.
+          dart format lib/firebase_options.dart >/dev/null
+          touch .env .env.development
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Clean the bundle directory
+        # Кэш отдаёт и runner/Release — каталог поставки: DLL плагина, убранного
+        # из проекта, осталась бы в нём и в установщике (шаг установки CMake
+        # копирует файлы в него, ничего не удаляя). Объекты лежат в других
+        # каталогах дерева — перекомпиляции нет, сборка заново раскладывает файлы.
+        shell: pwsh
+        run: |
+          if (Test-Path "build\windows\x64\runner\Release") {
+            Remove-Item "build\windows\x64\runner\Release" -Recurse -Force
+          }
+
+      - name: Build version
+        # Версия — из входа или тега (v0.0.N → 0.0.N), номер — общий с
+        # TestFlight/macOS/Android (вход build_number), без него — из версии
+        # (scripts/windows_build_version.sh).
+        env:
+          INPUT_BUILD_NAME: ${{ inputs.build_name }}
+          INPUT_BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          set -euo pipefail
+          name="$INPUT_BUILD_NAME"
+          if [ -z "$name" ] && [ "$GITHUB_REF_TYPE" = "tag" ]; then name="${GITHUB_REF_NAME#v}"; fi
+          read -r name number <<< "$(scripts/windows_build_version.sh "$name" "$INPUT_BUILD_NUMBER")"
+          echo "version: $name+$number"
+          echo "BUILD_NAME=$name" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$number" >> "$GITHUB_ENV"
+
+      - name: Prepare signing secrets
+        env:
+          WINSPARKLE_ED_PRIVATE_KEY: ${{ secrets.winsparkle_ed_private_key }}
+          AUTHENTICODE_P12_BASE64: ${{ secrets.windows_authenticode_p12_base64 }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          # Ключи — файлами в RUNNER_TEMP, в шаге сборки их читают только скрипты;
+          # удаляются в конце job.
+          if [ -n "$WINSPARKLE_ED_PRIVATE_KEY" ]; then
+            printf '%s' "$WINSPARKLE_ED_PRIVATE_KEY" > "$RUNNER_TEMP/winsparkle_ed_key"
+            echo "WINSPARKLE_ED_KEY_FILE=$RUNNER_TEMP/winsparkle_ed_key" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No WINSPARKLE_ED_PRIVATE_KEY — the installer will have no appcast"
+          fi
+          if [ -n "$AUTHENTICODE_P12_BASE64" ]; then
+            echo "$AUTHENTICODE_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/authenticode.pfx"
+            echo "AUTHENTICODE_PFX_FILE=$RUNNER_TEMP/authenticode.pfx" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No Authenticode certificate — the installer will be unsigned"
+          fi
+          if [ "$PUBLISH" = "true" ]; then
+            echo "GITHUB_RELEASE_REPO=$GITHUB_REPOSITORY" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build, installer and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTHENTICODE_PASSWORD: ${{ secrets.windows_authenticode_password }}
+        run: |
+          set -euo pipefail
+          scripts/windows_release.sh "$BUILD_NAME" "$BUILD_NUMBER"
+
+      - name: Collect app logs
+        # Файловый лог приложения: path_provider строит каталог данных из
+        # ресурсов PE — %APPDATA%\<CompanyName>\<ProductName>.
+        shell: pwsh
+        if: always()
+        run: |
+          $logs = "$env:APPDATA\net.iperon\Iperon\logs"
+          if (Test-Path $logs) {
+            New-Item -ItemType Directory -Path "smoke-logs" -Force | Out-Null
+            Copy-Item $logs "smoke-logs\" -Recurse
+          } else {
+            "no app logs at $logs"
+          }
+
+      - name: Upload artifact
+        # Артефакт — только для сборок без публикации: установщики (Iperon-<версия>.exe,
+        # Iperon.exe), appcast и журнал тихой установки; при публикации файлы лежат
+        # в релизе.
+        if: ${{ !inputs.publish }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: Iperon-windows-x64
+          path: |
+            build/windows/release/
+            install.log
+          retention-days: 14
+
+      - name: Upload smoke diagnostics
+        # При красном смоуке — лог приложения, потоки процесса и журнал установки.
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Iperon-windows-x64-smoke
+          path: |
+            smoke-logs/
+            smoke-stdout.txt
+            smoke-stderr.txt
+            installed-stdout.txt
+            installed-stderr.txt
+            install.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Clean up secrets
+        if: always()
+        run: rm -f "$RUNNER_TEMP/winsparkle_ed_key" "$RUNNER_TEMP/authenticode.pfx"

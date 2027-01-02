@@ -82,6 +82,9 @@ jobs:
     with:
       flutter_version: "3.50.0"
       build_number: ${{ needs.Version.outputs.build_number }}
+      # Windows-файлы в общий релиз кладёт параллельный job Windows; пока он не
+      # публикует (publish: false там), ждать Iperon.exe нечего.
+      wait_for_windows_installer: false
     secrets:
       firebase_options_dart_base64: ${{ secrets.FIREBASE_OPTIONS_DART_BASE64 }}
       macos_developer_id_p12_base64: ${{ secrets.MACOS_DEVELOPER_ID_P12_BASE64 }}
@@ -90,6 +93,26 @@ jobs:
       asc_issuer_id: ${{ secrets.ASC_ISSUER_ID }}
       asc_key_p8_base64: ${{ secrets.ASC_KEY_P8_BASE64 }}
       sparkle_ed_private_key: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+
+  # Windows x64 (docs/plans/39-windows-client.md, шаг 18): установщик Inno Setup,
+  # подпись кода и EdDSA WinSparkle, appcast — в тот же GitHub Release, что и macOS.
+  Windows:
+    uses: iperon-net/messenger/.github/workflows/_deploy_windows.yaml@main
+    needs: [Version, Test]
+    permissions:
+      contents: write
+    with:
+      flutter_version: "3.50.0"
+      build_number: ${{ needs.Version.outputs.build_number }}
+      # До приёмки Windows-релиза владельцем — только артефакт. Включая публикацию,
+      # включить и wait_for_windows_installer у job macOS: latest переключается,
+      # когда Iperon.exe уже лежит в релизе.
+      publish: false
+    secrets:
+      firebase_options_dart_base64: ${{ secrets.FIREBASE_OPTIONS_DART_BASE64 }}
+      winsparkle_ed_private_key: ${{ secrets.WINSPARKLE_ED_PRIVATE_KEY }}
+      windows_authenticode_p12_base64: ${{ secrets.WINDOWS_AUTHENTICODE_P12_BASE64 }}
+      windows_authenticode_password: ${{ secrets.WINDOWS_AUTHENTICODE_PASSWORD }}
 
   # Android: APK по ABI (--split-per-abi) в тот же GitHub Release, что и macOS.
   Android:
