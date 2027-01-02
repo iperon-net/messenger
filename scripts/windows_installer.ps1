@@ -57,5 +57,7 @@ if (-not (Test-Path $output)) { throw "$output not found after ISCC" }
 $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($output)
 $numeric = "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart).$($info.FilePrivatePart)"
 if ($numeric -ne $AppVersionNumber) { throw "IperonSetup.exe version '$numeric', expected '$AppVersionNumber'" }
-if ($info.ProductName -ne "Iperon") { throw "IperonSetup.exe ProductName '$($info.ProductName)', expected 'Iperon'" }
+# Строки ресурсов Inno Setup записывает полями фиксированной длины — с пробелами
+# до конца поля.
+if ($info.ProductName.Trim() -ne "Iperon") { throw "IperonSetup.exe ProductName '$($info.ProductName.Trim())', expected 'Iperon'" }
 "{0}  {1:N1} MB  version {2}" -f $output, ((Get-Item $output).Length / 1MB), $numeric
