@@ -16,6 +16,7 @@
 #include <propkeydef.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <mfapi.h>
+#include <mferror.h>
 #include <mfidl.h>
 #include <mfobjects.h>
 #include <mfreadwrite.h>
@@ -106,19 +107,30 @@ std::wstring Failure(const wchar_t* what, HRESULT value) {
 }
 
 // COM и Media Foundation на рабочем потоке — на время одной игры (как
-// MediaScope в video_channel.cpp).
+// MediaScope в video_channel.cpp). Завершение — парное: только после успешной
+// инициализации.
 class MediaScope {
  public:
   MediaScope() {
-    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    MFStartup(MF_VERSION, MFSTARTUP_FULL);
+    com_ = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    mf_ = SUCCEEDED(com_) ? MFStartup(MF_VERSION, MFSTARTUP_FULL) : E_FAIL;
   }
   ~MediaScope() {
-    MFShutdown();
-    CoUninitialize();
+    if (SUCCEEDED(mf_)) {
+      MFShutdown();
+    }
+    if (SUCCEEDED(com_)) {
+      CoUninitialize();
+    }
   }
   MediaScope(const MediaScope&) = delete;
   MediaScope& operator=(const MediaScope&) = delete;
+
+  bool ready() const { return SUCCEEDED(com_) && SUCCEEDED(mf_); }
+
+ private:
+  HRESULT com_ = E_FAIL;
+  HRESULT mf_ = E_FAIL;
 };
 
 ComPtr<IMMDeviceEnumerator> Enumerator() {
@@ -159,9 +171,14 @@ std::wstring FriendlyName(IMMDevice* device) {
 
 // Несжатый звук из файла (читатель Media Foundation): PCM, какой дал читатель
 // (8, 16 или 32 бита) — общий режим WASAPI принимает его в любом устройстве
-// (движок приводит к своему формату, см. [kAutoConvertPcm]).
+// (движок приводит к своему формату, см. [kAutoConvertPcm]). [stop] — игру
+// закрыли, пока читалось: дальше не читать. Не больше [kMaxDecodedBytes] —
+// файл сюда приходит любой длины, а память одна.
+constexpr size_t kMaxDecodedBytes = 64 * 1024 * 1024;
+
 bool DecodePcm(const std::wstring& path, std::vector<uint8_t>* pcm,
-               WAVEFORMATEX* format, const std::shared_ptr<ErrorSlot>& error) {
+               WAVEFORMATEX* format, const std::atomic<bool>& stop,
+               const std::shared_ptr<ErrorSlot>& error) {
   ComPtr<IMFSourceReader> reader;
   HRESULT result = MFCreateSourceReaderFromURL(path.c_str(), nullptr, &reader);
   if (FAILED(result)) {
@@ -169,11 +186,23 @@ bool DecodePcm(const std::wstring& path, std::vector<uint8_t>* pcm,
     return false;
   }
   reader->SetStreamSelection(kAllStreams, FALSE);
-  reader->SetStreamSelection(kAudioStream, TRUE);
+  result = reader->SetStreamSelection(kAudioStream, TRUE);
+  if (FAILED(result)) {
+    error->SetError(Failure(L"IMFSourceReader::SetStreamSelection", result));
+    return false;
+  }
   ComPtr<IMFMediaType> requested;
-  MFCreateMediaType(&requested);
-  requested->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
-  requested->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM);
+  result = MFCreateMediaType(&requested);
+  if (SUCCEEDED(result)) {
+    result = requested->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
+  }
+  if (SUCCEEDED(result)) {
+    result = requested->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM);
+  }
+  if (FAILED(result)) {
+    error->SetError(Failure(L"MFCreateMediaType", result));
+    return false;
+  }
   result = reader->SetCurrentMediaType(kAudioStream, nullptr, requested.Get());
   if (FAILED(result)) {
     error->SetError(Failure(L"IMFSourceReader::SetCurrentMediaType", result));
@@ -210,6 +239,10 @@ bool DecodePcm(const std::wstring& path, std::vector<uint8_t>* pcm,
   format->cbSize = 0;
 
   for (;;) {
+    // Stop() ждёт поток: чтение длинного файла не держит его.
+    if (stop.load()) {
+      return false;
+    }
     DWORD flags = 0;
     ComPtr<IMFSample> sample;
     result = reader->ReadSample(kAudioStream, 0, nullptr, &flags, nullptr,
@@ -225,13 +258,22 @@ bool DecodePcm(const std::wstring& path, std::vector<uint8_t>* pcm,
       continue;
     }
     ComPtr<IMFMediaBuffer> buffer;
-    if (FAILED(sample->GetBufferByIndex(0, &buffer))) {
-      continue;
+    result = sample->GetBufferByIndex(0, &buffer);
+    if (FAILED(result)) {
+      error->SetError(Failure(L"IMFSample::GetBufferByIndex", result));
+      return false;
     }
     BYTE* data = nullptr;
     DWORD length = 0;
-    if (FAILED(buffer->Lock(&data, nullptr, &length)) || data == nullptr) {
-      continue;
+    result = buffer->Lock(&data, nullptr, &length);
+    if (FAILED(result) || data == nullptr) {
+      error->SetError(Failure(L"IMFMediaBuffer::Lock", FAILED(result) ? result : E_POINTER));
+      return false;
+    }
+    if (pcm->size() + length > kMaxDecodedBytes) {
+      buffer->Unlock();
+      error->SetError(L"file too long to decode");
+      return false;
     }
     pcm->insert(pcm->end(), data, data + length);
     buffer->Unlock();
@@ -247,14 +289,18 @@ struct RenderResult {
 };
 
 // Пишет [pcm] в устройство, пока не кончится ([loop] — сначала), или пока
-// [stop] не станет true. Выходит, когда последняя порция прозвучала.
+// [stop] не станет true. Выходит, когда последняя порция прозвучала. Сбой
+// запуска или записи буфера — в [failure]: устройство, не начавшее играть,
+// иначе опрашивалось бы вечно с полным буфером тишины.
 RenderResult Render(IAudioClient* client, IAudioRenderClient* render,
                     const std::vector<uint8_t>& pcm,
                     const WAVEFORMATEX& format, bool loop,
-                    const std::atomic<bool>& stop) {
+                    const std::atomic<bool>& stop, HRESULT* failure) {
   RenderResult result;
+  *failure = S_OK;
   UINT32 buffer_frames = 0;
   if (FAILED(client->GetBufferSize(&buffer_frames)) || buffer_frames == 0) {
+    *failure = MF_E_UNEXPECTED;
     return result;
   }
   const size_t frame_bytes = format.nBlockAlign;
@@ -264,16 +310,23 @@ RenderResult Render(IAudioClient* client, IAudioRenderClient* render,
 
   // Тишина вперёд: буфер полон до старта, поток не ждёт первого кадра.
   BYTE* silence = nullptr;
-  if (FAILED(render->GetBuffer(buffer_frames, &silence))) {
+  *failure = render->GetBuffer(buffer_frames, &silence);
+  if (FAILED(*failure)) {
     return result;
   }
   std::memset(silence, 0, static_cast<size_t>(buffer_frames) * frame_bytes);
-  render->ReleaseBuffer(buffer_frames, AUDCLNT_BUFFERFLAGS_SILENT);
-  client->Start();
+  *failure = render->ReleaseBuffer(buffer_frames, AUDCLNT_BUFFERFLAGS_SILENT);
+  if (SUCCEEDED(*failure)) {
+    *failure = client->Start();
+  }
+  if (FAILED(*failure)) {
+    return result;
+  }
 
   while (!stop) {
     UINT32 padding = 0;
     if (FAILED(client->GetCurrentPadding(&padding)) || padding > buffer_frames) {
+      *failure = MF_E_UNEXPECTED;
       break;
     }
     const UINT32 frames = buffer_frames - padding;
@@ -282,7 +335,9 @@ RenderResult Render(IAudioClient* client, IAudioRenderClient* render,
       continue;
     }
     BYTE* data = nullptr;
-    if (FAILED(render->GetBuffer(frames, &data)) || data == nullptr) {
+    *failure = render->GetBuffer(frames, &data);
+    if (FAILED(*failure) || data == nullptr) {
+      *failure = FAILED(*failure) ? *failure : E_POINTER;
       break;
     }
     UINT32 written = 0;
@@ -331,9 +386,13 @@ void PlayThread(std::shared_ptr<std::atomic<bool>> stop,
                 std::shared_ptr<ErrorSlot> error, std::wstring path,
                 std::wstring device, bool loop) {
   MediaScope media;
+  if (!media.ready()) {
+    error->SetError(L"media foundation is unavailable");
+    return;
+  }
   std::vector<uint8_t> pcm;
   WAVEFORMATEX format{};
-  if (!DecodePcm(path, &pcm, &format, error)) {
+  if (!DecodePcm(path, &pcm, &format, *stop, error)) {
     return;
   }
   ComPtr<IMMDeviceEnumerator> enumerator = Enumerator();
@@ -380,16 +439,21 @@ void PlayThread(std::shared_ptr<std::atomic<bool>> stop,
     error->SetError(Failure(L"IAudioClient::GetService(IAudioRenderClient)", result));
     return;
   }
-  const RenderResult played = Render(client.Get(), render.Get(), pcm, format, loop, *stop);
+  HRESULT failure = S_OK;
+  const RenderResult played =
+      Render(client.Get(), render.Get(), pcm, format, loop, *stop, &failure);
+  if (FAILED(failure)) {
+    error->SetError(Failure(L"audio render", failure));
+    return;
+  }
   const UINT32 ms =
       static_cast<UINT32>(played.frames * 1000 / format.nSamplesPerSec);
-  wchar_t report[400];
-  std::swprintf(report, static_cast<size_t>(sizeof(report) / sizeof(report[0])),
-                L"%u Hz, %u ch, wrote %u ms to \"%ls\": %ls",
-                static_cast<unsigned int>(format.nSamplesPerSec),
-                static_cast<unsigned int>(format.nChannels), ms,
-                FriendlyName(endpoint.Get()).c_str(),
-                played.stopped ? L"stopped" : L"end of file");
+  // Имя устройства — любой длины: строка собирается, а не пишется в буфер.
+  const std::wstring report =
+      std::to_wstring(format.nSamplesPerSec) + L" Hz, " +
+      std::to_wstring(format.nChannels) + L" ch, wrote " + std::to_wstring(ms) +
+      L" ms to \"" + FriendlyName(endpoint.Get()) + L"\": " +
+      (played.stopped ? L"stopped" : L"end of file");
   error->SetPlay(report);
 }
 

@@ -7,6 +7,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 
+#include <cstdio>
 #include <deque>
 #include <functional>
 #include <mutex>
@@ -148,7 +149,12 @@ void PostTask(const std::shared_ptr<DesktopTaskQueue>& queue, HWND window,
     std::lock_guard<std::mutex> lock(queue->mutex);
     queue->tasks.push_back(std::move(task));
   }
-  PostMessageW(window, message, 0, 0);
+  // Не отправилось (очередь сообщений окна полна) — задача ждёт следующего
+  // успешного сигнала: одно сообщение разбирает всю очередь.
+  if (!PostMessageW(window, message, 0, 0)) {
+    std::fprintf(stderr, "desktop channel: PostMessage failed, %lu\n",
+                 GetLastError());
+  }
 }
 
 DesktopChannel::DesktopChannel(flutter::BinaryMessenger* messenger,
@@ -200,34 +206,37 @@ DesktopChannel::DesktopChannel(flutter::BinaryMessenger* messenger,
 
 bool DesktopChannel::HandleMessage(UINT message, LPARAM lparam) {
   if (task_message_ != 0 && message == task_message_) {
-    std::function<void()> task;
-    {
-      std::lock_guard<std::mutex> lock(task_queue_->mutex);
-      // Чужое сообщение с тем же номером.
-      if (task_queue_->tasks.empty()) {
-        return true;
+    // Одно сообщение разбирает всю очередь: задач больше, чем дошедших
+    // сигналов (PostMessage не обязана удаваться).
+    for (;;) {
+      std::function<void()> task;
+      {
+        std::lock_guard<std::mutex> lock(task_queue_->mutex);
+        if (task_queue_->tasks.empty()) {
+          return true;
+        }
+        task = std::move(task_queue_->tasks.front());
+        task_queue_->tasks.pop_front();
       }
-      task = std::move(task_queue_->tasks.front());
-      task_queue_->tasks.pop_front();
+      task();
     }
-    task();
-    return true;
   }
   if (toast_message_ == 0 || message != toast_message_) {
     return false;
   }
-  toast::Event event;
-  {
-    std::lock_guard<std::mutex> lock(toast_queue_->mutex);
-    // Чужое сообщение с тем же номером.
-    if (toast_queue_->events.empty()) {
-      return true;
+  for (;;) {
+    toast::Event event;
+    {
+      std::lock_guard<std::mutex> lock(toast_queue_->mutex);
+      // Чужое сообщение с тем же номером.
+      if (toast_queue_->events.empty()) {
+        return true;
+      }
+      event = toast_queue_->events.front();
+      toast_queue_->events.pop_front();
     }
-    event = toast_queue_->events.front();
-    toast_queue_->events.pop_front();
+    OnToastEvent(event);
   }
-  OnToastEvent(event);
-  return true;
 }
 
 void DesktopChannel::OnToastEvent(const toast::Event& event) {

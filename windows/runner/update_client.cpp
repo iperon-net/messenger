@@ -4,6 +4,7 @@
 #include <winsparkle.h>
 
 #include <string>
+#include <vector>
 
 namespace update_client {
 namespace {
@@ -16,13 +17,27 @@ constexpr wchar_t kCompanyName[] = L"net.iperon";
 HMODULE g_module = nullptr;
 bool g_ready = false;
 
+// Путь может быть длиннее MAX_PATH (глубокая установка): усечённый дал бы
+// каталог, где DLL нет. Буфер растёт, пока путь не влезет.
 std::wstring DllPath() {
-  wchar_t module[MAX_PATH];
-  const DWORD length = GetModuleFileNameW(nullptr, module, MAX_PATH);
-  std::wstring path(module, length);
-  const size_t slash = path.find_last_of(L"\\/");
-  return (slash == std::wstring::npos ? std::wstring() : path.substr(0, slash + 1)) +
-         L"WinSparkle.dll";
+  std::vector<wchar_t> buffer(MAX_PATH);
+  for (;;) {
+    const DWORD length = GetModuleFileNameW(nullptr, buffer.data(),
+                                            static_cast<DWORD>(buffer.size()));
+    if (length == 0) {
+      return std::wstring();
+    }
+    if (length < buffer.size()) {
+      const std::wstring path(buffer.data(), length);
+      const size_t slash = path.find_last_of(L"\\/");
+      return (slash == std::wstring::npos ? std::wstring() : path.substr(0, slash + 1)) +
+             L"WinSparkle.dll";
+    }
+    if (buffer.size() >= 32768) {
+      return std::wstring();
+    }
+    buffer.resize(buffer.size() * 2);
+  }
 }
 
 }  // namespace

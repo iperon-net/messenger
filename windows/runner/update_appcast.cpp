@@ -73,10 +73,12 @@ OSVERSIONINFOW CurrentOsVersion() {
   return info;
 }
 
-// minimumSystemVersion ("10.0", "10.0.22000") годится для [current]. Так же,
-// как проверяет WinSparkle — все три части независимо («не меньше»), а
-// третья меньше 100 в старом формате — номер пакета обновления (у Windows 10+
-// их нет). Не разобралось — годится.
+// minimumSystemVersion ("10.0", "10.0.22000") годится для [current] — как у
+// WinSparkle (VerifyVersionInfo с «не меньше» по всем частям): части
+// сравниваются по старшинству, 10.0 ≥ 6.3, хоть минор и меньше, а 11.0 не
+// годится на Windows 10. Третья часть меньше 100 — номер пакета обновления
+// старого формата (у Windows 10+ их нет): годится только нулевой. Не
+// разобралось — годится.
 bool SystemSupported(const std::string& minimum, const OSVERSIONINFOW& current) {
   if (minimum.empty()) {
     return true;
@@ -98,15 +100,20 @@ bool SystemSupported(const std::string& minimum, const OSVERSIONINFOW& current) 
   if (count == 0) {
     return true;
   }
-  unsigned long required_build = 0;
-  if (count == 3) {
-    if (parts[2] < 100) {
-      return parts[2] == 0;
+  if (count == 3 && parts[2] < 100) {
+    if (parts[2] != 0) {
+      return false;
     }
-    required_build = parts[2];
+    count = 2;
   }
-  return current.dwMajorVersion >= parts[0] && current.dwMinorVersion >= parts[1] &&
-         current.dwBuildNumber >= required_build;
+  const unsigned long ours[3] = {current.dwMajorVersion, current.dwMinorVersion,
+                                 current.dwBuildNumber};
+  for (size_t i = 0; i < count; i++) {
+    if (ours[i] != parts[i]) {
+      return ours[i] > parts[i];
+    }
+  }
+  return true;
 }
 
 // Возможные причины сбоя загрузки — кодом WinHTTP.
@@ -215,10 +222,19 @@ std::vector<Item> Parse(const std::string& xml) {
   const wchar_t* name = nullptr;
   const wchar_t* value = nullptr;
   // S_OK — узел прочитан; в конце потока Read отдаёт S_FALSE, и это тоже
-  // «успех» — по SUCCEEDED цикл не кончился бы никогда.
-  while (reader->Read(&node) == S_OK) {
+  // «успех» — по SUCCEEDED цикл не кончился бы никогда. Иной итог — сбой
+  // разбора: оборванный appcast с одним целым <item> не должен выдаваться за
+  // прочитанный, поэтому такой разбор не возвращает ничего.
+  bool broken = false;
+  HRESULT read = E_FAIL;
+  for (;;) {
+    read = reader->Read(&node);
+    if (read != S_OK) {
+      break;
+    }
     if (node == XmlNodeType_Element) {
       if (FAILED(reader->GetLocalName(&name, nullptr)) || name == nullptr) {
+        broken = true;
         break;
       }
       // Указатель — в буфер читателя: копия до следующего вызова.
@@ -276,6 +292,7 @@ std::vector<Item> Parse(const std::string& xml) {
       }
     } else if (node == XmlNodeType_EndElement) {
       if (FAILED(reader->GetLocalName(&name, nullptr)) || name == nullptr) {
+        broken = true;
         break;
       }
       text = nullptr;
@@ -284,6 +301,9 @@ std::vector<Item> Parse(const std::string& xml) {
         items.push_back(item);
       }
     }
+  }
+  if (broken || read != S_FALSE) {
+    return {};
   }
   return items;
 }
