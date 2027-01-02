@@ -1173,7 +1173,11 @@ bool Compress(const std::wstring& path, const std::vector<std::wstring>& join,
       abandon();
       return fail("compress", Hex(audio->last_error()));
     }
-    report(span.cursor + span.end - span.start);
+    // Отменённая запись не отчитывается законченным клипом: 100 % перед
+    // «cancelled» — неверная цифра.
+    if (!cancelled.load()) {
+      report(span.cursor + span.end - span.start);
+    }
     Trace("clip written", clip_started_ms);
   }
 
