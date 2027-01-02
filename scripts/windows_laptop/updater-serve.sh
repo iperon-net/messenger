@@ -19,6 +19,13 @@ OUT=${OUT:-/tmp/iperon-updater-serve}
 HOST_IP=${HOST_IP:-$(ipconfig getifaddr en0)}
 PORT=${PORT:-8766}
 
+# Каталог очищается целиком: только свой под /tmp — пустой или чужой путь
+# (OUT=/ или OUT=~) удалил бы не то.
+case "$OUT" in
+  /tmp/iperon-*) ;;
+  *) echo "updater-serve.sh: OUT must be under /tmp/iperon-*, got '$OUT'" >&2; exit 2 ;;
+esac
+[ -d "$OUT" ] && [ -L "$OUT" ] && { echo "updater-serve.sh: $OUT is a symlink: refusing" >&2; exit 2; }
 rm -rf "$OUT"
 sh scripts/windows_laptop/harness/build.sh "$OUT" >/dev/null
 # Подпись — уже после strip (build.sh).

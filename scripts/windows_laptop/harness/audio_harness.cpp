@@ -64,12 +64,13 @@ int State() {
 }
 
 // Играть [path] через [device] (пусто — для связи) [loop] по кругу [ms] мс,
-// затем остановить: печатает итог и ошибку.
+// затем остановить: печатает итог и ошибку. [ms] — 0…600 000: отрицательное
+// или огромное значение превращало Sleep в дни ожидания.
 int Play(const std::string& path, const std::string& device, bool loop, int ms) {
   audio_output::Player player;
   player.Play(std::wstring(path.begin(), path.end()), std::wstring(device.begin(), device.end()), loop);
   const DWORD started = ::GetTickCount();
-  ::Sleep(static_cast<DWORD>(ms));
+  ::Sleep(static_cast<DWORD>(ms < 0 ? 0 : (ms > 600000 ? 600000 : ms)));
   player.Stop();
   std::printf("wall: %u ms\n", static_cast<unsigned int>(::GetTickCount() - started));
   std::printf("play: %s\n", Utf8(player.last_play()).c_str());
@@ -80,7 +81,12 @@ int Play(const std::string& path, const std::string& device, bool loop, int ms) 
 }  // namespace
 
 int main(int argc, char** argv) {
-  ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  // COM основному потоку (MMDeviceEnumerator, WIC не нужны) — без него перечисление и снимок молча пусты.
+  const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  if (FAILED(com)) {
+    std::printf("CoInitializeEx failed: 0x%08lX\n", static_cast<unsigned long>(com));
+    return 1;
+  }
   const std::string command = argc > 1 ? argv[1] : "";
   if (command == "outputs") {
     return Outputs();

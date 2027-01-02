@@ -79,10 +79,15 @@ void Status(const std::wstring& directory, const std::string& line) {
       Sleep(20);
       continue;
     }
-    fwrite(line.data(), 1, line.size(), file);
-    fputc('\n', file);
+    // Недописанная строка (диск полон) — не «записана»: повтор и та же
+    // запись в stderr, что и при занятом файле.
+    const bool written = fwrite(line.data(), 1, line.size(), file) == line.size() &&
+                         fputc('\n', file) != EOF;
     fclose(file);
-    return;
+    if (written) {
+      return;
+    }
+    Sleep(20);
   }
   // Потерянная строка не молчит: хотя бы в stderr запустившего процесса.
   fwprintf(stderr, L"toast-harness: status line lost (file busy): %hs\n",

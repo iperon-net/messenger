@@ -22,8 +22,11 @@
 #     updater-target.exe, WinSparkle.dll, silence.wav
 #
 set -eu
-cd "$(dirname "$0")"
+# Выходной каталог — относительно каталога вызова, а не этого скрипта:
+# в абсолютный путь — до cd.
 OUT=${1:-/tmp/iperon-harness13}
+case "$OUT" in /*) ;; *) OUT="$PWD/$OUT" ;; esac
+cd "$(dirname "$0")"
 mkdir -p "$OUT"
 
 SHIM=$(mktemp -d)

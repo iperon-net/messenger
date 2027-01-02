@@ -165,6 +165,47 @@ int Selftest() {
   } else {
     std::printf("ok   parse: junk appcast yields no items\n");
   }
+  // Оборванный appcast (разрыв связи посреди документа): целых <item> до
+  // обрыва сколько угодно — разбор не удался, «обновление есть» из него
+  // не следует.
+  const std::string whole = kXml;
+  const std::string truncated = whole.substr(0, whole.find("<item><title>nourl"));
+  if (truncated.empty() || !update_appcast::Parse(truncated).empty()) {
+    failures++;
+    std::printf("FAIL parse: truncated appcast yields items\n");
+  } else {
+    std::printf("ok   parse: truncated appcast yields no items\n");
+  }
+
+  // minimumSystemVersion сравнивается по старшинству — как VerifyVersionInfo
+  // у WinSparkle: 11.0 не годится на Windows 10 и 11 (обе рапортуют 10.0), 6.3
+  // и 10.0 — годятся; сборка выше любой существующей — нет; третья часть
+  // меньше 100 и не ноль — пакет обновления старого формата, на Windows 10+
+  // его нет; не разобралось — годится.
+  const auto offered = [](const char* minimum) {
+    const std::string xml =
+        std::string(R"xml(<?xml version="1.0"?><rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>
+<item><sparkle:version>100</sparkle:version><sparkle:shortVersionString>1.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>)xml") +
+        minimum +
+        R"xml(</sparkle:minimumSystemVersion><enclosure url="https://example.com/a.exe" sparkle:os="windows-x64"/></item></channel></rss>)xml";
+    return update_appcast::Latest(update_appcast::Parse(xml), "0");
+  };
+  const struct {
+    const char* minimum;
+    bool suitable;
+  } minimums[] = {
+      {"11.0.0", false}, {"6.3", true},  {"10.0", true},       {"10.0.0", true},
+      {"10.0.99999", false}, {"10.0.1", false}, {"", true},    {"abc", true},
+  };
+  for (const auto& item : minimums) {
+    const bool actual = offered(item.minimum) == "1.0";
+    if (actual != item.suitable) {
+      failures++;
+    }
+    std::printf("%s minimumSystemVersion \"%s\": %s (expected %s)\n",
+                actual == item.suitable ? "ok  " : "FAIL", item.minimum,
+                actual ? "offered" : "not offered", item.suitable ? "offered" : "not offered");
+  }
   std::printf("%s: %d failure(s)\n", failures == 0 ? "PASS" : "FAIL", failures);
   return failures;
 }
@@ -387,6 +428,8 @@ int RunDebugged(int argc, wchar_t** argv) {
     return 1;
   }
   DEBUG_EVENT event{};
+  // Код отлаживаемого — он и есть код «e2ed» (сценарий смотрит его, как у «e2e»).
+  DWORD debuggee_exit = static_cast<DWORD>(-1);
   while (WaitForDebugEvent(&event, INFINITE)) {
     DWORD status = DBG_CONTINUE;
     if (event.dwDebugEventCode == OUTPUT_DEBUG_STRING_EVENT) {
@@ -412,8 +455,9 @@ int RunDebugged(int argc, wchar_t** argv) {
                event.u.CreateProcessInfo.hFile != nullptr) {
       CloseHandle(event.u.CreateProcessInfo.hFile);
     } else if (event.dwDebugEventCode == EXIT_PROCESS_DEBUG_EVENT) {
+      debuggee_exit = event.u.ExitProcess.dwExitCode;
       std::printf("[debuggee] exit code %lu\n",
-                  static_cast<unsigned long>(event.u.ExitProcess.dwExitCode));
+                  static_cast<unsigned long>(debuggee_exit));
       ContinueDebugEvent(event.dwProcessId, event.dwThreadId, DBG_CONTINUE);
       break;
     }
@@ -421,7 +465,7 @@ int RunDebugged(int argc, wchar_t** argv) {
   }
   CloseHandle(process.hThread);
   CloseHandle(process.hProcess);
-  return 0;
+  return static_cast<int>(debuggee_exit);
 }
 
 }  // namespace
