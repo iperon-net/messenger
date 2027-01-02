@@ -2,7 +2,10 @@
 
 // GUID интерфейсов и ключи свойств устройств (PKEY_Device_FriendlyName)
 // попадают сюда определениями (selectany), а не extern из библиотек:
-// initguid.h обязан идти до заголовков, где они объявлены.
+// initguid.h обязан идти до заголовков, где они объявлены. DEFINE_PROPERTYKEY
+// (propkeydef.h) — до functiondiscoverykeys_devpkey.h: в Windows SDK тот её
+// сам не подключает (в mingw-w64 подключает — поэтому синтаксическая проверка
+// этот порядок не ловит).
 #include <initguid.h>
 
 #include <windows.h>
@@ -10,6 +13,7 @@
 #include <audioclient.h>
 #include <audiopolicy.h>
 #include <endpointvolume.h>
+#include <propkeydef.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <mfapi.h>
 #include <mfidl.h>
@@ -79,8 +83,9 @@ constexpr REFERENCE_TIME kBufferDuration = 1000000;
 // освобождает место, а остановка ([Player::Stop]) остаётся быстрой.
 constexpr DWORD kIdleSleepMs = 5;
 
-// AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM и AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY_FLAGS
-// (audioclient.h): движок сам приводит наш PCM к формату устройства — 44,1 кГц
+// AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM и
+// AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY_FLAGS (audioclient.h): движок сам
+// приводит наш PCM к формату устройства — 44,1 кГц
 // файла в 48 кГц, моно в стерео. В mingw-w64 второй зовётся без «_FLAGS» на
 // конце (audiosessiontypes.h) — значения в обоих заголовках одни и те же.
 #ifdef AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY_FLAGS
@@ -118,7 +123,7 @@ class MediaScope {
 
 ComPtr<IMMDeviceEnumerator> Enumerator() {
   ComPtr<IMMDeviceEnumerator> enumerator;
-  CoCreateInstance(CLSID_MMDeviceEnumerator, nullptr, CLSCTX_ALL,
+  CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
                    IID_PPV_ARGS(&enumerator));
   return enumerator;
 }
@@ -340,8 +345,10 @@ void PlayThread(std::shared_ptr<std::atomic<bool>> stop,
     // прозвучать — играем в устройство по умолчанию, а в отчёте — почему.
     endpoint = DeviceById(enumerator.Get(), std::wstring());
     if (endpoint != nullptr) {
+      // Текст попадает в лог приложения: только ASCII — MSVC читает файл без
+      // BOM в кодовой странице раннера, не-ASCII-текст превратился бы в мусор.
       error->SetError(L"audio output device not found: " + device +
-                      L" — playing to the default one");
+                      L" (playing to the default one)");
     }
   }
   if (endpoint == nullptr) {
