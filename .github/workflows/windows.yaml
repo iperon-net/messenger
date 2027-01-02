@@ -8,11 +8,13 @@ name: Windows build
 #                тёплая сборка не качает и не компилирует плагины заново.
 #                Запускается на каждый push в main, меняющий сборку, и вручную
 #                (Actions → Windows build → job = dev); артефакт ставится на
-#                тестовый ноутбук по SSH.
+#                тестовый ноутбук по SSH. Версия — последнего тега, номер
+#                сборки — как у релиза (scripts/windows_build_version.sh):
+#                иначе WinSparkle (шаг 17) предлагает каждой dev-сборке
+#                поставленный релиз.
 #   installer  — полная проверка: холодная сборка, установщик Inno Setup
 #                (шаг 6), тихая установка, второй смоук, удаление. Только
-#                вручную (job = installer). WinSparkle и общий релиз —
-#                этапы 17 и 18 плана.
+#                вручную (job = installer). Общий релиз — этап 18 плана.
 #
 # Шаги shell — bash (Git Bash на раннере), как в macOS-workflow; смоук и
 # работа с процессами — pwsh.
@@ -29,13 +31,9 @@ on:
           - dev
           - installer
       build_name:
-        description: "Версия (X.Y.Z) — в ресурсы PE"
-        required: true
-        default: "0.0.0"
+        description: "Версия (X.Y.Z) — в ресурсы PE; пусто — как у релиза, из последнего тега"
       build_number:
-        description: "Номер сборки: строковая версия PE X.Y.Z+N целиком, числовая — N % 100 в четвёртой части"
-        required: true
-        default: "1"
+        description: "Номер сборки: строковая версия PE X.Y.Z+N целиком, числовая — N % 100 в четвёртой части; пусто — из версии"
   push:
     branches: [main]
     paths:
@@ -70,6 +68,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          # Версия dev-сборки — из последнего тега (Build version).
+          fetch-tags: true
 
       - name: Runner image version
         # Нужна в ключе кэша дерева CMake: путь к компилятору зашит в
@@ -147,10 +148,20 @@ jobs:
             Remove-Item "build\windows\x64\runner\Release" -Recurse -Force
           }
 
-      - name: Build Windows app
+      - name: Build version
+        # Версия и номер — из вводных ручного запуска, а без них — как у
+        # релиза, из последнего тега (scripts/windows_build_version.sh).
         env:
-          BUILD_NAME: ${{ inputs.build_name || '0.0.0' }}
-          BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
+          BUILD_NAME: ${{ inputs.build_name }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          set -euo pipefail
+          read -r name number <<< "$(scripts/windows_build_version.sh "$BUILD_NAME" "$BUILD_NUMBER")"
+          echo "version: $name+$number"
+          echo "BUILD_NAME=$name" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$number" >> "$GITHUB_ENV"
+
+      - name: Build Windows app
         run: |
           set -euo pipefail
           start=$(date +%s)
@@ -224,6 +235,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-tags: true
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -251,10 +264,20 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Build Windows app
+      - name: Build version
+        # Версия и номер — из вводных ручного запуска, а без них — как у
+        # релиза, из последнего тега (scripts/windows_build_version.sh).
         env:
-          BUILD_NAME: ${{ inputs.build_name || '0.0.0' }}
-          BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
+          BUILD_NAME: ${{ inputs.build_name }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          set -euo pipefail
+          read -r name number <<< "$(scripts/windows_build_version.sh "$BUILD_NAME" "$BUILD_NUMBER")"
+          echo "version: $name+$number"
+          echo "BUILD_NAME=$name" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$number" >> "$GITHUB_ENV"
+
+      - name: Build Windows app
         run: |
           set -euo pipefail
           # Секунды — в лог: время холодной сборки (без кэшей плагинов) —
@@ -308,9 +331,6 @@ jobs:
         # Версии — как в ресурсах PE приложения: строка X.Y.Z+N, числовая —
         # N % 100 четвёртой частью (windows/runner/CMakeLists.txt).
         shell: pwsh
-        env:
-          BUILD_NAME: ${{ inputs.build_name || '0.0.0' }}
-          BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
         run: |
           $ErrorActionPreference = "Stop"
           $iscc = Get-ChildItem "${env:ProgramFiles(x86)}", "$env:ProgramFiles" -Directory -Filter "Inno Setup*" |
