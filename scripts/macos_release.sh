@@ -238,8 +238,11 @@ release_has_asset() {
 # WINDOWS_INSTALLER_WAIT_SECONDS (20 минут); не дождался — предупреждение в лог.
 wait_for_release_asset() {
   local deadline=$((SECONDS + ${WINDOWS_INSTALLER_WAIT_SECONDS:-1200}))
+  local left
   while ((SECONDS < deadline)); do
-    sleep 30
+    # Опрос раз в 30 секунд; последний — короче, чтобы не выйти за срок.
+    left=$((deadline - SECONDS)); ((left > 30)) && left=30
+    sleep "$left"
     if release_has_asset "$1" "$2"; then
       echo "    $2 в релизе"
       return 0
