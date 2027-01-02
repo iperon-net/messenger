@@ -884,6 +884,7 @@ class _Translations$screenChat$ru extends Translations$screenChat$en {
 	@override String videoUncompressedDecoder({required Object codec}) => 'Видео отправлено без сжатия: на этом устройстве нет декодера \$${codec}.';
 	@override String get videoHevcExtension => 'Расширение видео HEVC';
 	@override String get videoHevcExtensionHint => 'Видео HEVC (обычно с iPhone) обрабатываются на этом устройстве без сжатия. Декодер HEVC для Windows — платное «Расширение видео HEVC» в Microsoft Store (около 1 \$).';
+	@override String get videoHevcOpenFailed => 'Не удалось открыть страницу расширения. Сделайте это вручную: Microsoft Store, «Расширение видео HEVC».';
 	@override String get videoUncompressedCompress => 'Видео отправлено без сжатия: обработать его не удалось.';
 	@override String get videoHoldHint => 'Удерживайте, чтобы записать видео';
 	@override String get videoRecordFailed => 'Не удалось записать видео-сообщение';
@@ -3301,6 +3302,7 @@ extension on TranslationsRu {
 			'screenChat.videoUncompressedDecoder' => ({required Object codec}) => 'Видео отправлено без сжатия: на этом устройстве нет декодера \$${codec}.',
 			'screenChat.videoHevcExtension' => 'Расширение видео HEVC',
 			'screenChat.videoHevcExtensionHint' => 'Видео HEVC (обычно с iPhone) обрабатываются на этом устройстве без сжатия. Декодер HEVC для Windows — платное «Расширение видео HEVC» в Microsoft Store (около 1 \$).',
+			'screenChat.videoHevcOpenFailed' => 'Не удалось открыть страницу расширения. Сделайте это вручную: Microsoft Store, «Расширение видео HEVC».',
 			'screenChat.videoUncompressedCompress' => 'Видео отправлено без сжатия: обработать его не удалось.',
 			'screenChat.videoHoldHint' => 'Удерживайте, чтобы записать видео',
 			'screenChat.videoRecordFailed' => 'Не удалось записать видео-сообщение',
@@ -3707,9 +3709,9 @@ extension on TranslationsRu {
 			'screenSettingsDevices.firstLoginDate' => 'Дата первого входа',
 			'screenSettingsDevices.lastActivityDate' => 'Последняя активность',
 			'screenSettingsDevices.unknownDate' => 'Неизвестна',
-			'screenSettingsDevices.acceptOnDevice' => 'Принимать на этом устройстве',
 			_ => null,
 		} ?? switch (path) {
+			'screenSettingsDevices.acceptOnDevice' => 'Принимать на этом устройстве',
 			'screenSettingsDevices.newSecretChats' => 'Новые секретные чаты',
 			'screenSettingsDevices.incomingCalls' => 'Входящие звонки',
 			'screenSettingsDevices.sessionNotFound' => 'Сеанс уже завершён',
@@ -4221,9 +4223,9 @@ extension on TranslationsRu {
 			'screenCall.stopSharing' => 'Прекратить демонстрацию',
 			'screenCall.sharingScreen' => 'Вы демонстрируете экран',
 			'screenCall.peerSharingScreen' => ({required Object name}) => '${name} демонстрирует экран',
-			'passkey.title' => 'Ключи доступа',
 			_ => null,
 		} ?? switch (path) {
+			'passkey.title' => 'Ключи доступа',
 			'passkey.description' => 'Ключи доступа надёжно хранятся в вашем менеджере паролей.',
 			'passkey.add' => 'Добавить ключ',
 			'passkey.genericName' => 'Ключ доступа',

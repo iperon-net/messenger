@@ -693,6 +693,7 @@
   "videoUncompressedDecoder": "Видео отправлено без сжатия: на этом устройстве нет декодера ${codec}."
   "videoHevcExtension": "Расширение видео HEVC"
   "videoHevcExtensionHint": "Видео HEVC (обычно с iPhone) обрабатываются на этом устройстве без сжатия. Декодер HEVC для Windows — платное «Расширение видео HEVC» в Microsoft Store (около 1 $)."
+  "videoHevcOpenFailed": "Не удалось открыть страницу расширения. Сделайте это вручную: Microsoft Store, «Расширение видео HEVC»."
   "videoUncompressedCompress": "Видео отправлено без сжатия: обработать его не удалось."
   "videoHoldHint": "Удерживайте, чтобы записать видео"
   "videoRecordFailed": "Не удалось записать видео-сообщение"

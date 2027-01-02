@@ -1092,8 +1092,8 @@ Future<PreparedMedia?> _prepareWithRetry(
       final withoutEdits = await _askUnpreparableVideo(context, e);
       if (withoutEdits == null) return null;
       if (withoutEdits) {
-        for (final item in items) {
-          if (e.paths.contains(item.source)) item.edit = null;
+        for (final draft in e.drafts) {
+          draft.edit = null;
         }
       }
     } on ChatVideoCancelled {
@@ -1149,7 +1149,7 @@ void showUncompressedVideoNotice(BuildContext context, List<PreparedVideo> video
                 hint: t.videoHevcExtensionHint,
               ),
               duration: const Duration(seconds: 12),
-              action: m.SnackBarAction(label: t.videoHevcExtension, onPressed: () => unawaited(openHevcExtensionStore())),
+              action: m.SnackBarAction(label: t.videoHevcExtension, onPressed: () => unawaited(openHevcExtensionStore(context))),
             ),
           );
       } else {
@@ -1190,23 +1190,51 @@ class UncompressedVideoText extends StatelessWidget {
 /// открывает карточку товара, без Store (LTSC) — та же страница в браузере.
 /// Расширение платное (~1 $, Microsoft Corporation; даёт и кодировщик HEVC) —
 /// о чём сообщение и говорит; платных покупок приложение не делает.
-Future<void> openHevcExtensionStore() => openHevcExtensionStoreWith((uri) => launchUrl(uri, mode: LaunchMode.externalApplication));
+/// Ничего не открылось (нет ни Store, ни обработчика ссылки) — сообщение, а
+/// не молчок: кнопку нажали — ждут результата.
+Future<void> openHevcExtensionStore(BuildContext context) async {
+  final opened = await openHevcExtensionStoreWith((uri) => launchUrl(uri, mode: LaunchMode.externalApplication));
+  if (opened || !context.mounted) return;
+  // Плашка с кнопкой уходит — иначе сообщение встало бы за ней в очередь.
+  m.ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+  showChatToast(context, context.t.screenChat.videoHevcOpenFailed);
+}
 
 /// То же с функцией открытия [launch] — проверяется в тесте без системы.
-Future<void> openHevcExtensionStoreWith(Future<bool> Function(Uri uri) launch) async {
+/// `true` — что-то открылось (схема Store или страница в браузере).
+Future<bool> openHevcExtensionStoreWith(Future<bool> Function(Uri uri) launch) async {
   const productId = '9NMZLZ57R3T7';
   const storeScheme = 'ms-windows-store://pdp/?ProductId=$productId';
   const webPage = 'https://apps.microsoft.com/detail/$productId';
   try {
-    if (await launch(Uri.parse(storeScheme))) return;
+    if (await launch(Uri.parse(storeScheme))) return true;
   } catch (_) {
     // Схема не обработана (Store нет) — дальше браузер.
   }
   try {
-    await launch(Uri.parse(webPage));
+    final opened = await launch(Uri.parse(webPage));
+    if (!opened) getIt.get<Logger>().warning('HEVC extension page: nothing can open $webPage');
+    return opened;
   } catch (error, stackTrace) {
     getIt.get<Logger>().handle(error, stackTrace, 'HEVC extension store page');
+    return false;
   }
+}
+
+/// Не читавшееся видео в списке «ушло без сжатия» ([PreparedMedia.uncompressed])
+/// — только ради уведомления: размеров и превью у него нет.
+PreparedVideo unreadableVideo(String path) =>
+    PreparedVideo(path: path, width: 0, height: 0, duration: 0, size: 0, thumbPath: '', thumbhash: '', notice: ChatVideoNotice.compress);
+
+/// Видео с правками из редактора (обрезка, «без звука», кадрирование) не
+/// удалось подготовить: отправить исходник — молча выбросить правки. Бросает
+/// [_prepareMedia] вместо отправки; [drafts] — черновики, которые не
+/// обработались. Тот же исходник в другом черновике не задевается: у него
+/// свои правки и свой вопрос.
+class ChatVideoUnpreparable implements Exception {
+  final List<AttachmentDraft> drafts;
+
+  const ChatVideoUnpreparable(this.drafts);
 }
 
 /// Имя кодека для сообщения («hevc» → «HEVC»); неизвестный — большими буквами.
@@ -1270,7 +1298,7 @@ Future<PreparedMedia> _prepareMedia(
   ];
   // Ушло без сжатия — пользователь узнает явно; с правками — не отправляется.
   final uncompressed = <PreparedVideo>[];
-  final unpreparable = <String>[];
+  final unpreparable = <AttachmentDraft>[];
   if (videos.isNotEmpty) {
     final progress = ValueNotifier<double>(0);
     ChatVideoJob? current;
@@ -1295,14 +1323,15 @@ Future<PreparedMedia> _prepareMedia(
           onProgress: (value) => progress.value = (n + value) / videos.length,
         );
         if (cancelled) throw const ChatVideoCancelled();
-        // `null` — видео с правками не подготовилось (после цикла — вопрос).
+        // `null` — видео не читалось: с правками не подготовилось (после
+        // цикла — вопрос), без правок уходит исходник — но не молча.
         final media = attachmentMedia(item, video, spoiler: spoiler);
         if (media == null) {
-          unpreparable.add(item.source);
+          unpreparable.add(item);
           continue;
         }
         result[i] = media;
-        if (video?.notice != null) uncompressed.add(video!);
+        if (video == null || video.notice != null) uncompressed.add(video ?? unreadableVideo(item.path));
       }
     } finally {
       close();

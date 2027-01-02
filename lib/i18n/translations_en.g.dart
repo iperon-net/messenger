@@ -2086,6 +2086,9 @@ class Translations$screenChat$en {
 	/// en: 'HEVC videos (usually from an iPhone) are processed on this device without compression. The HEVC decoder for Windows is the paid HEVC Video Extensions in the Microsoft Store (about $1).'
 	String get videoHevcExtensionHint => 'HEVC videos (usually from an iPhone) are processed on this device without compression. The HEVC decoder for Windows is the paid HEVC Video Extensions in the Microsoft Store (about \$1).';
 
+	/// en: 'Couldn’t open the extension page. Do it manually: Microsoft Store, “HEVC Video Extensions”.'
+	String get videoHevcOpenFailed => 'Couldn’t open the extension page. Do it manually: Microsoft Store, “HEVC Video Extensions”.';
+
 	/// en: 'The video is sent uncompressed: it could not be processed.'
 	String get videoUncompressedCompress => 'The video is sent uncompressed: it could not be processed.';
 
@@ -6883,6 +6886,7 @@ extension on Translations {
 			'screenChat.videoUncompressedDecoder' => ({required Object codec}) => 'The video is sent uncompressed: this device has no \$${codec} decoder.',
 			'screenChat.videoHevcExtension' => 'HEVC Video Extensions',
 			'screenChat.videoHevcExtensionHint' => 'HEVC videos (usually from an iPhone) are processed on this device without compression. The HEVC decoder for Windows is the paid HEVC Video Extensions in the Microsoft Store (about \$1).',
+			'screenChat.videoHevcOpenFailed' => 'Couldn’t open the extension page. Do it manually: Microsoft Store, “HEVC Video Extensions”.',
 			'screenChat.videoUncompressedCompress' => 'The video is sent uncompressed: it could not be processed.',
 			'screenChat.videoHoldHint' => 'Hold to record a video',
 			'screenChat.videoRecordFailed' => 'Could not record the video message',
@@ -7289,9 +7293,9 @@ extension on Translations {
 			'screenSettingsDevices.firstLoginDate' => 'First login',
 			'screenSettingsDevices.lastActivityDate' => 'Last activity',
 			'screenSettingsDevices.unknownDate' => 'Unknown',
-			'screenSettingsDevices.acceptOnDevice' => 'Accept on this device',
 			_ => null,
 		} ?? switch (path) {
+			'screenSettingsDevices.acceptOnDevice' => 'Accept on this device',
 			'screenSettingsDevices.newSecretChats' => 'New secret chats',
 			'screenSettingsDevices.incomingCalls' => 'Incoming calls',
 			'screenSettingsDevices.sessionNotFound' => 'This session has already been terminated',
@@ -7803,9 +7807,9 @@ extension on Translations {
 			'screenCall.stopSharing' => 'Stop sharing',
 			'screenCall.sharingScreen' => 'You’re sharing your screen',
 			'screenCall.peerSharingScreen' => ({required Object name}) => '${name} is sharing their screen',
-			'passkey.title' => 'Passkeys',
 			_ => null,
 		} ?? switch (path) {
+			'passkey.title' => 'Passkeys',
 			'passkey.description' => 'Passkeys are stored securely in your password manager.',
 			'passkey.add' => 'Add a passkey',
 			'passkey.genericName' => 'Passkey',

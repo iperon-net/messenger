@@ -14,8 +14,12 @@ import 'package:url_launcher_platform_interface/link.dart';
 // Без декодера HEVC (Windows без «Расширений видео HEVC») уведомление несёт
 // пояснение и кнопку, открывающую страницу расширения в Microsoft Store.
 
-/// Записывает, какие адреса открывали (всегда «открылось»).
+/// Записывает, какие адреса открывали; [opens] — «открылось» (`false` —
+/// обработчика нет, `launchUrl` так и отвечает).
 class _RecordingLauncher extends UrlLauncherPlatform {
+  _RecordingLauncher({this.opens = true});
+
+  final bool opens;
   final attempted = <String>[];
 
   @override
@@ -24,7 +28,7 @@ class _RecordingLauncher extends UrlLauncherPlatform {
   @override
   Future<bool> launchUrl(String url, LaunchOptions options) async {
     attempted.add(url);
-    return true;
+    return opens;
   }
 }
 
@@ -93,23 +97,51 @@ void main() {
 
   test('Store нет — та же страница открывается в браузере', () async {
     final attempted = <Uri>[];
-    await openHevcExtensionStoreWith((uri) async {
+    final opened = await openHevcExtensionStoreWith((uri) async {
+      // Схема Store не обработана, браузер открыл.
+      final first = attempted.isEmpty;
       attempted.add(uri);
-      return false;
+      return !first;
     });
+    expect(opened, isTrue);
     expect(attempted.map((u) => u.toString()).toList(), [
       'ms-windows-store://pdp/?ProductId=9NMZLZ57R3T7',
       'https://apps.microsoft.com/detail/9NMZLZ57R3T7',
     ]);
   });
 
-  test('ничего не открылось — без исключения, в журнал', () async {
+  test('ничего не открылось — false, без исключения, в журнал', () async {
     final attempted = <Uri>[];
-    await openHevcExtensionStoreWith((uri) async {
+    final opened = await openHevcExtensionStoreWith((uri) async {
       attempted.add(uri);
       throw StateError('no handler');
     });
+    expect(opened, isFalse);
     expect(attempted, hasLength(2));
+  });
+
+  test('Store нет, ссылку тоже никто не открыл — false', () async {
+    final opened = await openHevcExtensionStoreWith((_) async => false);
+    expect(opened, isFalse);
+  });
+
+  testWidgets('кнопка: ничего не открылось — сообщение, а не молчок', (tester) async {
+    launcher = _RecordingLauncher(opens: false);
+    UrlLauncherPlatform.instance = launcher;
+    await pumpNotice(tester, [_video(ChatVideoNotice.decoder)]);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text(t.screenChat.videoHevcExtension));
+    // Плашка с кнопкой уходит, на её месте — сообщение.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(launcher.attempted, hasLength(2));
+    expect(find.text(t.screenChat.videoHevcOpenFailed), findsOneWidget);
+    expect(find.text(t.screenChat.videoHevcExtension), findsNothing);
+  });
+
+  testWidgets('не читавшееся видео — то же сообщение, что при сбое сжатия', (tester) async {
+    await pumpNotice(tester, [unreadableVideo('clip.mp4')]);
+    expect(find.text(t.screenChat.videoUncompressedCompress), findsOneWidget);
   });
 
   testWidgets('нет декодера другого кодека — сообщение без кнопки', (tester) async {
