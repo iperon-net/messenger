@@ -39,7 +39,10 @@ skip the hooks once, use `git commit --no-verify` or `git push --no-verify`.
 ## Windows test laptop (plan 39)
 
 Windows builds come from GitHub Actions: the `Windows` workflow, `dev` job,
-artifact `Iperon-windows-x64-dev` (a ZIP, no installer). The laptop only runs
+artifact `Iperon-windows-x64-dev` (a ZIP, no installer). The release files
+(installer, WinSparkle appcast) come from the reusable `Windows` workflow
+(`_deploy_windows.yaml`): on tags and as the `installer` job by hand, artifact
+`Iperon-windows-x64` until the owner accepts publishing. The laptop only runs
 them — it has no toolchain. Plan: `docs/plans/39-windows-client.md`.
 
 ### Prepare the laptop (once, elevated PowerShell)
@@ -49,7 +52,8 @@ them — it has no toolchain. Plan: `docs/plans/39-windows-client.md`.
 # The agent key goes to administrators_authorized_keys too: the SSH account is an administrator.
 scripts\windows_pc_setup.ps1 -AgentKey "ssh-ed25519 AAAA..."
 # Tools for launching and capturing, and a static ffmpeg for the captures (the
-# gyan.dev build is pinned by version and SHA-256, like Inno Setup in CI)
+# gyan.dev build is pinned by version and SHA-256, like Inno Setup in
+# scripts/windows_installer.ps1)
 copy scripts\windows_laptop\* C:\iperon\tools\
 powershell -ExecutionPolicy Bypass -File C:\iperon\tools\install-ffmpeg.ps1
 ```
@@ -249,7 +253,8 @@ Application event log as `Application Error` for `sample.exe`.
 ### Installer script
 
 `windows/installer/Iperon.iss` can be compiled and tried on the laptop without
-a CI round-trip (Inno Setup 6.7.4, the same pinned file as the workflow):
+a CI round-trip (Inno Setup 6.7.4, the same pinned file as
+`scripts/windows_installer.ps1`):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File C:\iperon\tools\install-inno-setup.ps1
