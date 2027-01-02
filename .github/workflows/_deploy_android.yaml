@@ -96,7 +96,10 @@ jobs:
         with:
           flutter-version: ${{ inputs.flutter_version }}
           channel: stable
-          cache: true
+          # SDK не кэшируем (квота кэша — 10 ГБ на репозиторий, а качается
+          # меньше минуты), pub cache — остаётся. Подробно: _test.yaml.
+          cache: false
+          pub-cache: true
 
       # compileSdk 37 (пакет platforms;android-37.0) и NDK Gradle докачивает
       # сам: лицензии на образе раннера приняты.

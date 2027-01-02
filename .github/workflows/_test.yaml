@@ -27,7 +27,13 @@ jobs:
         with:
           flutter-version: ${{ inputs.flutter_version }}
           channel: stable
-          cache: true
+          # Flutter SDK не кэшируем (то же в _linter.yaml и _deploy_android.yaml
+          # — ключ у всех Linux-job один): запись 1,7 ГБ занимала шестую часть
+          # квоты кэша (10 ГБ на репозиторий, LRU eviction), а SDK скачивается
+          # и распаковывается меньше чем за минуту. Pub cache (0,2 ГБ) остаётся:
+          # pub get из него заметно быстрее холодной загрузки.
+          cache: false
+          pub-cache: true
 
       - name: Install dependencies
         run: flutter pub get
