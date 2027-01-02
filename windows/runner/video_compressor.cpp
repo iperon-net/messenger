@@ -895,17 +895,14 @@ bool Compress(const std::wstring& path, const std::vector<std::wstring>& join,
     if (SUCCEEDED(writer->GetServiceForStream(video_stream, GUID_NULL, __uuidof(IMFTransform),
                                               reinterpret_cast<void**>(encoder.GetAddressOf()))) &&
         encoder != nullptr) {
-      ComPtr<IMFAttributes> attributes;
+      ComPtr<IMFAttributes> encoder_attributes;
       UINT32 length = 0;
-      if (SUCCEEDED(encoder->GetAttributes(&attributes)) &&
-          SUCCEEDED(attributes->GetStringLength(MFT_FRIENDLY_NAME_Attribute, &length))) {
+      if (SUCCEEDED(encoder->GetAttributes(&encoder_attributes)) &&
+          SUCCEEDED(encoder_attributes->GetStringLength(MFT_FRIENDLY_NAME_Attribute, &length))) {
+        // GetString(ключ, буфер, размер, длина).
         std::wstring name(length + 1, L'\0');
-        // Порядок аргументов GetString в mingw другой (буфер раньше размера).
-#if defined(__MINGW32__) || defined(__MINGW64__)
-        attributes->GetString(MFT_FRIENDLY_NAME_Attribute, name.data(), static_cast<UINT32>(name.size()), &length);
-#else
-        attributes->GetString(MFT_FRIENDLY_NAME_Attribute, static_cast<UINT32>(name.size()), &length, name.data());
-#endif
+        encoder_attributes->GetString(MFT_FRIENDLY_NAME_Attribute, name.data(),
+                                      static_cast<UINT32>(name.size()), &length);
         std::fprintf(stderr, "video compress: video encoder %ls\n", name.c_str());
       }
     }
