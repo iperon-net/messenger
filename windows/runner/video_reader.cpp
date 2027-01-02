@@ -50,6 +50,32 @@ int64_t Bitrate(IMFMediaType* native, const std::wstring& path,
                               static_cast<uint64_t>(duration_ms));
 }
 
+// Шаг строк линейного буфера (без IMF2DBuffer). Шаг медиатипа верен не для
+// всякого буфера: RGB32 видео-процессора читателя — ряды, выровненные до
+// 64 байтов (1440 → 1472 при ширине 360), а MF_MT_DEFAULT_STRIDE сообщает шаг
+// без выравнивания; явно запросить шаг процессор не даёт. Чтение по типу
+// сдвигает каждую строку на разницу и вносит в кадр мусор заполнения — тонкие
+// диагонали на ровном фоне (портретные 360 и 1080 пикселей; ширины 640 и 1920
+// выровнены сами, дефекта не видно). Длина такого буфера — шаг на число строк,
+// округленное вверх до 16; шаг выводится из неё: наименьший не меньше шага
+// типа, при котором длина делится нацело на число строк от [height] до
+// [height] + 63. Не вывёлся — шаг типа.
+LONG BufferStride(DWORD length, UINT32 height, LONG type_stride) {
+  const LONG magnitude = type_stride < 0 ? -type_stride : type_stride;
+  LONG best = magnitude;
+  for (UINT32 rows = height; rows < height + 64; rows++) {
+    if (length % rows != 0) {
+      continue;
+    }
+    const LONG pitch = static_cast<LONG>(length / rows);
+    // Каждая строка несёт весь кадр — меньше шага типа не бывает.
+    if (pitch >= magnitude && (best == magnitude || pitch < best)) {
+      best = pitch;
+    }
+  }
+  return type_stride < 0 ? -best : best;
+}
+
 // Кадр [source] (верхняя строка, между строками [pitch] байт — знак любой)
 // → [rgb] сверху вниз в показываемой ориентации: поворот на [rotation] по
 // часовой. Точка (x, y) переходит в (высота − 1 − y, x) при 90° и в
@@ -343,8 +369,9 @@ bool Reader::TakeFrame(IMFSample* sample, Frame* frame) {
   const UINT32 rotation = output_rotated_ ? 0 : info_.rotation;
 
   // Поверхность (IMF2DBuffer2): верхняя строка и шаг между строками, знак
-  // любой. Иначе линейный буфер с шагом медиатипа: отрицательный — кадр снизу
-  // вверх, верхняя строка в конце, следующая ниже — на |шаг| меньше.
+  // любой. Иначе линейный буфер: шаг строк — по длине буфера (BufferStride),
+  // знак — как у шага медиатипа: отрицательный — кадр снизу вверх, верхняя
+  // строка в конце, следующая ниже — на |шаг| меньше.
   ComPtr<IMF2DBuffer2> surface;
   BYTE* scanline = nullptr;
   LONG pitch = 0;
@@ -364,7 +391,7 @@ bool Reader::TakeFrame(IMFSample* sample, Frame* frame) {
       last_error_ = hr;
       return false;
     }
-    const LONG stride = output_stride_;
+    const LONG stride = BufferStride(length, height, output_stride_);
     const BYTE* top =
         stride < 0
             ? bytes + static_cast<size_t>(height - 1) * static_cast<size_t>(-stride)
