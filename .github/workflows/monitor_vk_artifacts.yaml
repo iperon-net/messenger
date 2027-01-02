@@ -55,14 +55,16 @@ jobs:
 
           probe "$CANARY"
 
-          # tracer-lite-* — резолвятся с Nexus при каждой сборке (не вендорены):
-          # 404 = сломается следующая холодная сборка (инцидент v0.0.743).
+          # tracer-lite-* — завендорены (8d43d1fc, AAR + POM без parent), холодная
+          # сборка резолвит их из вендор-репо: 404 = Nexus чистят/реорганизуют,
+          # а не сломанная сборка (инцидент v0.0.743 был до вендоринга) —
+          # сверяем, что вендор по-прежнему покрывает граф.
           for m in tracer-lite-crash-report tracer-lite-performance-metrics tracer-base tracer-lite-commons tracer-manifest; do
             probe "ru/ok/tracer/$m/1.0.0-beta.1/$m-1.0.0-beta.1.pom"
           done
 
           if [ -n "$anomalies" ]; then
-            echo "::error::Nexus-аномалии:$anomalies — холодные сборки сломаются; снапшот Gradle-кэша/вендора, сверка с Nexus"
+            echo "::error::Nexus-аномалии:$anomalies — Nexus изменился; сверь состояние вендора с Nexus"
             echo "" >> "$summary"
             echo "⚠️ Аномалии:$anomalies" >> "$summary"
             exit 1
