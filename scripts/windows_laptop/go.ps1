@@ -16,6 +16,9 @@ param(
   [string] $Env = ""
 )
 $ErrorActionPreference = "Stop"
+# Каталог сборки — только имя под C:\iperon\builds: «..» или абсолютный путь
+# запустили бы и закрыли приложение вне тестовых сборок.
+if ($Build -match '[\\/:*?"<>|]' -or $Build -eq "." -or $Build -eq "..") { throw "Build must be a plain directory name under C:\iperon\builds, got '$Build'" }
 $dir = "C:\iperon\builds\$Build"
 $exe = Join-Path $dir "Iperon.exe"
 if (-not (Test-Path $exe)) { $exe = Get-ChildItem $dir -Filter *.exe | Select-Object -First 1 -ExpandProperty FullName }

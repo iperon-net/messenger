@@ -18,7 +18,9 @@ $ErrorActionPreference = "Continue"
 $L = New-Object System.Collections.Generic.List[string]
 $L.Add((Get-Date).ToString("HH:mm:ss"))
 $L.Add("--- harness (AppCapability)")
-$L.Add((& $Harness 2>&1 | Out-String).TrimEnd())
+$harnessOut = (& $Harness 2>&1 | Out-String).TrimEnd()
+$harnessCode = $LASTEXITCODE
+$L.Add($harnessOut)
 $L.Add("--- Windows")
 $os = Get-CimInstance Win32_OperatingSystem
 $L.Add($os.Caption + " build " + $os.BuildNumber)
@@ -30,6 +32,12 @@ foreach ($cap in "microphone", "webcam") {
     if ($value) { $L.Add("$cap$scope : $value") } else { $L.Add("$cap$scope : (нет значения)") }
   }
 }
+# Ожидание — проверка: харнесс ответил по обоим правам; ответ системы и
+# реестр сверяет читающий статус (Allow ↔ allowed, Deny ↔ denied).
+$failed = 0
+if ($harnessCode -eq 0 -and $harnessOut -match "microphone" -and $harnessOut -match "webcam") { $L.Add("ok: harness answered for microphone and webcam (exit $harnessCode)") } else { $failed++; $L.Add("FAIL: harness answer incomplete (exit $harnessCode)") }
 $dir = Split-Path $StatusFile
 if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+$L.Add("failed $failed, done")
 $L | Set-Content -Path $StatusFile -Encoding UTF8
+if ($failed) { exit 1 }

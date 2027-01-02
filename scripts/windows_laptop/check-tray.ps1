@@ -32,7 +32,10 @@
 param(
   [Parameter(Mandatory = $true)] [string] $Exe,
   [Parameter(Mandatory = $true)] [string] $StatusFile,
-  [string] $Ffmpeg = "C:\iperon\tools\ffmpeg\bin\ffmpeg.exe"
+  [string] $Ffmpeg = "C:\iperon\tools\ffmpeg\bin\ffmpeg.exe",
+  # Сценарий кликает настоящей мышью и жмёт клавиши: ноутбук общий, при вводе
+  # за последние N секунд он не трогается (код выхода 2).
+  [int] $MinIdleSeconds = 60
 )
 $ErrorActionPreference = "Stop"
 Add-Type -Namespace Iperon -Name Tray -MemberDefinition @"
@@ -43,6 +46,7 @@ Add-Type -Namespace Iperon -Name Tray -MemberDefinition @"
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+[DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder name, int max);
 [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -51,6 +55,7 @@ Add-Type -Namespace Iperon -Name Tray -MemberDefinition @"
 [DllImport("shell32.dll")] public static extern int Shell_NotifyIconGetRect(ref NOTIFYICONIDENTIFIER id, out RECT rect);
 public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
 public struct NOTIFYICONIDENTIFIER { public uint cbSize; public IntPtr hWnd; public uint uID; public Guid guidItem; }
+public struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
 "@
 
 $out = Split-Path $StatusFile -Parent
@@ -156,6 +161,7 @@ function IconRect([IntPtr] $window, $info) {
 # Процессы, запущенные сценарием: закрываются в finally — ошибка сценария не
 # оставляет их на экране ноутбука.
 $script:started = New-Object System.Collections.Generic.List[int]
+$script:menuPid = 0
 function Start-Iperon([string] $arguments) {
   $start = @{ FilePath = $Exe; WorkingDirectory = (Split-Path $Exe); PassThru = $true }
   if ($arguments) { $start.ArgumentList = $arguments }
@@ -201,7 +207,27 @@ function Wait-Visible([IntPtr] $h) {
 }
 
 function Procs { return @(Get-Process Iperon -ErrorAction SilentlyContinue).Count }
-function MenuWindow { return [Iperon.Tray]::FindWindow("#32768", [NullString]::Value) }
+# Секунд без ввода в этом сеансе; -1 — узнать не удалось.
+function Idle-Seconds {
+  $i = New-Object Iperon.Tray+LASTINPUTINFO
+  $i.cbSize = [Runtime.InteropServices.Marshal]::SizeOf($i)
+  if (-not [Iperon.Tray]::GetLastInputInfo([ref]$i)) { return -1 }
+  $idle = [int64][Environment]::TickCount - [int64]$i.dwTime
+  if ($idle -lt 0) { $idle += 4294967296 }
+  # Вниз до целых секунд: округление давало 60 на 59,5 с без ввода.
+  return [int][Math]::Floor($idle / 1000)
+}
+# Окно всплывающего меню (#32768 — класс любых меню системы) — только если оно
+# принадлежит нашему процессу: Esc по чужому меню закрыла бы меню человека.
+# $script:menuPid — PID процесса, чьё меню ждём.
+function Menu-OfOurs {
+  $h = [Iperon.Tray]::FindWindow("#32768", [NullString]::Value)
+  if ($h -eq [IntPtr]::Zero) { return [IntPtr]::Zero }
+  $owner = [uint32]0
+  [void][Iperon.Tray]::GetWindowThreadProcessId($h, [ref]$owner)
+  if ($owner -ne $script:menuPid) { return [IntPtr]::Zero }
+  return $h
+}
 function ForegroundClass {
   $sb = New-Object System.Text.StringBuilder 64
   [void][Iperon.Tray]::GetClassName([Iperon.Tray]::GetForegroundWindow(), $sb, 64)
@@ -232,10 +258,14 @@ $logOffset = 0
 if (Test-Path $log) { $logOffset = (Get-Item $log).Length }
 
 try {
+  $idle = Idle-Seconds
+  Say "idle before: $idle s"
+  if ($idle -ge 0 -and $idle -lt $MinIdleSeconds) { Say "laptop in use (input $idle s ago) — not touching mouse and keyboard; done in 0 s, failed 0"; exit 2 }
   Say ("tray before start: visible toolbar {0} buttons, hidden toolbar {1} buttons" -f $base.visible, $base.overflow)
 
   # --- 1. обычный запуск ------------------------------------------------------
   $p1 = Start-Iperon ""
+  $script:menuPid = $p1.Id
   $h1 = Find-Window $p1
   if ($h1 -eq [IntPtr]::Zero) { Say ("FAIL: no window after {0:N1} s" -f $sw.Elapsed.TotalSeconds); exit 1 }
   $visible = Wait-Visible $h1
@@ -267,24 +297,24 @@ try {
   # --- 3. меню ----------------------------------------------------------------
   [void](Click-Icon $h1 $true)
   Start-Sleep -Milliseconds 1500
-  $menu = (MenuWindow) -ne [IntPtr]::Zero
+  $menu = (Menu-OfOurs) -ne [IntPtr]::Zero
   Say ("3 menu open: menu window {0}, foreground class '{1}'" -f $menu, (ForegroundClass))
   Shot "3-menu"
   Check $menu "right click opens the menu"
   # Esc — только пока меню на месте: иначе клавиша ушла бы в чужое окно.
-  if ((MenuWindow) -ne [IntPtr]::Zero) { Press 0x1B; Start-Sleep -Milliseconds 800 }
+  if ((Menu-OfOurs) -ne [IntPtr]::Zero) { Press 0x1B; Start-Sleep -Milliseconds 800 }
   [void](Set-Overflow $false)
-  Say ("3 after Esc: menu window {0}, processes {1}" -f ((MenuWindow) -ne [IntPtr]::Zero), (Procs))
+  Say ("3 after Esc: menu window {0}, processes {1}" -f ((Menu-OfOurs) -ne [IntPtr]::Zero), (Procs))
 
   # --- 4. «Завершить» из меню --------------------------------------------------
   [void](Click-Icon $h1 $true)
   Start-Sleep -Milliseconds 1500
-  $menu = (MenuWindow) -ne [IntPtr]::Zero
+  $menu = (Menu-OfOurs) -ne [IntPtr]::Zero
   if ($menu -and [Iperon.Tray]::GetForegroundWindow() -eq $h1) {
     Start-Sleep -Milliseconds 300
     # Каждая клавиша — только пока меню на месте и активно наше окно (Вниз, Вниз, Enter).
     foreach ($key in @(0x28, 0x28, 0x0D)) {
-      if (((MenuWindow) -eq [IntPtr]::Zero) -or ([Iperon.Tray]::GetForegroundWindow() -ne $h1)) { Say ("4 menu gone before key 0x{0:X}" -f $key); break }
+      if (((Menu-OfOurs) -eq [IntPtr]::Zero) -or ([Iperon.Tray]::GetForegroundWindow() -ne $h1)) { Say ("4 menu gone before key 0x{0:X}" -f $key); break }
       Press $key
       Start-Sleep -Milliseconds 300
     }
@@ -297,7 +327,7 @@ try {
     Say "4 quit from menu skipped: menu is not open or not ours"
     Check $false "right click opens our menu for the keyboard"
   }
-  if ((MenuWindow) -ne [IntPtr]::Zero) { Press 0x1B; Start-Sleep -Milliseconds 500 }
+  if ((Menu-OfOurs) -ne [IntPtr]::Zero) { Press 0x1B; Start-Sleep -Milliseconds 500 }
   [void](Set-Overflow $false)
   Get-Process -Id $p1.Id -ErrorAction SilentlyContinue | Stop-Process -Force
   Start-Sleep -Milliseconds 800
@@ -347,7 +377,7 @@ try {
   Say ("done in {0:N0} s, failed {1}" -f $sw.Elapsed.TotalSeconds, $script:failed)
 } finally {
   # Меню, оставшееся открытым, закрываем только если оно всё ещё наше.
-  if (((MenuWindow) -ne [IntPtr]::Zero) -and ([Iperon.Tray]::GetForegroundWindow() -eq $h1)) { Press 0x1B }
+  if (((Menu-OfOurs) -ne [IntPtr]::Zero) -and ([Iperon.Tray]::GetForegroundWindow() -eq $h1)) { Press 0x1B }
   [void](Set-Overflow $false)
   Stop-Started
 }

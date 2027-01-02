@@ -151,7 +151,6 @@ Get-Process Iperon -ErrorAction SilentlyContinue | Where-Object { $_.Path -like 
 if (Test-Path $windowKey) {
   (Get-ItemProperty $windowKey).PSObject.Properties | Where-Object { $_.Name -notlike "PS*" } | ForEach-Object { $savedPlacement[$_.Name] = $_.Value }
 }
-Remove-Item $windowKey -ErrorAction SilentlyContinue
 $light = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" -ErrorAction SilentlyContinue).AppsUseLightTheme
 Say "system AppsUseLightTheme: $light"
 $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -160,6 +159,9 @@ $logOffset = 0
 if (Test-Path $log) { $logOffset = (Get-Item $log).Length }
 
 try {
+  # Само удаление — внутри try: иначе ошибка между ним и finally оставила бы
+  # положение окна человека удалённым.
+  Remove-Item $windowKey -ErrorAction SilentlyContinue
 
   # --- 1. первый запуск -------------------------------------------------------
   $p1 = Start-Iperon

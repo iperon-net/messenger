@@ -27,7 +27,9 @@ param(
   [string] $Ffmpeg = "C:\iperon\tools\ffmpeg\bin\ffmpeg.exe",
   # Свой AUMID на запуск: у известного системе AUMID с ярлыком (как у
   # установленного приложения) показ плашек на тестовом ноутбуке после
-  # многочисленных проб нестабилен; на чистом AUMID всё повторяемо.
+  # многочисленных проб нестабилен; на чистом AUMID всё повторяемо. Только
+  # пробный — net.iperon.toastprobe.*: сценарий снимает регистрацию AUMID и
+  # чистит его уведомления, и маска («*») или пустое имя задели бы чужие.
   [string] $AppId = ("net.iperon.toastprobe." + (Get-Date -Format "yyyyMMddHHmmss")),
   # Ярлык «Пуска» с AUMID (как у установщика) на время сценария.
   [switch] $WithShortcut,
@@ -142,7 +144,7 @@ trap {
     Say ("STOPPED: " + $_.Exception.Message)
     Remove-Item $script:shortcut -Force -ErrorAction SilentlyContinue
     Say ("shortcut removed: " + (-not (Test-Path $script:shortcut)))
-    Get-Process toast-harness -ErrorAction SilentlyContinue | Stop-Process -Force
+    Leftover-Harness | Stop-Process -Force
   } catch {}
   exit 1
 }
@@ -172,7 +174,8 @@ function Idle-Seconds {
   if (-not [Iperon.Toast]::GetLastInputInfo([ref]$i)) { return -1 }
   $idle = [int64][Environment]::TickCount - [int64]$i.dwTime
   if ($idle -lt 0) { $idle += 4294967296 }
-  return [int]($idle / 1000)
+  # Вниз до целых секунд: округление давало 60 на 59,5 с без ввода.
+  return [int][Math]::Floor($idle / 1000)
 }
 # Курсор подальше от плашки: под наведённым курсором тост не уходит сам.
 function Park-Mouse { [void][Iperon.Toast]::SetCursorPos(960, 540); Start-Sleep -Milliseconds 300 }
@@ -289,7 +292,7 @@ function Stale-Ui {
 }
 function Clear-Stale-Ui {
   # Харнесс прошлого запуска держит свою плашку; его останки — убрать первым.
-  $left = @(Get-Process toast-harness -ErrorAction SilentlyContinue)
+  $left = @(Leftover-Harness)
   if ($left.Count) { $left | Stop-Process -Force; Start-Sleep -Seconds 2 }
   if (-not (Stale-Ui)) { return "clean" }
   Get-Process ShellExperienceHost -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -343,6 +346,8 @@ function Center-Text([string] $like) {
   return $null
 }
 function Harness-Procs { return @((Get-Process toast-harness -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }) -join ",") }
+# Харнессы под C:\iperon — наши (прошлого запуска, зависший); запущенный не оттуда — чужой, его не трогаем.
+function Leftover-Harness { Get-Process toast-harness -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "C:\iperon\*" } }
 function Launched-Args {
   if (Test-Path $script:launched) { return ((Get-Content $script:launched -Encoding UTF8) -join " | ") } else { return "<none>" }
 }
@@ -389,7 +394,8 @@ function Stop-Server {
   $script:server = $null
   try { Say (Cmd "quit") } catch {}
   [void]$p.WaitForExit(8000)
-  if (-not $p.HasExited) { Get-Process toast-harness -ErrorAction SilentlyContinue | Stop-Process -Force; Say "harness killed" }
+  # Свой процесс — по PID, а не по имени: чужой toast-harness (не под C:\iperon) не трогаем.
+  if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; Say "harness killed" }
 }
 function Start-Server {
   # Файлы протокола — до запуска: иначе ожидание ready видит файл прошлой копии.
@@ -408,7 +414,7 @@ function Start-Server {
 # харнесс, затем один тост и одно действие с ним.
 function Case([string] $name, [string] $id, [string] $text, [string] $options, [scriptblock] $do) {
   Stop-Server
-  Get-Process toast-harness -ErrorAction SilentlyContinue | Stop-Process -Force
+  Leftover-Harness | Stop-Process -Force
   Get-Process ShellExperienceHost -ErrorAction SilentlyContinue | Stop-Process -Force
   Start-Sleep -Seconds 6
   if (@(Toasts-OnScreen).Count) { Say ("toasts left after the host restart: " + (Toasts-Texts)) }
@@ -439,7 +445,7 @@ try {
   if (-not (Test-Path $Harness)) { Say "harness not found: $Harness"; exit 1 }
   # Рабочий AUMID — не для пробы: сценарий чистит уведомления приложения и
   # снимает его регистрацию.
-  if ($AppId -eq "net.iperon.messenger") { Say "the production AUMID net.iperon.messenger is not for this script: it clears the app's notifications and removes its registration"; exit 1 }
+  if ($AppId -notmatch '^net\.iperon\.toastprobe\.[A-Za-z0-9._-]{1,64}$') { Say "AppId '$AppId' is not a probe AUMID (net.iperon.toastprobe.*): the script clears the AUMID's notifications and removes its registration - the application's own or a wildcard is not for it"; exit 1 }
   $idle = Idle-Seconds
   Say "idle before: $idle s"
   if ($idle -ge 0 -and $idle -lt $MinIdleSeconds) { Say "laptop in use (input $idle s ago) — not touching mouse; failed 0, done in 0 s"; exit 2 }
@@ -575,7 +581,7 @@ try {
   Remove-Item "HKCU:\Software\Classes\AppUserModelId\$AppId" -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item "HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\$AppId" -Recurse -Force -ErrorAction SilentlyContinue
   Say ("AUMID keys left: " + ((Test-Path "HKCU:\Software\Classes\AppUserModelId\$AppId")))
-} catch {}
+} catch { Say ("cleanup: " + $_.Exception.GetType().Name + ": " + $_.Exception.Message) }
 Say ("idle after: " + (Idle-Seconds) + " s")
 Say ("failed " + $script:failed + ", done in " + [int]$clock.Elapsed.TotalSeconds + " s")
 if ($script:failed -gt 0) { exit 1 }

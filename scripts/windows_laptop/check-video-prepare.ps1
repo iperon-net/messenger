@@ -46,17 +46,27 @@ if (-not (Test-Path $hevc)) {
 }
 $out = Split-Path $StatusFile
 if (-not (Test-Path $out)) { New-Item -ItemType Directory -Force -Path $out | Out-Null }
-function Info($file, $thumb, $at, $side) {
+# Ожидания — проверки: код харнеса, ответ без «error», обложка записана (файл
+# есть); HEVC — сведений ради: без системного декодера честный thumbError.
+$script:failed = 0
+function Check([bool] $ok, [string] $what) { if ($ok) { $L.Add("ok: $what") } else { $script:failed++; $L.Add("FAIL: $what") } }
+function Info($file, $thumb, $at, $side, [bool] $mustWork = $true) {
   $name = [IO.Path]::GetFileName($file)
-  $lines = & $Harness info $file $thumb $at $side 2>&1 | ForEach-Object { "$_" }
+  if (Test-Path $thumb) { Remove-Item $thumb -Force }
+  $lines = @(& $Harness info $file $thumb $at $side 2>&1 | ForEach-Object { "$_" })
+  $code = $LASTEXITCODE
   $L.Add("--- info $name at=$at side=$side")
   $lines | ForEach-Object { $L.Add("  $_") }
+  if (Test-Path $thumb) { $L.Add("  thumb bytes: " + (Get-Item $thumb).Length) }
+  $text = $lines -join "`n"
+  if ($mustWork) {
+    Check ($code -eq 0 -and $text -notmatch "error" -and $text -match "thumb ok" -and (Test-Path $thumb)) "info $name at=$at side=${side}: properties and thumbnail (exit $code)"
+  }
 }
 foreach ($file in $h264, $rot90, $hd, $hevc) {
   if (Test-Path $file) {
     $thumb = Join-Path $out ("thumb-" + [IO.Path]::GetFileNameWithoutExtension($file) + ".jpg")
-    Info $file $thumb 0 320
-    if (Test-Path $thumb) { $L.Add("  thumb bytes: " + (Get-Item $thumb).Length) }
+    Info $file $thumb 0 320 ($file -ne $hevc)
   } else {
     $L.Add("--- " + [IO.Path]::GetFileName($file) + ": no sample")
   }
@@ -68,7 +78,13 @@ Info $hd (Join-Path $out "thumb-1280.jpg") 0 1280
 Info $h264 (Join-Path $out "thumb-64.jpg") 0 64
 # Лента редактора: 10 кадров по 160 — кадры по возрастанию читаются подряд.
 $prefix = Join-Path $out "frame"
+Get-ChildItem (Join-Path $out "frame_*.jpg") -ErrorAction SilentlyContinue | Remove-Item -Force
 $L.Add("--- frames h264.mp4 count=10 side=160")
 & $Harness frames $h264 10 160 $prefix 2>&1 | ForEach-Object { $L.Add("  $_") }
-Get-ChildItem (Join-Path $out "frame_*.jpg") -ErrorAction SilentlyContinue | ForEach-Object { $L.Add("  " + $_.Name + ": " + $_.Length + " B") }
+$frameCode = $LASTEXITCODE
+$frames = @(Get-ChildItem (Join-Path $out "frame_*.jpg") -ErrorAction SilentlyContinue)
+$frames | ForEach-Object { $L.Add("  " + $_.Name + ": " + $_.Length + " B") }
+Check ($frameCode -eq 0 -and $frames.Count -eq 10) "frames: 10 files written (exit $frameCode, $($frames.Count) files)"
+$L.Add("failed $($script:failed), done")
 $L | Set-Content -Path $StatusFile -Encoding UTF8
+if ($script:failed) { exit 1 }

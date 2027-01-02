@@ -9,15 +9,17 @@ New-Item -ItemType Directory -Path "C:\iperon\tools", "C:\iperon\out", "C:\ipero
 # «..» или абсолютный не должен увести удаление куда-то ещё.
 if ($Dir -match '[\\/:*?"<>|]' -or $Dir -eq "." -or $Dir -eq "..") { throw "Dir must be a plain directory name under C:\iperon\builds, got '$Dir'" }
 $Dir = Join-Path "C:\iperon\builds" $Dir
-# Распаковка — во временный каталог: не удалась — прежняя сборка остаётся на месте.
+# Распаковка — во временный каталог: не удалась — прежняя сборка остаётся на
+# месте (потому удаляется только после распаковки).
 $temp = "$Dir.new"
 foreach ($old in @($temp, $Dir)) {
   if (Test-Path -LiteralPath $old) {
     if ((Get-Item -LiteralPath $old -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$old is a link (reparse point): refusing to delete" }
-    Remove-Item -LiteralPath $old -Recurse -Force
   }
 }
+if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
 Expand-Archive -Path $Zip -DestinationPath $temp
+if (Test-Path -LiteralPath $Dir) { Remove-Item -LiteralPath $Dir -Recurse -Force }
 Rename-Item -LiteralPath $temp -NewName (Split-Path $Dir -Leaf)
 $files = Get-ChildItem $Dir -Recurse -File
 "unzipped: {0} files, {1:N1} MB -> {2}" -f $files.Count, (($files | Measure-Object Length -Sum).Sum / 1MB), $Dir

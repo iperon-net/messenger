@@ -75,6 +75,11 @@ $cases = @(
   # Отмена через 500 мс: «cancelled», файла нет.
   @{ Name = "cancel"; Clip = $hd; Extra = @("--short-side", "720", "--bitrate", "2500000", "--cancel-after", "500") }
 )
+# Ожидания — проверки: перекодированные случаи дают файл и код 0, отмена — код
+# без файла; HEVC — сведений ради (без системного декодера честный отказ, с
+# ним перекодируется). Последняя строка «failed N, done», код выхода 1 при провале.
+$script:failed = 0
+function Check([bool] $ok, [string] $what) { if ($ok) { $L.Add("    ok: $what") } else { $script:failed++; $L.Add("    FAIL: $what") } }
 foreach ($case in $cases) {
   $name = $case.Name
   $clip = $case.Clip
@@ -83,11 +88,17 @@ foreach ($case in $cases) {
   $out = Join-Path $OutDir ($name + ".mp4")
   if (Test-Path $out) { Remove-Item $out -Force }
   $sw = [Diagnostics.Stopwatch]::StartNew()
-  $lines = & $Harness compress $out $clip @extra 2>&1 | ForEach-Object { "$_" }
+  $lines = @(& $Harness compress $out $clip @extra 2>&1 | ForEach-Object { "$_" })
+  $code = $LASTEXITCODE
   $ms = $sw.ElapsedMilliseconds
   $progress = @($lines | Where-Object { $_ -like "progress *" })
-  $L.Add("--- " + $name + " (" + ($extra -join " ") + "): exit ${LASTEXITCODE}, $ms ms, " + $progress.Count + " progress events, last: " + ($progress | Select-Object -Last 1))
+  $L.Add("--- " + $name + " (" + ($extra -join " ") + "): exit $code, $ms ms, " + $progress.Count + " progress events, last: " + ($progress | Select-Object -Last 1))
   $lines | Where-Object { $_ -notlike "progress *" } | ForEach-Object { $L.Add("    $_") }
+  if ($name -eq "cancel") {
+    Check ($code -ne 0 -and -not (Test-Path $out) -and ($lines -join "`n") -match "cancelled") "cancel: cancelled, no file (exit $code)"
+  } elseif ($name -ne "hevc") {
+    Check ($code -eq 0 -and (Test-Path $out)) "${name}: file written (exit $code)"
+  }
   if (Test-Path $out) {
     $L.Add("    file: " + (Get-Item $out).Length + " B")
     & $Probe -v error -show_entries "stream=codec_type,codec_name,width,height,avg_frame_rate,bit_rate,duration,nb_frames,sample_rate,channels:format=duration,bit_rate" -of default=nw=1 $out 2>&1 | Where-Object { "$_" -ne "" } | ForEach-Object { $L.Add("    " + $_) }
@@ -136,5 +147,8 @@ if ($rot) {
   }
   $same = if ($hashes[0] -eq $hashes[1] -and $sizes[0] -eq $sizes[1]) { "same" } else { "DIFFERENT" }
   $L.Add("determinism (rot90 twice): " + $same + " " + ($sizes -join " / ") + " B, video " + ($hashes -join " / "))
+  if ($same -ne "same") { $script:failed++; $L.Add("FAIL: determinism (rot90 twice): DIFFERENT") } else { $L.Add("ok: determinism (rot90 twice): same") }
 }
+$L.Add("failed $($script:failed), done")
 $L | Set-Content -Path $StatusFile -Encoding UTF8
+if ($script:failed) { exit 1 }

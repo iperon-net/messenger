@@ -38,6 +38,7 @@ $start = @{ FilePath = $Exe; WorkingDirectory = (Split-Path $Exe); PassThru = $t
 if ($ExeArgs) { $start.ArgumentList = $ExeArgs }
 $sw = [Diagnostics.Stopwatch]::StartNew()
 $p = Start-Process @start
+$done = $false
 try {
   $status = "exe: $Exe`npid: $($p.Id), session: $($p.SessionId)"
   # Раннер показывает окно только после первого кадра (SetNextFrameCallback ->
@@ -72,8 +73,14 @@ try {
     $status += "`n$line"
     if ($p.HasExited) { break }
   }
+  $done = $true
 } finally {
-  # Ошибка сценария не оставляет приложение на экране ноутбука; статус пишется и при ошибке.
-  if (-not $KeepRunning -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; $status += "`nstopped" }
+  # Ошибка сценария не оставляет приложение на экране ноутбука (и с
+  # -KeepRunning: его держат открытым после удачного прогона); статус пишется
+  # и при ошибке.
+  if ((-not $KeepRunning -or -not $done) -and -not $p.HasExited) {
+    Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+    if ($p.WaitForExit(10000)) { $status += "`nstopped" } else { $status += "`nstill running after Stop-Process (pid $($p.Id))" }
+  }
   $status | Set-Content -Path $StatusFile -Encoding ASCII
 }
