@@ -9,14 +9,16 @@
 #include <atomic>
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
 // Канал `net.iperon.messenger/video` (lib/chats/video_prepare.dart): свойства
-// видео и кадр-превью (`info`), кадры для ленты редактора (`frames`). Сжатие
-// (`compress`) и `cancel` — шаг 16 плана 39. Зеркало —
+// видео и кадр-превью (`info`), кадры для ленты редактора (`frames`), сжатие
+// (`compress` с событиями `progress` и `cancel`). Зеркало —
 // ios/Runner/VideoCompressor.swift (тот же файл в macOS-приложении) и
 // android/.../VideoCompressor.kt.
 //
@@ -53,6 +55,11 @@ class VideoChannel {
   HWND window_ = nullptr;
   UINT message_ = 0;
   std::shared_ptr<Tasks> tasks_;
+
+  // Идущие задачи сжатия по идентификатору: `cancel` ставит флаг, рабочий
+  // поток замечает его между кадрами. Запись убирается по завершении задачи.
+  std::mutex jobs_mutex_;
+  std::map<std::string, std::shared_ptr<std::atomic<bool>>> jobs_;
 
   struct Worker {
     std::thread thread;

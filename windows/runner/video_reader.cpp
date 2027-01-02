@@ -57,6 +57,15 @@ int64_t Bitrate(IMFMediaType* native, const std::wstring& path,
 void Rotate(const BYTE* source, LONG pitch, UINT32 width, UINT32 height,
             UINT32 rotation, std::vector<uint8_t>* rgb) {
   const UINT32 out_width = QuarterTurns(rotation) ? height : width;
+  // Без поворота кадр копируется строками (по пикселю — только с поворотом).
+  if (rotation == 0) {
+    rgb->assign(static_cast<size_t>(width) * height * 4, 0);
+    for (UINT32 y = 0; y < height; y++) {
+      std::memcpy(rgb->data() + static_cast<size_t>(y) * width * 4,
+                  source + static_cast<LONG>(y) * pitch, static_cast<size_t>(width) * 4);
+    }
+    return;
+  }
   rgb->assign(static_cast<size_t>(width) * height * 4, 0);
   for (UINT32 y = 0; y < height; y++) {
     const BYTE* from = source + static_cast<LONG>(y) * pitch;
@@ -218,16 +227,8 @@ bool Reader::FrameAt(int64_t ms, int64_t tolerance_ms, Frame* frame) {
   // без перемотки (кадры пойдут по возрастанию); иначе перемотка.
   const bool forward =
       position_ms_ >= 0 && ms >= position_ms_ && ms - position_ms_ <= kForwardWindowMs;
-  if (!forward) {
-    // Позиция — в 100-наносекундных единицах.
-    PROPVARIANT position{};
-    position.vt = VT_I8;
-    position.hVal.QuadPart = ms * 10000;
-    const HRESULT seek = reader_->SetCurrentPosition(GUID_NULL, position);
-    if (FAILED(seek)) {
-      last_error_ = seek;
-      return false;
-    }
+  if (!forward && !Seek(ms)) {
+    return false;
   }
   const int64_t earliest = ms - tolerance_ms;
   HRESULT hr = S_OK;
@@ -262,6 +263,63 @@ bool Reader::FrameAt(int64_t ms, int64_t tolerance_ms, Frame* frame) {
         return true;
       }
       last_error_ = MF_E_END_OF_STREAM;
+      return false;
+    }
+  }
+  last_error_ = E_FAIL;
+  return false;
+}
+
+bool Reader::Seek(int64_t ms) {
+  last_error_ = S_OK;
+  if (!decodable_) {
+    last_error_ = decoder_error_ != S_OK ? decoder_error_ : E_FAIL;
+    return false;
+  }
+  // Позиция — в 100-наносекундных единицах.
+  PROPVARIANT position{};
+  position.vt = VT_I8;
+  position.hVal.QuadPart = ms * 10000;
+  const HRESULT seek = reader_->SetCurrentPosition(GUID_NULL, position);
+  if (FAILED(seek)) {
+    last_error_ = seek;
+    return false;
+  }
+  // Первый кадр после перемотки считается первым.
+  position_ms_ = -1;
+  return true;
+}
+
+bool Reader::NextFrame(Frame* frame) {
+  last_error_ = S_OK;
+  if (!decodable_) {
+    last_error_ = decoder_error_ != S_OK ? decoder_error_ : E_FAIL;
+    return false;
+  }
+  for (int guard = 0; guard < 10000; guard++) {
+    DWORD flags = 0;
+    INT64 time = 0;
+    ComPtr<IMFSample> sample;
+    const HRESULT hr =
+        reader_->ReadSample(kVideoStream, 0, nullptr, &flags, &time, &sample);
+    if (FAILED(hr)) {
+      last_error_ = hr;
+      return false;
+    }
+    if (flags & MF_SOURCE_READERF_ERROR) {
+      // Причина декодирования читатель не сообщает.
+      last_error_ = MF_E_UNEXPECTED;
+      return false;
+    }
+    if (sample != nullptr) {
+      if (!TakeFrame(sample.Get(), frame)) {
+        return false;
+      }
+      frame->time_ms = time / 10000;
+      position_ms_ = frame->time_ms;
+      return true;
+    }
+    if (flags & MF_SOURCE_READERF_ENDOFSTREAM) {
       return false;
     }
   }

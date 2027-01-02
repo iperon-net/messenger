@@ -18,6 +18,7 @@ add_executable(${BINARY_NAME} WIN32
   "tray_icon.cpp"
   "utils.cpp"
   "video_channel.cpp"
+  "video_compressor.cpp"
   "video_jpeg.cpp"
   "video_prepare.cpp"
   "video_reader.cpp"

@@ -10,13 +10,17 @@
 
 #include "channel_args.h"
 #include "utils.h"
+#include "video_compressor.h"
 #include "video_prepare.h"
 
 namespace {
 
 using channel_args::Arg;
+using channel_args::DoubleListArg;
+using channel_args::Flag;
 using channel_args::IntArg;
 using channel_args::TextArg;
+using channel_args::TextListArg;
 using flutter::EncodableList;
 using flutter::EncodableMap;
 using flutter::EncodableValue;
@@ -46,30 +50,13 @@ class MediaScope {
   MediaScope& operator=(const MediaScope&) = delete;
 };
 
-// Ответ в Dart с рабочего потока: задача уходит в очередь, окну — сигнал;
-// ответ вызывает HandleMessage на потоке платформы. Окна уже нет — задача
-// остаётся в очереди и уходит вместе с ней.
-class Reply {
+// Задача на поток платформы: очередь + сигнал окну; разбирает HandleMessage.
+// Окна уже нет — задача остаётся в очереди и уходит вместе с ней.
+class Dispatcher {
  public:
-  Reply(const std::shared_ptr<VideoChannel::Tasks>& tasks, HWND window,
-        UINT message, std::unique_ptr<Result> result)
-      : tasks_(tasks),
-        window_(window),
-        message_(message),
-        result_(std::make_shared<std::unique_ptr<Result>>(std::move(result))) {}
-  Reply(const Reply&) = default;
+  Dispatcher(std::shared_ptr<VideoChannel::Tasks> tasks, HWND window, UINT message)
+      : tasks_(std::move(tasks)), window_(window), message_(message) {}
 
-  void Value(EncodableValue value) const {
-    Post([result = result_, value = std::move(value)]() mutable {
-      (*result)->Success(std::move(value));
-    });
-  }
-
-  void Error(const std::string& code, const std::string& message) const {
-    Post([result = result_, code, message] { (*result)->Error(code, message); });
-  }
-
- private:
   void Post(std::function<void()> task) const {
     {
       std::lock_guard<std::mutex> lock(tasks_->mutex);
@@ -78,9 +65,31 @@ class Reply {
     PostMessageW(window_, message_, 0, 0);
   }
 
+ private:
   std::shared_ptr<VideoChannel::Tasks> tasks_;
   HWND window_ = nullptr;
   UINT message_ = 0;
+};
+
+// Ответ в Dart с рабочего потока.
+class Reply {
+ public:
+  Reply(const Dispatcher& dispatcher, std::unique_ptr<Result> result)
+      : dispatcher_(dispatcher),
+        result_(std::make_shared<std::unique_ptr<Result>>(std::move(result))) {}
+
+  void Value(EncodableValue value) const {
+    dispatcher_.Post([result = result_, value = std::move(value)]() mutable {
+      (*result)->Success(std::move(value));
+    });
+  }
+
+  void Error(const std::string& code, const std::string& message) const {
+    dispatcher_.Post([result = result_, code, message] { (*result)->Error(code, message); });
+  }
+
+ private:
+  Dispatcher dispatcher_;
   std::shared_ptr<std::unique_ptr<Result>> result_;
 };
 
@@ -167,7 +176,7 @@ void VideoChannel::Handle(
       result->Error("args", "path");
       return;
     }
-    Reply reply(tasks_, window_, message_, std::move(result));
+    Reply reply(Dispatcher(tasks_, window_, message_), std::move(result));
     // Строки вызова живут, пока работает Handle: в поток уходят копии.
     const std::string path_text = *path;
     const std::wstring file = TextArg(args, "path");
@@ -212,7 +221,7 @@ void VideoChannel::Handle(
       result->Error("args", "path");
       return;
     }
-    Reply reply(tasks_, window_, message_, std::move(result));
+    Reply reply(Dispatcher(tasks_, window_, message_), std::move(result));
     const std::wstring file = TextArg(args, "path");
     const std::wstring prefix = TextArg(args, "prefix");
     const int64_t count = IntArg(args, "count");
@@ -228,10 +237,86 @@ void VideoChannel::Handle(
       reply.Value(EncodableValue(std::move(list)));
     });
   } else if (method == "compress") {
-    // Сжатие — шаг 16: честный отказ (ошибка подготовки не молчит — Dart
-    // сообщит пользователю, chat_common.dart).
-    result->Error("unsupported", "Video compression is not available yet");
+    if (path == nullptr) {
+      result->Error("args", "path");
+      return;
+    }
+    // HEVC здесь не кодируют (Windows): Dart и не просит; просили бы — честный
+    // отказ, Dart перейдёт на H.264.
+    const std::string* codec = Arg<std::string>(args, "codec");
+    if (codec != nullptr && *codec != "h264") {
+      result->Error("unsupported", "HEVC encoding is not available");
+      return;
+    }
+    const std::string* id = Arg<std::string>(args, "id");
+    const std::string id_text = id != nullptr ? *id : std::string();
+    const Dispatcher dispatcher(tasks_, window_, message_);
+    Reply reply(dispatcher, std::move(result));
+    // Отмена — флаг, который рабочий поток проверяет между кадрами.
+    const std::shared_ptr<std::atomic<bool>> cancelled =
+        std::make_shared<std::atomic<bool>>(false);
+    if (!id_text.empty()) {
+      std::lock_guard<std::mutex> lock(jobs_mutex_);
+      jobs_[id_text] = cancelled;
+    }
+    // Событие progress {id, progress} в Dart — на потоке платформы.
+    const auto progress = [dispatcher, id_text,
+                           channel = &channel_](double value) {
+      dispatcher.Post([channel, id_text, value] {
+        EncodableMap event;
+        event.emplace(EncodableValue("id"), EncodableValue(id_text));
+        event.emplace(EncodableValue("progress"), EncodableValue(value));
+        channel->InvokeMethod("progress", std::make_unique<EncodableValue>(std::move(event)));
+      });
+    };
+    video_compressor::Options options;
+    options.out = TextArg(args, "out");
+    options.short_side = IntArg(args, "shortSide");
+    options.bitrate = IntArg(args, "bitrate");
+    options.max_fps = IntArg(args, "maxFps");
+    options.start_ms = IntArg(args, "startMs");
+    options.end_ms = IntArg(args, "endMs");
+    options.mute = Flag(args, "mute");
+    options.crop = DoubleListArg(args, "crop");
+    options.rotation = IntArg(args, "rotation");
+    options.mirror = Flag(args, "mirror");
+    const std::wstring file = TextArg(args, "path");
+    const std::vector<std::wstring> join = TextListArg(args, "join");
+    Run([this, reply, dispatcher, cancelled, progress, file, join, options, id_text] {
+      MediaScope media;
+      std::string error;
+      std::string detail;
+      const bool done = video_compressor::Compress(file, join, options, *cancelled,
+                                                   progress, &error, &detail);
+      // Запись задачи — прочь: поздняя отмена уже никого не найдёт.
+      if (!id_text.empty()) {
+        dispatcher.Post([this, id_text] {
+          std::lock_guard<std::mutex> lock(jobs_mutex_);
+          jobs_.erase(id_text);
+        });
+      }
+      if (!done) {
+        reply.Error(error, detail);
+        return;
+      }
+      reply.Value(EncodableValue(Utf8FromUtf16(options.out.c_str())));
+    });
   } else if (method == "cancel") {
+    const std::string* id = Arg<std::string>(args, "id");
+    if (id != nullptr) {
+      std::shared_ptr<std::atomic<bool>> cancelled;
+      {
+        std::lock_guard<std::mutex> lock(jobs_mutex_);
+        const auto job = jobs_.find(*id);
+        if (job != jobs_.end()) {
+          cancelled = job->second;
+        }
+      }
+      if (cancelled != nullptr) {
+        cancelled->store(true);
+      }
+    }
+    // Сам compress ответит «cancelled», когда остановится.
     result->Success();
   } else {
     result->NotImplemented();

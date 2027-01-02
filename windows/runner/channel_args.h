@@ -68,6 +68,22 @@ inline std::vector<std::wstring> TextListArg(const EncodableMap* args,
   return out;
 }
 
+// Список дробных [key]; нет такого — пусто.
+inline std::vector<double> DoubleListArg(const EncodableMap* args,
+                                         const char* key) {
+  const EncodableList* list = Arg<EncodableList>(args, key);
+  std::vector<double> out;
+  if (list != nullptr) {
+    for (const EncodableValue& item : *list) {
+      const double* number = std::get_if<double>(&item);
+      if (number != nullptr) {
+        out.push_back(*number);
+      }
+    }
+  }
+  return out;
+}
+
 }  // namespace channel_args
 
 #endif  // RUNNER_CHANNEL_ARGS_H_
