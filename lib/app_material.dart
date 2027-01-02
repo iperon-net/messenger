@@ -27,6 +27,7 @@ import 'package:local_auth/local_auth.dart';
 import 'api.dart';
 import 'components/app_update/app_update_common.dart';
 import 'components/app_update/app_update_material.dart';
+import 'components/calls/incoming_call_card.dart';
 import 'app_shortcuts.dart';
 import 'calls.dart';
 import 'cubit.dart';
@@ -344,6 +345,10 @@ class _IperonMessengerMaterial extends State<IperonMessengerMaterial> with Widge
                     router: goRouter,
                     card: (context, notice) => InAppNoticeMaterial(notice: notice),
                   ),
+                  // Десктоп: карточка входящего звонка поверх чатов — над
+                  // маршрутами и диалогами, чтобы кнопки звонка были всегда
+                  // доступны (docs/plans/44-desktop-incoming-call-card.md).
+                  if (AppPlatform.isDesktop) const IncomingCallCard(),
                   // Сборка старше минимальной из админки — «Обновите
                   // приложение» поверх всего.
                   AppUpdateGate(

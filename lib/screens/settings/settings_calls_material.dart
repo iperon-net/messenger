@@ -9,8 +9,10 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
+import '../../calls.dart';
 import '../../cubit.dart';
 import '../../desktop.dart';
+import '../../di.dart';
 import '../../i18n/translations.g.dart';
 import '../../media_devices.dart';
 import '../../models.dart' as models;
@@ -350,6 +352,11 @@ class _SpeakerSectionState extends State<_SpeakerSection> {
       await file.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
       path = _testPath = file.path;
     }
+    // Идёт входящий звонок — проверку не играем: рингтон и проверка — один
+    // нативный плеер, проверка заглушила бы рингтон, а карточка входящего
+    // заново его не заводит. Выбор динамика при этом сохраняется (см. _select).
+    // Проверяем перед самым запуском: файл мог извлекаться, пока пришёл звонок.
+    if (getIt.get<Calls>().snapshot.status == CallStatus.incoming) return;
     await Desktop.playTestSound(path, device: MediaDevices.speaker(_devices, settings)?.id ?? '');
   }
 

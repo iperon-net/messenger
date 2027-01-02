@@ -1587,6 +1587,7 @@ dateTime:
   "fullMessage": "A call can have up to 8 participants."
   "title": "Call"
   "returnToCall": "Tap to return to the call"
+  "collapseCard": "Collapse"
   "bannerRinging": "Call"
   "bannerActive": "In call"
   "bannerLocalOnHold": "You're on another call"

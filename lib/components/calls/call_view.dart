@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show File, Platform;
+import 'dart:io' show Platform;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -11,21 +11,16 @@ import 'package:flutter_boring_avatars/flutter_boring_avatars.dart';
 import 'package:go_router/go_router.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:material_ui/material_ui.dart' show Tooltip;
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../auth.dart';
 import '../../call_pip_ios.dart';
 import '../../calls.dart';
 import '../../cubit.dart';
-import '../../desktop.dart';
 import '../../di.dart';
 import '../../i18n/translations.g.dart';
-import '../../media_devices.dart';
 import '../../models/constants.dart';
 import '../../platform.dart';
-import '../../repositories.dart';
 import '../../settings.dart';
 import '../../themes/cupertino.dart';
 import '../../themes/material.dart';
@@ -156,12 +151,18 @@ class CallView extends StatefulWidget {
 
   // Семантические цвета кнопок/индикатора — одинаковы в обеих темах (хорошо
   // читаются и на светлом, и на тёмном фоне).
-  static const _red = Color(0xFFFF3B30);
-  static const _green = Color(0xFF34C759);
+  static const _red = declineColor;
+  static const _green = acceptColor;
   static const _amber = Color(0xFFFF9F0A);
 
   // Цвет иконки на цветной (красной/зелёной) кнопке — всегда белый в обеих темах.
-  static const _onAccent = Color(0xFFFFFFFF);
+  static const _onAccent = onCallAccent;
+
+  /// Те же «Отклонить»/«Принять» и цвет на них — вне экрана звонка (карточка
+  /// входящего на десктопе, [IncomingCallCard]).
+  static const Color declineColor = Color(0xFFFF3B30);
+  static const Color acceptColor = Color(0xFF34C759);
+  static const Color onCallAccent = Color(0xFFFFFFFF);
 
   @override
   State<CallView> createState() => _CallViewState();
@@ -217,11 +218,12 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
   static const Duration _overlayHideAfter = Duration(seconds: 4);
 
   // Рингтон входящего. Играет ТОЛЬКО пока звонок в статусе `incoming` и только
-  // там, где входящий ведёт наш экран (iOS-foreground — см. CallGate); на Android
-  // и на фоне/локскрине/cold-start iOS входящий ведёт системная звонилка и звонит
-  // сама. Зациклённый; гасится при уходе из `incoming` (принятие/отбой) и в
-  // [dispose]. Ошибки проигрывания глушим — рингтон косметика, звонок из-за него
-  // падать не должен.
+  // на iOS на переднем плане (см. CallGate); на Android и на фоне/локскроне/
+  // cold-start iOS входящий ведёт системная звонилка и звонит сама, на десктопе
+  // рингтон ведёт карточка входящего ([IncomingCallCard]) — `/call` там на
+  // входящем не открывается. Зациклённый; гасится при уходе из `incoming`
+  // (принятие/отбой) и в [dispose]. Ошибки проигрывания глушим — рингтон
+  // косметика, звонок из-за него падать не должен.
   AudioPlayer? _ringtone;
 
   // Держим экран включённым только на видеозвонке: пользователь смотрит на
@@ -263,7 +265,9 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
     // не влезала и кнопка отбоя уезжала за пределы экрана. Возвращаем свободную
     // ориентацию при уходе с экрана.
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-    // Экран мог открыться сразу на входящем (CallGate пушит `/call` по `incoming`).
+    // Экран может оказаться смонтирован уже с входящим: debug-превью
+    // (CallPreview) или быстрый новый звонок в кадр, пока прошлый `/call` ещё не
+    // закрыт (сам по себе `incoming` этот экран не открывает — см. CallGate).
     // Слушатель ниже ловит только СМЕНЫ статуса, поэтому стартовый `incoming`
     // заводим здесь, после первого кадра (нужен доступ к CallCubit из контекста).
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -463,33 +467,18 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
   /// занижает «сцену» и мини-окна, чтобы не налезать на неё.
   static bool _headerNotice(CallState state) => state.callStatus == CallStatus.active && CallNotice.of(state) != null;
 
-  /// Ассет рингтона файлом для нативного плеера (пишем разово за сессию).
-  static String? _ringtoneFile;
-
   Future<void> _startRingtone() async {
-    // Рингтон своего экрана входящего: iOS на переднем плане и десктоп (там
-    // системной звонилки нет вовсе).
-    if (!(Platform.isIOS || AppPlatform.isDesktop) || _ringtone != null || _ringtoneNative) return;
-    // Токен попытки: перед стартом — сотни мс await'ов (настройки, устройства,
-    // извлечение файла). Пришедший в этом окне `_stopRingtone` иначе прошёл бы
-    // как no-op, и зацикленный рингтон играл бы поверх разговора.
+    // Рингтон своего экрана входящего — только iOS на переднем плане; на десктопе
+    // его ведёт карточка входящего ([CallRingtone]).
+    if (!Platform.isIOS || _ringtone != null) return;
+    // Токен попытки: перед стартом — await'ы настройки плеера. Пришедший в этом
+    // окне `_stopRingtone` иначе прошёл бы как no-op, и зацикленный рингтон играл
+    // бы поверх разговора.
     final seq = ++_ringtoneSeq;
     try {
-      if (AppPlatform.isDesktop) {
-        // Через выбранный в «Звонках» динамик (нативно): audioplayers играет
-        // только в системный вывод. Файл извлекаем ДО проверки токена: первая
-        // загрузка ассета — сотни мс, отмена в этом окне должна успеть.
-        final settings = await getIt.get<DeviceRepositories>().settingsDevice.getAll();
-        final device = MediaDevices.speaker(await MediaDevices.speakers(), settings)?.id ?? '';
-        final file = await _extractRingtone();
-        if (seq != _ringtoneSeq) return;
-        _ringtoneNative = true;
-        await Desktop.playSound(file, device: device);
-        return;
-      }
       final player = AudioPlayer();
       try {
-        if (Platform.isIOS) await player.setAudioContext(_ringtoneAudioContext);
+        await player.setAudioContext(_ringtoneAudioContext);
         await player.setReleaseMode(ReleaseMode.loop);
         await player.setVolume(0.9);
         if (seq != _ringtoneSeq) {
@@ -510,30 +499,14 @@ class _CallViewState extends State<CallView> with WidgetsBindingObserver {
     }
   }
 
-  /// Рингтон играет нативно ([Desktop.playSound]) — останавливать [Desktop.stopSound].
-  bool _ringtoneNative = false;
-
   // Токен попытки запуска рингтона: инкрементируется в старт/стоп, чтобы
   // стоп, прилетевший в окно await'ов старта, отменял его (см. [_startRingtone]).
   int _ringtoneSeq = 0;
-
-  Future<String> _extractRingtone() async {
-    final cached = _ringtoneFile;
-    if (cached != null) return cached;
-    final data = await rootBundle.load('assets/audio/ringtone.wav');
-    final file = File(p.join((await getTemporaryDirectory()).path, 'ringtone.wav'));
-    await file.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
-    return _ringtoneFile = file.path;
-  }
 
   Future<void> _stopRingtone() async {
     _ringtoneSeq++;
     final player = _ringtone;
     _ringtone = null;
-    if (_ringtoneNative) {
-      _ringtoneNative = false;
-      await Desktop.stopSound();
-    }
     if (player == null) return;
     try {
       await player.stop();
@@ -1625,6 +1598,38 @@ class _E2eeBadgeState extends State<_E2eeBadge> {
 //   }
 // }
 
+/// Круглый аватар собеседника [size]×[size] — картинка из кэша либо
+/// BoringAvatar-плейсхолдер (сид — hex userID), без того и другого — круг цвета
+/// [placeholder]. Общий для экрана звонка ([_Avatar]) и карточки входящего на
+/// десктопе ([IncomingCallCard]).
+Widget callPeerAvatar(BuildContext context, CallState state, {required double size, required Color placeholder}) {
+  final bytes = state.avatarBytes;
+  return SizedBox(
+    width: size,
+    height: size,
+    child: bytes != null
+        ? ClipOval(
+            child: Image.memory(
+              bytes,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(),
+              cacheHeight: (size * MediaQuery.devicePixelRatioOf(context)).round(),
+            ),
+          )
+        : (state.boringAvatarHash.isNotEmpty
+              ? AnimatedBoringAvatar(
+                  name: state.boringAvatarHash,
+                  type: BoringAvatarType.beam,
+                  shape: const CircleBorder(),
+                  duration: const Duration(milliseconds: 600),
+                )
+              : DecoratedBox(
+                  decoration: BoxDecoration(color: placeholder, shape: BoxShape.circle),
+                )),
+  );
+}
+
 /// Аватар собеседника на экране аудиозвонка: скачанная картинка либо
 /// BoringAvatar-плейсхолдер (сид — hex userID), как на экране профиля.
 class _Avatar extends StatelessWidget {
@@ -1676,28 +1681,7 @@ class _Avatar extends StatelessWidget {
       );
     }
 
-    final avatar = bytes != null
-        ? ClipOval(
-            child: Image.memory(
-              bytes,
-              width: _size,
-              height: _size,
-              fit: BoxFit.cover,
-              gaplessPlayback: true,
-              cacheWidth: (_size * MediaQuery.devicePixelRatioOf(context)).round(),
-              cacheHeight: (_size * MediaQuery.devicePixelRatioOf(context)).round(),
-            ),
-          )
-        : (state.boringAvatarHash.isNotEmpty
-              ? AnimatedBoringAvatar(
-                  name: state.boringAvatarHash,
-                  type: BoringAvatarType.beam,
-                  shape: const CircleBorder(),
-                  duration: const Duration(milliseconds: 600),
-                )
-              : DecoratedBox(
-                  decoration: BoxDecoration(color: palette.controlBg, shape: BoxShape.circle),
-                ));
+    final avatar = callPeerAvatar(context, state, size: _size, placeholder: palette.controlBg);
 
     return SizedBox(
       width: _size,

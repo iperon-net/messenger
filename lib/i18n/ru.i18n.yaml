@@ -1626,6 +1626,7 @@ dateTime:
   "fullMessage": "В звонке может быть не больше 8 участников."
   "title": "Звонок"
   "returnToCall": "Коснитесь, чтобы вернуться к звонку"
+  "collapseCard": "Свернуть"
   "bannerRinging": "Вызов"
   "bannerActive": "Идёт разговор"
   "bannerLocalOnHold": "Вы на другой линии"

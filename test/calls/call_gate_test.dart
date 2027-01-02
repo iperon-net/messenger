@@ -60,10 +60,29 @@ void main() {
     return router;
   }
 
-  testWidgets('macOS: быстрый ответ на другом устройстве не оставляет экран звонка', (tester) async {
+  // Входящий не открывает `/call`: на мобильных его ведёт системная звонилка, на
+  // десктопе — карточка входящего (IncomingCallCard, вне этого стенда). Быстрый
+  // ответ на другом устройстве не оставляет экран звонка.
+  testWidgets('входящий не открывает экран звонка', (tester) async {
     await pumpGate(tester);
 
     calls.emit(const CallSnapshot(status: CallStatus.incoming, callId: 'call-1', remoteUserID: [2]));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('home screen'), findsOneWidget);
+    expect(find.text('call screen'), findsNothing);
+  });
+
+  testWidgets('завершение принятого звонка возвращает на предыдущий экран', (tester) async {
+    await pumpGate(tester);
+
+    calls.emit(const CallSnapshot(status: CallStatus.incoming, callId: 'call-1', remoteUserID: [2]));
+    calls.emit(const CallSnapshot(status: CallStatus.connecting, callId: 'call-1', remoteUserID: [2]));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('call screen'), findsOneWidget);
+
     calls.emit(const CallSnapshot(status: CallStatus.ended, callId: 'call-1', remoteUserID: [2]));
     await tester.pump();
     await tester.pump();
@@ -72,14 +91,10 @@ void main() {
     expect(find.text('call screen'), findsNothing);
   });
 
-  testWidgets('macOS: завершение открытого звонка возвращает на предыдущий экран', (tester) async {
+  testWidgets('быстрый ответ на другом устройстве не оставляет экран звонка', (tester) async {
     await pumpGate(tester);
 
     calls.emit(const CallSnapshot(status: CallStatus.incoming, callId: 'call-1', remoteUserID: [2]));
-    await tester.pump();
-    await tester.pump();
-    expect(find.text('call screen'), findsOneWidget);
-
     calls.emit(const CallSnapshot(status: CallStatus.ended, callId: 'call-1', remoteUserID: [2]));
     await tester.pump();
     await tester.pump();

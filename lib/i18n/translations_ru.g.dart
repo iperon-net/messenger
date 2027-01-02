@@ -1929,6 +1929,7 @@ class _Translations$screenCall$ru extends Translations$screenCall$en {
 	@override String get fullMessage => 'В звонке может быть не больше 8 участников.';
 	@override String get title => 'Звонок';
 	@override String get returnToCall => 'Коснитесь, чтобы вернуться к звонку';
+	@override String get collapseCard => 'Свернуть';
 	@override String get bannerRinging => 'Вызов';
 	@override String get bannerActive => 'Идёт разговор';
 	@override String get bannerLocalOnHold => 'Вы на другой линии';
@@ -4145,6 +4146,7 @@ extension on TranslationsRu {
 			'screenCall.fullMessage' => 'В звонке может быть не больше 8 участников.',
 			'screenCall.title' => 'Звонок',
 			'screenCall.returnToCall' => 'Коснитесь, чтобы вернуться к звонку',
+			'screenCall.collapseCard' => 'Свернуть',
 			'screenCall.bannerRinging' => 'Вызов',
 			'screenCall.bannerActive' => 'Идёт разговор',
 			'screenCall.bannerLocalOnHold' => 'Вы на другой линии',
@@ -4222,9 +4224,9 @@ extension on TranslationsRu {
 			'screenCall.sharingCancel' => 'Отменить',
 			'screenCall.stopSharing' => 'Прекратить демонстрацию',
 			'screenCall.sharingScreen' => 'Вы демонстрируете экран',
-			'screenCall.peerSharingScreen' => ({required Object name}) => '${name} демонстрирует экран',
 			_ => null,
 		} ?? switch (path) {
+			'screenCall.peerSharingScreen' => ({required Object name}) => '${name} демонстрирует экран',
 			'passkey.title' => 'Ключи доступа',
 			'passkey.description' => 'Ключи доступа надёжно хранятся в вашем менеджере паролей.',
 			'passkey.add' => 'Добавить ключ',

@@ -15,9 +15,13 @@ import '../no_connection_alert.dart';
 import 'call_alerts.dart';
 
 /// Слушатель звонков в шелле: подписан на [Calls.snapshots] и открывает
-/// полноэкранный `/call` на входящий/исходящий звонок, а по завершении —
-/// закрывает его. Пока звонок активен, но экран `/call` свёрнут, показывает
-/// сверху зелёную полоску «вернуться к звонку» — тап переоткрывает `/call`.
+/// полноэкранный `/call` на исходящий звонок и на принятый входящий, а по
+/// завершении — закрывает его. Пока звонок активен, но экран `/call` свёрнут,
+/// показывает сверху зелёную полоску «вернуться к звонку» — тап переоткрывает
+/// `/call`. Сам входящий звонок этот экран не открывает: на мобильных его ведёт
+/// системная звонилка, на десктопе — карточка [IncomingCallCard] в корне
+/// приложения (тут остаётся подъём окна и уведомление, см.
+/// [_syncDesktopIncoming]).
 /// Живёт под роутером (обёрнут вокруг `navigationShell`), поэтому у него есть
 /// валидный контекст для навигации на корневом навигаторе.
 ///
@@ -89,13 +93,16 @@ class _CallGateState extends State<CallGate> {
       _snapshot = snapshot;
     }
 
-    // Входящий (`incoming`): системную звонилку (CallKit/ConnectionService) ведёт
-    // ОС на обеих платформах — свой экран на входящем НЕ открываем. На iOS
-    // входящий репортит CallKit из VoIP-push (AppDelegate; сервер шлёт его всегда,
-    // см. push.go `ignoreOnline`), на Android — ConnectionService. Свой `CallView`
-    // поднимаем только с принятия (`connecting`/`active`), чтобы в foreground не
-    // было ДВУХ входящих UI (свой экран + системный баннер). Исходящий открываем
-    // всегда. См. Calls.incomingRings / CallPush._onIncomingRing.
+    // Входящий (`incoming`) НЕ открывает свой экран: на обеих мобильных
+    // платформах системную звонилку (CallKit/ConnectionService) ведёт ОС — на
+    // iOS входящий репортит CallKit из VoIP-push (AppDelegate; сервер шлёт его
+    // всегда, см. push.go `ignoreOnline`), на Android — ConnectionService; свой
+    // `CallView` поднимаем только с принятия (`connecting`/`active`), чтобы в
+    // foreground не было ДВУХ входящих UI (свой экран + системный баннер). На
+    // десктопе системной звонилки нет — входящий показывает карточка
+    // [IncomingCallCard] (принять / отклонить), отсюда — окно вперёд, значок и
+    // уведомление. Исходящий открываем всегда. См. Calls.incomingRings /
+    // CallPush._onIncomingRing.
     final active = _isActive(snapshot.status);
     if (AppPlatform.isDesktop) _syncDesktopIncoming(snapshot);
 
@@ -187,13 +194,12 @@ class _CallGateState extends State<CallGate> {
   }
 
   // Активен ли звонок в смысле «ведём свой экран» (исходящий/соединение/разговор).
-  // `idle`/`ended` — звонка нет. `incoming` на мобильных НЕ активен: входящий
-  // ведёт системная звонилка (iOS CallKit из VoIP-push, Android
-  // ConnectionService), свой экран поднимаем только с принятия. На десктопе
-  // системной звонилки нет — входящий тоже свой экран (принять / отклонить).
+  // `idle`/`ended` — звонка нет. `incoming` не активен ни на одной платформе:
+  // на мобильных входящего ведёт системная звонилка (CallKit из VoIP-push,
+  // Android ConnectionService), на десктопе — карточка входящего
+  // ([IncomingCallCard]); свой экран поднимаем только с принятия.
   static bool _isActive(CallStatus status) => switch (status) {
-    CallStatus.idle || CallStatus.ended => false,
-    CallStatus.incoming => !AppPlatform.hasSystemCallUi,
+    CallStatus.idle || CallStatus.ended || CallStatus.incoming => false,
     _ => true,
   };
 
@@ -240,10 +246,9 @@ class _CallGateState extends State<CallGate> {
       return;
     }
     final status = _calls.snapshot.status;
-    // idle/ended — звонка нет. `incoming` на мобильных ведёт системная звонилка
-    // (CallKit/ConnectionService) — свой экран поднимаем лишь с принятия
-    // (connecting/active); на десктопе входящий — сразу свой экран (принять /
-    // отклонить). См. [_isActive].
+    // idle/ended — звонка нет; incoming — чужая территория (системная звонилка
+    // на мобильных, карточка входящего на десктопе): свой экран поднимаем лишь
+    // с принятия (connecting/active). См. [_isActive].
     if (!_isActive(status)) {
       _logger.info('call_gate: openCall skipped (status=$status)');
       return;
@@ -298,7 +303,7 @@ class _CallGateState extends State<CallGate> {
     // иначе его собственный SafeArea добавил бы второй отступ и появился бы зазор.
     return Column(
       children: [
-        _CallReturnBanner(snapshot: _snapshot, onTap: _openCall),
+        CallReturnBanner(snapshot: _snapshot, onTap: _openCall),
         Expanded(
           child: MediaQuery.removePadding(context: context, removeTop: true, child: widget.child),
         ),
@@ -309,17 +314,22 @@ class _CallGateState extends State<CallGate> {
 
 /// Зелёная полоска активного звонка поверх содержимого: иконка + статус/таймер,
 /// по тапу — переоткрывает `/call`. Тикает раз в секунду для таймера разговора.
-class _CallReturnBanner extends StatefulWidget {
+/// Та же полоска — у свёрнутой карточки входящего звонка на десктопе
+/// ([IncomingCallCard]): своя строка [status], тап возвращает карточку.
+class CallReturnBanner extends StatefulWidget {
   final CallSnapshot snapshot;
   final VoidCallback onTap;
 
-  const _CallReturnBanner({required this.snapshot, required this.onTap});
+  /// Своя строка статуса вместо выведенной из снимка.
+  final String? status;
+
+  const CallReturnBanner({required this.snapshot, required this.onTap, this.status, super.key});
 
   @override
-  State<_CallReturnBanner> createState() => _CallReturnBannerState();
+  State<CallReturnBanner> createState() => _CallReturnBannerState();
 }
 
-class _CallReturnBannerState extends State<_CallReturnBanner> {
+class _CallReturnBannerState extends State<CallReturnBanner> {
   // Зелёный «активного звонка» — чуть темнее системного iOS-green.
   static const _green = Color(0xFF248A3D);
 
@@ -355,6 +365,7 @@ class _CallReturnBannerState extends State<_CallReturnBanner> {
   // разговоре.
   String _statusWord(BuildContext context) {
     final t = context.t.screenCall;
+    if (widget.status != null) return widget.status!;
     if (widget.snapshot.status != CallStatus.active) return t.bannerRinging;
     // Кто на другой линии — поясняем тишину прямо в полоске возврата; наша линия
     // раньше: это пользователь может исправить сам.
@@ -383,7 +394,7 @@ class _CallReturnBannerState extends State<_CallReturnBanner> {
     final remoteMuted = active && widget.snapshot.remoteMicMuted;
     return Semantics(
       button: true,
-      label: t.returnToCall,
+      label: widget.status ?? t.returnToCall,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,

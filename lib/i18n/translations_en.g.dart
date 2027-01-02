@@ -4652,6 +4652,9 @@ class Translations$screenCall$en {
 	/// en: 'Tap to return to the call'
 	String get returnToCall => 'Tap to return to the call';
 
+	/// en: 'Collapse'
+	String get collapseCard => 'Collapse';
+
 	/// en: 'Call'
 	String get bannerRinging => 'Call';
 
@@ -7729,6 +7732,7 @@ extension on Translations {
 			'screenCall.fullMessage' => 'A call can have up to 8 participants.',
 			'screenCall.title' => 'Call',
 			'screenCall.returnToCall' => 'Tap to return to the call',
+			'screenCall.collapseCard' => 'Collapse',
 			'screenCall.bannerRinging' => 'Call',
 			'screenCall.bannerActive' => 'In call',
 			'screenCall.bannerLocalOnHold' => 'You\'re on another call',
@@ -7806,9 +7810,9 @@ extension on Translations {
 			'screenCall.sharingCancel' => 'Cancel',
 			'screenCall.stopSharing' => 'Stop sharing',
 			'screenCall.sharingScreen' => 'You’re sharing your screen',
-			'screenCall.peerSharingScreen' => ({required Object name}) => '${name} is sharing their screen',
 			_ => null,
 		} ?? switch (path) {
+			'screenCall.peerSharingScreen' => ({required Object name}) => '${name} is sharing their screen',
 			'passkey.title' => 'Passkeys',
 			'passkey.description' => 'Passkeys are stored securely in your password manager.',
 			'passkey.add' => 'Add a passkey',
