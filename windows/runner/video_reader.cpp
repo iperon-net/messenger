@@ -76,6 +76,26 @@ LONG BufferStride(DWORD length, UINT32 height, LONG type_stride) {
   return type_stride < 0 ? -best : best;
 }
 
+// Строки кадра ([top] — верхняя, шаг [pitch], знак любой) лежат внутри буфера
+// [start] длиной [length]: иначе чтение уходило бы за его пределы. Кадр
+// обязан быть размера медиатипа, но читатель этого не гарантирует.
+bool RowsFit(const BYTE* start, size_t length, const BYTE* top, LONG pitch,
+             UINT32 width, UINT32 height) {
+  if (top < start) {
+    return false;
+  }
+  const size_t offset = static_cast<size_t>(top - start);
+  const size_t row = static_cast<size_t>(width) * 4;
+  if (height == 0) {
+    return offset <= length;
+  }
+  const size_t between = static_cast<size_t>(pitch < 0 ? -pitch : pitch) * (height - 1);
+  const size_t down = pitch < 0 ? 0 : between;
+  // Отрицательный шаг: верхняя строка в конце, нижние — выше неё.
+  const size_t up = pitch < 0 ? between : 0;
+  return up <= offset && offset + down + row <= length;
+}
+
 // Кадр [source] (верхняя строка, между строками [pitch] байт — знак любой)
 // → [rgb] сверху вниз в показываемой ориентации: поворот на [rotation] по
 // часовой. Точка (x, y) переходит в (высота − 1 − y, x) при 90° и в
@@ -380,8 +400,15 @@ bool Reader::TakeFrame(IMFSample* sample, Frame* frame) {
   if (SUCCEEDED(buffer.As(&surface)) &&
       SUCCEEDED(surface->Lock2DSize(static_cast<MF2DBuffer_LockFlags>(0),
                                     &scanline, &pitch, &start, &buffer_length))) {
-    Rotate(scanline, pitch, width, height, rotation, &frame->rgb);
+    if (RowsFit(start, buffer_length, scanline, pitch, width, height)) {
+      Rotate(scanline, pitch, width, height, rotation, &frame->rgb);
+    } else {
+      last_error_ = MF_E_UNEXPECTED;
+    }
     surface->Unlock2D();
+    if (last_error_ != S_OK) {
+      return false;
+    }
   } else {
     BYTE* bytes = nullptr;
     DWORD capacity = 0;
@@ -396,8 +423,16 @@ bool Reader::TakeFrame(IMFSample* sample, Frame* frame) {
         stride < 0
             ? bytes + static_cast<size_t>(height - 1) * static_cast<size_t>(-stride)
             : bytes;
-    Rotate(top, stride, width, height, rotation, &frame->rgb);
+    if (RowsFit(bytes, length, top, stride, width, height)) {
+      Rotate(top, stride, width, height, rotation, &frame->rgb);
+    } else {
+      // Шаг не вывёлся (буфер короче кадра) — читать нечего.
+      last_error_ = MF_E_UNEXPECTED;
+    }
     buffer->Unlock();
+    if (last_error_ != S_OK) {
+      return false;
+    }
   }
   frame->width = QuarterTurns(rotation) ? height : width;
   frame->height = QuarterTurns(rotation) ? width : height;

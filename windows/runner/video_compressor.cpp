@@ -42,6 +42,10 @@ constexpr double kKeyframeSeconds = 2.0;
 // Минимальная сторона кадра на выходе: кодировщику нужны разумные размеры.
 constexpr int kMinFrameSide = 32;
 
+// Длительность клипа, у которого файл её не сообщает: сутки от начала клипа
+// (дальше файла всё равно нет).
+constexpr int64_t kMaxUnknownDurationMs = 86400000;
+
 std::string Hex(HRESULT value) {
   char text[16];
   std::snprintf(text, sizeof(text), "0x%08X", static_cast<unsigned int>(value));
@@ -226,6 +230,10 @@ class Reframer {
 
   uint32_t width() const { return width_; }
   uint32_t height() const { return height_; }
+
+  // Размер кадра, на который настроен: кадр иного размера обрабатывать нельзя.
+  uint32_t source_width() const { return static_cast<uint32_t>(source_width_); }
+  uint32_t source_height() const { return static_cast<uint32_t>(source_height_); }
 
   // Кадр [rgb] (строки сверху вниз, [stride] байт между ними) → [nv12]
   // (ширина × высота × 3/2 байта: Y, затем UV чередованием).
@@ -417,6 +425,13 @@ class AudioInput {
     if (SUCCEEDED(hr)) {
       hr = MFCreateSourceReaderFromURL(path.c_str(), attributes.Get(), &reader);
     }
+    if (FAILED(hr)) {
+      // Файл только что открыл видеочитатель: читатель звука для него не
+      // создаётся — это сбой (нет памяти, занят файл), а не «без дорожки».
+      // Молча сжать видео без звука нельзя.
+      *error = hr;
+      return nullptr;
+    }
     // Только звук: видео не декодируется.
     if (SUCCEEDED(hr)) {
       hr = reader->SetStreamSelection(kAllStreams, FALSE);
@@ -429,7 +444,9 @@ class AudioInput {
       hr = reader->GetNativeMediaType(kReaderAudio, 0, &native);
     }
     if (FAILED(hr)) {
-      // Видео из файла уже читается — значит, звуковой дорожки просто нет.
+      // Поток звука не выбирается или тип не выдаётся — звуковой дорожки нет
+      // (код «нет потока» читатель не документирует; отказ выбора потока у
+      // файла без звука тоже приходит сюда).
       *error = S_OK;
       return nullptr;
     }
@@ -729,6 +746,17 @@ bool Compress(const std::wstring& path, const std::vector<std::wstring>& join,
   if (options.out.empty() || sources.front().empty()) {
     return fail("compress", "args");
   }
+  // Кадрирование — ровно четыре конечных числа (x, y, ширина, высота):
+  // список из канала мог потерять элементы не того типа, а Reframer читает
+  // все четыре без проверки.
+  if (!options.crop.empty() && options.crop.size() != 4) {
+    return fail("args", "crop");
+  }
+  for (double value : options.crop) {
+    if (!std::isfinite(value)) {
+      return fail("args", "crop");
+    }
+  }
   const int64_t started_ms = NowMs();
 
   // Клипы склеиваются, обрезка — уже на склеенном времени: клип i начинается
@@ -755,11 +783,11 @@ bool Compress(const std::wstring& path, const std::vector<std::wstring>& join,
     }
     const int64_t duration = info->info().duration_ms;
     const int64_t start = std::max<int64_t>(0, options.start_ms - source_ms);
-    // Длительности в файле нет — до конца дорожки.
-    const int64_t end =
-        options.end_ms > 0
-            ? std::min(options.end_ms - source_ms, duration > 0 ? duration : std::numeric_limits<int64_t>::max())
-            : (duration > 0 ? duration : std::numeric_limits<int64_t>::max());
+    // Длительности в файле нет — до конца дорожки; для арифметики неизвестная
+    // длительность ограничена сутками от начала клипа (INT64_MAX переполнял
+    // курсор склейки и позицию отчёта прогресса).
+    const int64_t until_end = duration > 0 ? duration : start + kMaxUnknownDurationMs;
+    const int64_t end = options.end_ms > 0 ? std::min(options.end_ms - source_ms, until_end) : until_end;
     if (end > start) {
       spans.push_back(Span{i, start, end, cursor});
       cursor += end - start;
@@ -1016,6 +1044,9 @@ bool Compress(const std::wstring& path, const std::vector<std::wstring>& join,
     // временем [video_out_ms]; кадры до границы обрезки и прореженные
     // пропускаются. false — в клипе кадров больше нет.
     int64_t video_out_ms = 0;
+    // Кадр не той геометрии, что у первого клипа: Reframer читал бы его за
+    // пределами буфера. Ошибка — после цикла записи.
+    std::string frame_error;
     const auto next_video = [&]() {
       for (;;) {
         if (!have_frame) {
@@ -1035,6 +1066,10 @@ bool Compress(const std::wstring& path, const std::vector<std::wstring>& join,
         // интервалы — как на iOS).
         if (wrote_video && static_cast<double>(video_out_ms - last_out_ms) < min_interval_ms) {
           continue;
+        }
+        if (frame.width != reframer.source_width() || frame.height != reframer.source_height()) {
+          frame_error = "frame size";
+          return false;
         }
         const int64_t render_started_ms = NowMs();
         reframer.Render(frame.rgb.data(), static_cast<size_t>(frame.width) * 4, &nv12);
@@ -1114,9 +1149,20 @@ bool Compress(const std::wstring& path, const std::vector<std::wstring>& join,
     };
     if (audio) {
       have_chunk = next_chunk();
+      // Ошибка первого чтения и перемотки не глотается следующим Next()
+      // (он сбрасывает last_error): не документированное время первого
+      // сэмпла сдвинуло бы звук, разовый сбой чтения остался бы без отчёта.
+      if (!have_chunk && audio->last_error() != S_OK) {
+        abandon();
+        return fail("compress", Hex(audio->last_error()));
+      }
       audio_first_ms = have_chunk ? chunk.time_ms : 0;
       if (have_chunk && chunk.duration_ms < span.start) {
         have_chunk = audio->Seek(span.start) && next_chunk();
+        if (!have_chunk && audio->last_error() != S_OK) {
+          abandon();
+          return fail("compress", Hex(audio->last_error()));
+        }
       }
     }
 
@@ -1172,6 +1218,10 @@ bool Compress(const std::wstring& path, const std::vector<std::wstring>& join,
     if (audio && audio->last_error() != S_OK) {
       abandon();
       return fail("compress", Hex(audio->last_error()));
+    }
+    if (!frame_error.empty()) {
+      abandon();
+      return fail("compress", frame_error);
     }
     // Отменённая запись не отчитывается законченным клипом: 100 % перед
     // «cancelled» — неверная цифра.

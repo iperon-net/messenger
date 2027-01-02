@@ -64,13 +64,17 @@ bool Write(const uint8_t* rgb, uint32_t width, uint32_t height,
   }
   // Файл перезаписывается: запись в существующий оставил бы хвост, если новый
   // JPEG короче.
-  DeleteFileW(path.c_str());
+  //
+  // Пишется во временный файл рядом: при сбое (масштабирование, недописанный
+  // файл) существующий остаётся на месте; готовый — заменяет его.
+  const std::wstring temporary = path + L".tmp";
+  DeleteFileW(temporary.c_str());
   ComPtr<IWICStream> stream;
   if (SUCCEEDED(hr)) {
     hr = factory->CreateStream(&stream);
   }
   if (SUCCEEDED(hr)) {
-    hr = stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE);
+    hr = stream->InitializeFromFilename(temporary.c_str(), GENERIC_WRITE);
   }
   ComPtr<IWICBitmapEncoder> encoder;
   if (SUCCEEDED(hr)) {
@@ -104,6 +108,18 @@ bool Write(const uint8_t* rgb, uint32_t width, uint32_t height,
   }
   if (SUCCEEDED(hr)) {
     hr = encoder->Commit();
+  }
+  // Кодировщик держит файл до разрушения — отпустить до замены.
+  frame.Reset();
+  encoder.Reset();
+  stream.Reset();
+  if (SUCCEEDED(hr) &&
+      !MoveFileExW(temporary.c_str(), path.c_str(),
+                   MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    hr = HRESULT_FROM_WIN32(GetLastError());
+  }
+  if (FAILED(hr)) {
+    DeleteFileW(temporary.c_str());
   }
   return SUCCEEDED(hr);
 }

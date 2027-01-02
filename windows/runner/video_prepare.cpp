@@ -12,6 +12,10 @@ namespace {
 constexpr float kThumbQuality = 0.75f;
 constexpr float kFrameQuality = 0.70f;
 
+// Кадров ленты не больше: число приходит из канала, лента редактора —
+// несколько десятков.
+constexpr int64_t kMaxFrames = 1000;
+
 }  // namespace
 
 bool ReadInfo(const std::wstring& path, const std::wstring& thumb,
@@ -55,6 +59,9 @@ std::vector<std::wstring> ReadFrames(const std::wstring& path, int64_t count,
       video_reader::Reader::Open(path, true, &error);
   if (count <= 0) {
     return files;
+  }
+  if (count > kMaxFrames) {
+    count = kMaxFrames;
   }
   // Нет декодера или длительности — лента пустая, как на iOS для файла, который
   // не читается.
